@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>Ok87</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <!-- 맨 위: 접었다 펴는 설정 -->
+  <details id="settings">
+    <summary>⚙️ 설정</summary>
+    <label><input id="shimeji-enabled" type="checkbox"> 페이지 위에 캐릭터 보이기</label>
+    <p class="small">Gemini 키: <span id="key-status"></span></p>
+    <button id="btn-change-key">키 입력/변경</button>
+    <button id="btn-delete-key">키 삭제</button>
+    <p><button id="btn-more-settings">더 많은 설정 (위치, 알림 시간, 기능 켜고 끄기)</button></p>
+  </details>
+
+  <!-- ① 캐릭터 영역 (고정 높이, 스크롤): 대사 위, 초상화 아래 -->
+  <section id="character">
+    <!-- 대화 기록 (대사를 누르면 열리고 닫힘) -->
+    <div id="chat-log" hidden>
+      <div id="chat-log-list"></div>
+      <button id="btn-clear-log" class="small">기록 지우기</button>
+    </div>
+    <div id="speech-box" title="눌러서 지난 대화 보기">
+      <div id="speech"></div>
+      <div id="speech-reason" class="small" hidden></div>
+      <div id="speech-choices"></div>
+      <div class="small log-hint">💬 눌러서 지난 대화 보기</div>
+    </div>
+    <div id="portrait">
+      <img id="layer-body" class="layer" alt="">
+      <img id="layer-face" class="layer" alt="">
+      <img id="layer-prop" class="layer" alt="">
+      <div id="portrait-badge" hidden></div>
+      <div id="portrait-heart" hidden>💕</div>
+      <div id="portrait-fallback" hidden>초상화 준비 중</div>
+    </div>
+    <!-- 호감도·간식·배고픔 -->
+    <div id="pet-status">
+      <span id="pet-level" title="할 일 완료, 습관 체크, 쓰다듬기, 밥 주기로 올라요"></span>
+      <span id="pet-snacks" title="간식: 할 일을 끝내거나 습관을 체크하면 1개씩 생겨요"></span>
+      <span id="pet-hunger" title="배고픔"><span id="pet-hunger-bar"></span></span>
+      <button id="btn-feed" title="간식 1개로 밥 주기">🍙 밥 주기</button>
+    </div>
+  </section>
+
+  <!-- ② 입력 영역 (고정) -->
+  <form id="input-area">
+    <input id="user-input" type="text" placeholder="Ok87에게 말하기..." autocomplete="off">
+    <button type="submit">보내기</button>
+  </form>
+  <div id="quick-actions">
+    <button id="btn-summarize" title="지금 보고 있는 웹페이지를 AI로 요약해요">📄 이 페이지 요약</button>
+  </div>
+
+  <!-- ③ 콘텐츠 영역 (남은 공간, 스크롤) -->
+  <main id="content">
+    <!-- 키가 없을 때 보이는 시작 화면 -->
+    <div id="onboarding" hidden>
+      <p><b>Gemini 키를 넣으면 대화할 수 있어요.</b></p>
+      <p class="small">
+        <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com</a>에서
+        "API 키 만들기" → 복사 → 아래에 붙여 넣기
+      </p>
+      <input id="api-key" type="password" placeholder="키 붙여 넣기">
+      <button id="btn-save-key">저장 및 테스트</button>
+      <button id="btn-skip-key">키 없이 시작</button>
+      <p id="key-result" class="small"></p>
+      <p class="small">키는 내 브라우저에만 저장되고, 대화할 때 내 토큰이 사용됩니다.</p>
+    </div>
+    <div id="modules"></div>
+  </main>
+
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

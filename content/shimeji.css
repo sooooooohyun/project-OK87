@@ -1,0 +1,12 @@
+/* 페이지 위 캐릭터를 담는 바깥 상자. 안쪽 스타일은 Shadow DOM 안에 있다. */
+#ok87-shimeji-host {
+  all: initial;
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 128px;
+  height: 128px;
+  z-index: 2147483646;
+  cursor: grab;
+  touch-action: none;
+}

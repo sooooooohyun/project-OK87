@@ -1,0 +1,248 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  min-width: 300px;
+}
+.small { font-size: 12px; color: #666; margin: 4px 0; }
+button { cursor: pointer; }
+
+/* 맨 위 설정 */
+#settings {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  background: #eef0f5;
+  border-bottom: 1px solid #ddd;
+}
+#settings summary { cursor: pointer; font-weight: bold; }
+#settings[open] { padding-bottom: 10px; }
+#settings label { display: block; margin: 8px 0 4px; }
+
+/* ① 캐릭터 영역: 대사 위, 초상화 아래. 이 칸 전체가 스크롤된다 */
+#character {
+  flex: 0 0 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: #f3f5fa;
+  border-bottom: 1px solid #ddd;
+}
+#speech-box {
+  width: 100%;
+  padding: 8px;
+  background: #fff;
+  border-radius: 8px;
+}
+#speech { white-space: pre-wrap; }
+#speech-box { cursor: pointer; }
+.log-hint { text-align: right; margin-top: 4px; color: #aaa; }
+
+/* 대화 기록 */
+#chat-log {
+  width: 100%;
+  padding: 8px;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #e3e6ee;
+}
+.log-item { margin: 4px 0; white-space: pre-wrap; }
+.log-item.user { text-align: right; color: #2b5cab; }
+.log-item.bot { color: #333; }
+.log-time { font-size: 11px; color: #aaa; }
+
+/* 할 일 */
+.todo-list { list-style: none; padding: 0; margin: 4px 0; }
+.todo-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.todo-text { flex: 1; cursor: text; }
+.todo-row.done .todo-text { text-decoration: line-through; color: #999; }
+.todo-edit { flex: 1; padding: 4px; }
+.todo-del { border: none; background: none; color: #999; }
+.todo-del:hover { color: #d33; }
+.todo-candidates { background: #eef6ff; border-radius: 8px; padding: 0 6px; margin-bottom: 6px; }
+.todo-candidates:empty { display: none; }
+.todo-candidates button { margin: 0 4px 8px 0; }
+.todo-add { display: flex; gap: 4px; }
+.todo-add input { flex: 1; padding: 4px; }
+#portrait {
+  position: relative;
+  flex: 0 0 auto;
+  width: 180px;
+  height: 180px;
+}
+/* 그림은 원본 크기와 상관없이 이 칸에 맞춰 줄여서 보여 준다 */
+#portrait .layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* 초상화 그림이 없을 때 보이는 빈 자리 */
+#portrait-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #999;
+  font-size: 12px;
+  border: 2px dashed #ccd;
+  border-radius: 8px;
+}
+
+/* ② 입력 영역 */
+#input-area {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid #ddd;
+}
+#user-input { flex: 1; padding: 6px; }
+
+/* ③ 콘텐츠 영역 */
+#content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+#onboarding {
+  padding: 8px;
+  margin-bottom: 8px;
+  background: #fff8e1;
+  border-radius: 8px;
+}
+#api-key { width: 100%; padding: 6px; margin: 6px 0; }
+h2 { font-size: 15px; margin: 4px 0; }
+.empty { color: #888; }
+.todo-time { font-weight: bold; color: #2b5cab; min-width: 3em; font-variant-numeric: tabular-nums; }
+.todo-time:empty { min-width: 0; }
+.todo-time-input { width: 6.5em; padding: 3px; }
+
+/* 할 일: 날짜 이동 */
+.todo-head { display: flex; align-items: center; justify-content: space-between; }
+.todo-cal-btn { border: none; background: none; font-size: 18px; }
+.todo-datebar { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.todo-datebar .todo-date { flex: 1; text-align: center; font-weight: bold; }
+.todo-datebar button { border: 1px solid #ccd; background: #fff; border-radius: 4px; }
+.todo-date-input { width: 8.5em; padding: 3px; }
+.todo-day-schedules { list-style: none; padding: 0; margin: 4px 0; }
+.day-schedule { color: #777; background: #f4f4f7; border-radius: 4px; padding: 2px 4px; }
+.day-schedule .todo-time { color: #777; }
+.todo-row.clash { background: #fff1f0; border-radius: 4px; }
+
+/* 달력 */
+.todo-calendar:empty { display: none; }
+.todo-calendar { margin: 6px 0; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.cal-head button { border: none; background: none; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-weekday { text-align: center; font-size: 11px; color: #888; }
+.cal-weekday:first-child { color: #d33; }
+.cal-cell {
+  min-height: 46px; padding: 2px; border: 1px solid #e3e6ee; border-radius: 4px; background: #fff;
+  display: flex; flex-direction: column; align-items: stretch; overflow: hidden; font-size: 10px; text-align: left;
+}
+.cal-cell.today { border-color: #2b5cab; }
+.cal-cell.selected { background: #eef6ff; }
+.cal-day { font-weight: bold; font-size: 11px; }
+.cal-tag { background: #e8e8ee; border-radius: 3px; padding: 0 2px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-more { color: #888; }
+.cal-todo { color: #2b5cab; margin-top: auto; white-space: nowrap; }
+
+/* 고정 일정 */
+#module-schedule { margin-top: 12px; }
+.sch-editor { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.sch-title { padding: 4px; }
+.sch-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sch-days label { font-size: 12px; }
+.sch-candidate { display: flex; gap: 6px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid #d8e6f7; }
+.sch-add { margin-top: 6px; padding: 6px; background: #f7f7fa; border-radius: 6px; }
+
+/* 사이트 시간 제한 */
+#module-limiter { margin-top: 12px; }
+.lim-item { margin: 6px 0; }
+.lim-min { width: 4.5em; padding: 3px; }
+.lim-site { flex: 1; padding: 4px; min-width: 8em; }
+.lim-bar { height: 6px; background: #eee; border-radius: 3px; overflow: hidden; }
+.lim-bar div { height: 100%; background: #6a9be0; }
+.lim-item.over .lim-bar div { background: #e05a5a; }
+
+/* 날씨 */
+#module-weather { margin-bottom: 8px; padding: 6px 8px; background: #f3f8ff; border-radius: 8px; }
+.weather-line { display: flex; align-items: center; justify-content: space-between; }
+.weather-refresh { border: none; background: none; color: #888; }
+
+/* 할 일 아이콘 버튼, 마감, 이월 */
+.todo-icon { border: none; background: none; padding: 0 2px; opacity: 0.25; cursor: pointer; }
+.todo-row:hover .todo-icon, .todo-icon.on { opacity: 1; }
+.todo-carry:empty, .todo-deadlines:empty { display: none; }
+.todo-carry { background: #fff8e1; border-radius: 6px; padding: 4px 6px; margin: 4px 0; }
+.deadline-row { font-size: 13px; padding: 2px 6px; margin: 2px 0; background: #fdf3e7; border-radius: 4px; cursor: pointer; }
+.deadline-row.urgent { background: #fde3e3; font-weight: bold; }
+
+/* 선택 버튼, 빠른 동작, 소품 배지, 포모도로, 메모 */
+#speech-choices:empty { display: none; }
+#speech-choices { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+#quick-actions { flex: 0 0 auto; padding: 0 8px 6px; border-bottom: 1px solid #ddd; }
+#quick-actions button { font-size: 12px; }
+#portrait-badge { position: absolute; right: 4px; top: 4px; font-size: 28px; }
+.pomo { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 8px; background: #fff0ec; border-radius: 8px; }
+.pomo-time { font-size: 18px; font-variant-numeric: tabular-nums; }
+.pomo-task { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#module-memo, #module-packing { margin-top: 12px; }
+.memo-add { display: flex; gap: 4px; margin: 4px 0; }
+.memo-add textarea { flex: 1; padding: 4px; resize: vertical; }
+.memo-list { list-style: none; padding: 0; }
+.memo-item { position: relative; padding: 6px; margin: 4px 0; background: #fafafa; border-radius: 6px; }
+.memo-text { white-space: pre-wrap; max-height: 4.5em; overflow: hidden; padding-right: 20px; }
+.memo-meta a { color: #2b5cab; }
+.memo-item .todo-del { position: absolute; top: 4px; right: 4px; }
+.memo-todo { font-size: 11px; }
+
+/* 할 일 직접 추가 줄이 좁은 패널에서 넘치지 않게 */
+.todo-add { flex-wrap: nowrap; align-items: center; }
+.todo-add .todo-time-input { flex: 0 0 6.2em; width: 6.2em; min-width: 0; }
+.todo-add .todo-edit { flex: 1 1 auto; min-width: 0; }
+.todo-add button { flex: 0 0 auto; white-space: nowrap; }
+.todo-row .todo-edit, .todo-row .todo-time-input, .todo-row .todo-date-input { min-width: 0; }
+.todo-candidates .todo-row { flex-wrap: wrap; }
+
+/* 숨은 기능 버튼 줄과 열린 숨은 모듈 */
+#hidden-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px dashed #ddd; }
+#hidden-bar button { font-size: 11px; padding: 2px 6px; border: 1px solid #ccd; background: #fff; border-radius: 10px; }
+#hidden-bar button.on { background: #2b5cab; color: #fff; border-color: #2b5cab; }
+.hidden-module { position: relative; margin-bottom: 10px; padding: 6px 8px; border: 1px solid #d8e2f2; border-radius: 8px; background: #fbfcff; }
+.hidden-close { position: absolute; top: 4px; right: 4px; border: none; background: none; color: #999; }
+.tool-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.tool-row button { font-size: 12px; }
+.preview { background: #eef6ff; border-radius: 6px; padding: 6px; margin: 6px 0; }
+.preview ul { margin: 4px 0; padding-left: 16px; max-height: 200px; overflow-y: auto; font-size: 12px; }
+.dict-out { white-space: pre-wrap; margin: 6px 0; font-size: 13px; }
+
+#portrait-heart { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); font-size: 26px; pointer-events: none; animation: ok87-heart 1.5s ease-out; }
+#portrait-heart[hidden] { display: none; }
+@keyframes ok87-heart { from { opacity: 1; top: 20px; } to { opacity: 0; top: -6px; } }
+
+/* 호감도·간식·배고픔 줄 (초상화 아래) */
+#pet-status { display: flex; align-items: center; gap: 8px; font-size: 12px; flex: 0 0 auto; }
+#pet-hunger { display: inline-block; width: 60px; height: 8px; background: #e3e6ee; border-radius: 4px; overflow: hidden; }
+#pet-hunger-bar { display: block; height: 100%; width: 0; background: #f0b45a; transition: width .3s; }
+#pet-hunger.hungry #pet-hunger-bar { background: #e05a5a; }
+#btn-feed { font-size: 12px; padding: 2px 6px; }
+
+/* 습관 체크 */
+.habit-list { list-style: none; padding: 0; margin: 4px 0; }
+.habit-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.habit-row label { flex: 1; }
+.habit-row.done .habit-text { color: #999; }
+.habit-streak { font-size: 12px; color: #e0703a; white-space: nowrap; }
+#module-habits { margin-top: 12px; }
+#module-habits .add-row { display: flex; gap: 4px; }
+#module-habits .add-row input { flex: 1; padding: 4px; }
