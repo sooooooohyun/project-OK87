@@ -1,0 +1,156 @@
+// 스크린샷 메모: 보고 있는 화면 일부를 잘라 메모에 담는다.
+// 흐름: 시작(패널 버튼 · /스크린샷 · 우클릭) → 페이지에 content/shot.js를 넣어 영역 고르기
+//      → 고른 영역만 잘라 작게 줄이고 webp로 압축 → 메모에 저장 → 페이지에서 한 줄 메모 받기
+import { addMemo, updateMemo, attachShot } from '../modules/memo/store.js';
+import { MEMO_SHOT_MAX_SIDE, MEMO_SHOT_QUALITY, MEMO_PAGE_MAX_SCREENS, MEMO_PAGE_MAX_HEIGHT, MEMO_SHOT_MAX_BYTES } from '../config/defaults.js';
+
+const area = () => chrome.storage.session || chrome.storage.local;
+
+// 돌려줌: { ok, reason? }
+// attachTo: 이미 있는 메모 id (그 메모에 사진을 붙임)
+export async function startShot({ folder = '', tab = null, attachTo = '' } = {}) {
+  const t = tab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+  if (!t?.id || !/^https?:/.test(t.url || '')) return { ok: false, reason: '스크린샷은 일반 웹페이지에서만 찍을 수 있어요.' };
+  await area().set({ memoShot: { tabId: t.id, folder: String(folder || ''), attachTo: String(attachTo || ''), at: Date.now() } });
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content/shot.js'] });
+    return { ok: true };
+  } catch (err) {
+    console.warn('[Ok87] 스크린샷 시작 실패:', err);
+    return { ok: false, reason: '이 페이지에서는 캡처할 수 없어요. (크롬 웹스토어 같은 곳은 막혀 있어요)' };
+  }
+}
+
+// content/shot.js가 고른 영역 (CSS 픽셀). 돌려줌: { ok, id, thumb } 또는 { ok: false, reason }
+export async function finishShot(msg, sender) {
+  const { memoShot } = await area().get('memoShot');
+  await area().remove('memoShot');
+  if (msg.cancel) return { ok: false };
+  const tab = sender.tab;
+  if (!tab || !memoShot || memoShot.tabId !== tab.id || Date.now() - memoShot.at > 10 * 60000) return { ok: false, reason: '캡처 시간이 지났어요. 다시 해 주세요.' };
+  try {
+    const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 95 });
+    const bmp = await createImageBitmap(await (await fetch(shot)).blob());
+    // 화면 배율(레티나·확대) 맞추기: 캡처 그림 폭 ÷ 창 폭
+    const k = bmp.width / Math.max(1, Number(msg.vw) || bmp.width);
+    const r = msg.rect || {};
+    const sx = clamp(Math.round(r.x * k), 0, bmp.width - 1);
+    const sy = clamp(Math.round(r.y * k), 0, bmp.height - 1);
+    const sw = clamp(Math.round(r.w * k), 1, bmp.width - sx);
+    const sh = clamp(Math.round(r.h * k), 1, bmp.height - sy);
+    const scale = Math.min(1, MEMO_SHOT_MAX_SIDE / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
+    const canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
+    bmp.close?.();
+    const blob = await canvas.convertToBlob({ type: 'image/webp', quality: MEMO_SHOT_QUALITY });
+    const data = await toDataURL(blob);
+    return save(memoShot, tab, { data, w, h });
+  } catch (err) {
+    console.warn('[Ok87] 스크린샷 실패:', err);
+    return { ok: false, reason: '캡처하지 못했어요. 다시 해 주세요.' };
+  }
+}
+
+// 패널에 포커스가 있을 때 누른 Enter/Esc/P → 페이지의 고르기 화면으로 전달
+export async function keyShot({ key }) {
+  const { memoShot } = await area().get('memoShot');
+  if (!memoShot?.tabId) return { ok: false };
+  await chrome.tabs.sendMessage(memoShot.tabId, { type: 'MEMO_SHOT_KEY', key }).catch(() => {});
+  return { ok: true };
+}
+
+// 페이지 전체: 위에서부터 한 화면씩 스크롤하며 찍어 이어 붙인다.
+// 고정 머리글(position: fixed/sticky)은 두 번째 장부터 숨겨 반복되지 않게. 끝나면 스크롤 원래대로.
+export async function finishPage(sender) {
+  const { memoShot } = await area().get('memoShot');
+  await area().remove('memoShot');
+  const tab = sender.tab;
+  if (!tab || !memoShot || memoShot.tabId !== tab.id) return { ok: false, reason: '캡처 시간이 지났어요. 다시 해 주세요.' };
+  const run = async (func, args = []) => (await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args }))[0]?.result;
+  const info = await run(() => {
+    const el = document.scrollingElement || document.documentElement;
+    return { total: el.scrollHeight, vh: innerHeight, vw: innerWidth, y0: scrollY };
+  });
+  if (!info) return { ok: false, reason: '이 페이지는 캡처할 수 없어요.' };
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const scrollTo = (y) => run((yy) => new Promise((res) => {
+    window.scrollTo({ top: yy, left: 0, behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(() => res(scrollY)));
+  }), [y]);
+  let canvas = null, ctx = null, k = 1, s = 1, maxCss = 0;
+  let last = 0;
+  try {
+    for (let y = 0, i = 0; ; i++) {
+      const ay = await scrollTo(y);
+      if (i === 1) {
+        // 둘째 장부터 고정 머리글 숨기기
+        await run(() => {
+          for (const el of document.querySelectorAll('body *')) {
+            const p = getComputedStyle(el).position;
+            if (p === 'fixed' || p === 'sticky') { el.dataset.ok87Hid = el.style.visibility || '-'; el.style.setProperty('visibility', 'hidden', 'important'); }
+          }
+        });
+      }
+      await pause(Math.max(0, 550 - (Date.now() - last))); // 캡처는 1초에 2번까지
+      last = Date.now();
+      const bmp = await createImageBitmap(await (await fetch(await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 92 }))).blob());
+      if (!canvas) {
+        k = bmp.width / Math.max(1, info.vw);
+        s = Math.min(1, MEMO_SHOT_MAX_SIDE / bmp.width);
+        maxCss = Math.min(info.total, info.vh * MEMO_PAGE_MAX_SCREENS, Math.floor(MEMO_PAGE_MAX_HEIGHT / (k * s)));
+        canvas = new OffscreenCanvas(Math.round(bmp.width * s), Math.round(maxCss * k * s));
+        ctx = canvas.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+      }
+      ctx.drawImage(bmp, 0, Math.round(ay * k * s), Math.round(bmp.width * s), Math.round(bmp.height * s));
+      bmp.close?.();
+      const next = ay + info.vh;
+      if (next >= maxCss || ay < y - 2 || (i > 0 && ay === y - info.vh)) break; // 끝까지 왔거나 더 안 내려감
+      y = next;
+    }
+  } catch (err) {
+    console.warn('[Ok87] 페이지 전체 캡처 실패:', err);
+    canvas = null;
+  } finally {
+    await run((y0) => {
+      for (const el of document.querySelectorAll('[data-ok87-hid]')) {
+        const v = el.dataset.ok87Hid; el.style.removeProperty('visibility'); if (v !== '-') el.style.visibility = v; delete el.dataset.ok87Hid;
+      }
+      window.scrollTo({ top: y0, left: 0, behavior: 'instant' });
+    }, [info.y0]).catch(() => {});
+  }
+  if (!canvas) return { ok: false, reason: '페이지 전체를 찍지 못했어요. 화면 전체로 해 보세요.' };
+  let blob = await canvas.convertToBlob({ type: 'image/webp', quality: MEMO_SHOT_QUALITY });
+  if (blob.size > MEMO_SHOT_MAX_BYTES) blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.5 }); // 너무 크면 한 번 더 줄이기
+  const data = await toDataURL(blob);
+  return save(memoShot, tab, { data, w: canvas.width, h: canvas.height });
+}
+
+// 페이지에서 적은 한 줄 메모
+export async function noteShot({ id, text }) {
+  if (id && String(text || '').trim()) await updateMemo(id, { text });
+  return { ok: true };
+}
+
+// 새 메모로 저장하거나, 고르기 전에 정한 메모에 붙인다
+async function save(memoShot, tab, img) {
+  if (memoShot.attachTo) {
+    const m = await attachShot(memoShot.attachTo, img);
+    if (m) return { ok: true, id: m.id, thumb: img.data, attached: true };
+  }
+  const memo = await addMemo({ text: '', url: tab.url || '', title: tab.title || '', folder: memoShot.folder, img });
+  return { ok: true, id: memo?.id, thumb: img.data };
+}
+
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+async function toDataURL(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return `data:${blob.type || 'image/webp'};base64,${btoa(s)}`;
+}

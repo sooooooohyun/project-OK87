@@ -1,8 +1,28 @@
 // 옵션 페이지: 키 저장/테스트/삭제, 시메지 on/off, 모듈 on/off, 위치, 트리거, 단축키
 import { getSettings, saveSettings, maskKey as mask } from '../config/settings.js';
 import { MODULES } from '../modules/index.js';
+import { setTheme } from '../ui/theme.js';
+import { usageView } from '../background/ai-usage.js';
+import { AI_DAILY_LIMIT, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from '../config/defaults.js';
 
 const $ = (id) => document.getElementById(id);
+
+// 사이드패널 안에서 열렸으면(?embed=1) 칸마다 서랍(접었다 펴기)으로 바꾼다
+const params = new URLSearchParams(location.search);
+if (params.has('embed')) {
+  document.body.classList.add('embed');
+  const open = params.get('open') || '';
+  for (const section of document.querySelectorAll('body > section')) {
+    const details = document.createElement('details');
+    details.className = 'drawer';
+    details.open = section.id === open;
+    const summary = document.createElement('summary');
+    summary.textContent = section.querySelector('h2')?.textContent || '';
+    section.replaceWith(details);
+    details.append(summary, section);
+  }
+  if (open) document.getElementById(open)?.scrollIntoView();
+}
 
 // 트리거 입력칸 ↔ 설정값
 const TRIGGER_FIELDS = [
@@ -15,12 +35,14 @@ const TRIGGER_FIELDS = [
   ['trg-evening-on', 'evening', 'on', 'checked'],
   ['trg-evening-time', 'evening', 'time', 'value'],
   ['trg-rest-on', 'rest', 'on', 'checked'],
-  ['trg-rest-min', 'rest', 'minutes', 'number']
+  ['trg-rest-min', 'rest', 'minutes', 'number'],
+  ['trg-water-on', 'water', 'on', 'checked'],
+  ['trg-water-min', 'water', 'minutes', 'number']
 ];
 
 async function renderLocation() {
   const { location } = await chrome.storage.local.get('location');
-  const how = { manual: '직접 선택', auto: '자동 감지', default: '기본값' }[location?.source] || '아직 없음';
+  const how = { manual: '직접 선택', browser: '내 컴퓨터 위치', auto: '인터넷 주소로 추정, 틀릴 수 있어요', default: '기본값' }[location?.source] || '아직 없음';
   $('location-status').textContent = location ? `현재 위치: ${location.city} (${how})` : '현재 위치: 아직 없음 (패널을 열면 자동 감지)';
 }
 
@@ -37,17 +59,18 @@ async function render() {
   $('key-status').textContent = `현재 키: ${mask(s.apiKey)}`;
   $('shimeji-enabled').checked = s.shimejiEnabled;
   $('focus-block').checked = s.focusBlock !== false;
+  $('fab-enabled').checked = s.fabEnabled !== false;
 
   const list = $('module-list');
   list.innerHTML = '';
-  for (const mod of MODULES) {
+  for (const mod of MODULES.filter((m) => m.id !== 'pomodoro')) { // 포모도로는 진행 중일 때 저절로 보임
     const label = document.createElement('label');
     label.innerHTML = `<input type="checkbox"> ${mod.name}<br>`;
     const box = label.querySelector('input');
-    box.checked = Boolean(s.modules[mod.id]);
+    box.checked = Boolean(s.pinned[mod.id]);
     box.addEventListener('change', async () => {
       const cur = await getSettings();
-      await saveSettings({ modules: { ...cur.modules, [mod.id]: box.checked } });
+      await saveSettings({ pinned: { ...cur.pinned, [mod.id]: box.checked } });
     });
     list.appendChild(label);
   }
@@ -67,9 +90,9 @@ $('btn-save-key').addEventListener('click', async () => {
   if (res?.ok) {
     await saveSettings({ apiKey: key });
     $('api-key').value = '';
-    $('key-result').textContent = '✅ 저장 완료! 이제 대화할 수 있어요.';
+    $('key-result').textContent = '저장했어요. 이제 대화할 수 있어요.';
   } else {
-    $('key-result').textContent = `❌ ${res?.error || '연결에 실패했어요.'}`;
+    $('key-result').textContent = `${res?.error || '연결에 실패했어요.'}`;
   }
   render();
 });
@@ -82,6 +105,7 @@ $('btn-delete-key').addEventListener('click', async () => {
 
 $('shimeji-enabled').addEventListener('change', (e) => saveSettings({ shimejiEnabled: e.target.checked }));
 $('focus-block').addEventListener('change', (e) => saveSettings({ focusBlock: e.target.checked }));
+$('fab-enabled').addEventListener('change', (e) => saveSettings({ fabEnabled: e.target.checked }));
 
 render();
 
@@ -123,6 +147,23 @@ $('btn-search-city').addEventListener('click', async () => {
     box.appendChild(btn);
   }
 });
+// 내 컴퓨터 위치 (Windows 위치 서비스·와이파이 기준이라 IP보다 정확하다)
+$('btn-browser-location').addEventListener('click', () => {
+  if (!navigator.geolocation) { $('location-status').textContent = '이 브라우저는 위치를 알려 주지 않아요. 도시 이름으로 찾아 주세요.'; return; }
+  $('location-status').textContent = '위치 찾는 중... (몇 초 걸릴 수 있어요)';
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const res = await chrome.runtime.sendMessage({
+      type: 'SET_LOCATION_COORDS', latitude: pos.coords.latitude, longitude: pos.coords.longitude
+    }).catch(() => null);
+    if (!res?.ok) $('location-status').textContent = '위치를 저장하지 못했어요. 도시 이름으로 찾아 주세요.';
+    else renderLocation();
+  }, (err) => {
+    $('location-status').textContent = err.code === 1
+      ? '위치 권한이 꺼져 있어요. Windows 설정 → 개인 정보 → 위치에서 켜거나, 도시 이름으로 찾아 주세요.'
+      : '위치를 찾지 못했어요. 도시 이름으로 찾아 주세요.';
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+});
+
 $('btn-auto-location').addEventListener('click', async () => {
   $('location-status').textContent = '감지 중...';
   await chrome.runtime.sendMessage({ type: 'SET_LOCATION', location: null }).catch(() => {});
@@ -147,3 +188,53 @@ for (const [id, key] of [['consent-tabs', 'tabs'], ['consent-bookmarks', 'bookma
     await saveSettings({ consent: { ...s.consent, [key]: $(id).checked } });
   });
 }
+
+// 페이지 위 버튼에서 끄고 켠 값이 바로 보이게
+chrome.storage.onChanged.addListener(async (changes) => {
+  if (!changes.settings) return;
+  const s = await getSettings();
+  $('shimeji-enabled').checked = s.shimejiEnabled;
+  $('fab-enabled').checked = s.fabEnabled !== false;
+});
+
+// ---- AI 사용량 게이지 (구글 AI Studio와 같은 기준: 미국 서부 날짜, 실패 요청·생각 토큰 포함) ----
+const MODEL_LABEL = { [GEMINI_MODEL]: '기본', [GEMINI_FALLBACK_MODEL]: '대신 쓴 모델' };
+async function renderUsage() {
+  const { aiUsage, aiQuota } = await chrome.storage.local.get(['aiUsage', 'aiQuota']);
+  const v = usageView(aiUsage, aiQuota || {}, GEMINI_MODEL);
+  const known = Boolean(v.limit);
+  const limit = v.limit || AI_DAILY_LIMIT; // 구글이 알려 준 한도가 없으면 추정값
+  const pct = Math.min(100, Math.round((v.mainReq / limit) * 100));
+  const fill = $('usage-fill');
+  fill.style.width = `${pct}%`;
+  fill.classList.toggle('warn', pct >= 70 && pct < 100);
+  fill.classList.toggle('full', pct >= 100);
+  $('usage-text').textContent = `${v.mainReq} / ${limit}회${known ? '' : ' (추정)'} (${pct}%)`;
+  const n = (x) => x.toLocaleString('ko-KR');
+  const t = v.today;
+  const byModel = Object.entries(t.models || {}).filter(([, c]) => c)
+    .map(([m, c]) => `${MODEL_LABEL[m] || m} ${c}`).join(', ');
+  $('usage-detail').textContent =
+    `오늘: 요청 ${n(t.req)}번${byModel && Object.keys(t.models).length > 1 ? ` (${byModel})` : ''} · 입력 토큰 ${n(t.inTok)} · 출력 토큰 ${n(t.outTok)}${t.err ? ` · 오류 ${t.err}번` : ''}`;
+  const r = v.range;
+  $('usage-range').textContent =
+    `최근 28일: 요청 ${n(r.req)}번 · 입력 토큰 ${n(r.inTok)} · 출력 토큰 ${n(r.outTok)}${r.err ? ` · 오류 ${r.err}번` : ''}`;
+}
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.aiUsage || changes.aiQuota) renderUsage();
+});
+renderUsage();
+
+// ── 화면 테마 ──
+async function drawTheme() {
+  const { theme = 'light', pageDark } = await chrome.storage.local.get(['theme', 'pageDark']);
+  document.querySelectorAll('.theme-seg button').forEach((b) => b.classList.toggle('on', b.dataset.t === theme));
+  $('page-dark').checked = Boolean(pageDark?.all);
+}
+document.querySelectorAll('.theme-seg button').forEach((b) => { b.onclick = () => setTheme(b.dataset.t); });
+$('page-dark').addEventListener('change', async (e) => {
+  const { pageDark = {} } = await chrome.storage.local.get('pageDark');
+  await chrome.storage.local.set({ pageDark: { ...pageDark, all: e.target.checked, except: [] } });
+});
+chrome.storage.onChanged.addListener((c) => { if (c.theme || c.pageDark) drawTheme(); });
+drawTheme();

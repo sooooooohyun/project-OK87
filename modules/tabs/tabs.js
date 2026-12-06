@@ -34,8 +34,8 @@ async function groupTabs(groups) {
 }
 
 function render() {
-  if (!box) return;
-  const details = section(box, '🗂️ 탭 정리', state);
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
+  const details = section(box, '탭 정리', state);
   const out = document.createElement('div');
 
   const findDuplicates = async () => {
@@ -46,7 +46,7 @@ function render() {
       const key = normalUrl(t.url);
       if (seen.has(key) && !t.active && !t.pinned) dups.push(t); else seen.set(key, t);
     }
-    if (!dups.length) { out.replaceChildren(note('중복 탭이 없어요! 👍')); return; }
+    if (!dups.length) { out.replaceChildren(note('중복 탭이 없어요.')); return; }
     preview(out, `같은 주소 탭 ${dups.length}개를 닫을까요? (닫은 탭은 세션에 백업돼요)`,
       dups.map((t) => t.title || t.url), '닫기', async () => {
         await backupTabs(dups, '닫은 중복 탭');
@@ -78,7 +78,7 @@ function render() {
     out.replaceChildren(note('AI가 분류하는 중...'));
     const items = tabs.map((t, i) => ({ n: i + 1, title: t.title || '', host: hostOf(t.url) }));
     const res = await chrome.runtime.sendMessage({ type: 'AI_TASK', task, payload: { items, todo } }).catch(() => null);
-    if (!res?.ok) { out.replaceChildren(note(`❌ ${res?.reason || '실패했어요.'}`)); return; }
+    if (!res?.ok) { out.replaceChildren(note(`${res?.reason || '실패했어요.'}`)); return; }
     // AI가 준 번호 → 실제 탭 id (코드가 변환·검증)
     const groups = res.groups.map((g) => ({ name: g.name, tabIds: g.ids.map((n) => tabs[n - 1]?.id).filter(Boolean) }))
       .filter((g) => g.tabIds.length);

@@ -16,7 +16,7 @@ function scheduleEditor(item = {}) {
   const el = document.createElement('div');
   el.className = 'sch-editor';
   el.innerHTML = `
-    <input type="text" class="sch-title" placeholder="일정 이름 (예: 알바)">
+    <input type="text" class="sch-title" placeholder="일정 이름">
     <div class="sch-line">
       <select class="sch-type">
         <option value="weekly">매주 반복</option>
@@ -74,7 +74,7 @@ function scheduleEditor(item = {}) {
 const render = serial(renderNow);
 
 async function renderNow() {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const schedules = await loadSchedules();
   box.innerHTML = '';
 
@@ -82,7 +82,7 @@ async function renderNow() {
   if (candidates.length) {
     const cbox = document.createElement('div');
     cbox.className = 'todo-candidates';
-    cbox.innerHTML = `<p class="small">📌 이 일정을 고정할까요? 고치거나 빼고 저장하세요.</p>`;
+    cbox.innerHTML = `<p class="small">이 일정을 고정할까요? 고치거나 빼고 저장하세요.</p>`;
     const rows = candidates.map((c) => {
       const row = document.createElement('div');
       row.className = 'sch-candidate';
@@ -103,7 +103,7 @@ async function renderNow() {
     ok.onclick = async () => {
       const picked = rows.filter((r) => r.check.checked).map((r) => r.editor.read());
       if (picked.includes(null)) {
-        msg.textContent = '❌ 이름, 요일(또는 날짜)을 확인해 주세요.';
+        msg.textContent = '이름, 요일(또는 날짜)을 확인해 주세요.';
         return;
       }
       for (const item of picked) await addSchedule(item);
@@ -120,7 +120,7 @@ async function renderNow() {
   const details = document.createElement('details');
   details.open = open;
   details.ontoggle = () => { open = details.open; };
-  details.innerHTML = `<summary><b>📌 고정 일정 (${schedules.length})</b></summary>`;
+  details.innerHTML = `<summary><b>일정 (반복·여러 날) (${schedules.length})</b></summary>`;
   const list = document.createElement('ul');
   list.className = 'todo-list';
   if (!schedules.length) list.innerHTML = '<li class="empty">고정 일정이 없어요.</li>';
@@ -144,12 +144,13 @@ async function renderNow() {
   msg.className = 'small';
   addBtn.onclick = async () => {
     const item = editor.read();
-    if (!item) { msg.textContent = '❌ 이름, 요일(또는 날짜)을 확인해 주세요.'; return; }
+    if (!item) { msg.textContent = '이름, 요일(또는 날짜)을 확인해 주세요.'; return; }
     await addSchedule(item);
   };
-  const addBox = document.createElement('div');
+  // 직접 추가 칸은 평소 접어 둔다 (카드가 짧고 깔끔하게)
+  const addBox = document.createElement('details');
   addBox.className = 'sch-add';
-  addBox.innerHTML = '<p class="small">직접 추가</p>';
+  addBox.innerHTML = '<summary class="small">직접 추가</summary>';
   addBox.append(editor.el, addBtn, msg);
   details.appendChild(addBox);
   box.appendChild(details);

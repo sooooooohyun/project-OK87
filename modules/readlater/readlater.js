@@ -3,15 +3,17 @@
 import { section, button } from '../ui.js';
 import { serial } from '../serial.js';
 import { addReadLater } from './store.js';
+import { saveMemo, flashDone } from '../link.js';
+import { icon } from '../../ui/icons.js';
 
 const state = { open: false };
 let box = null;
 let listening = false;
 
 const render = serial(async () => {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const { readLater = [] } = await chrome.storage.local.get('readLater');
-  const details = section(box, `📚 나중에 읽기 (${readLater.length})`, state);
+  const details = section(box, `나중에 읽기 (${readLater.length})`, state);
   details.appendChild(button('지금 페이지 추가', async () => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     await addReadLater(tab?.url, tab?.title);
@@ -36,7 +38,13 @@ const render = serial(async () => {
       await chrome.storage.local.set({ readLater: cur.filter((x) => x.id !== item.id) });
     });
     del.className = 'todo-del';
-    li.append(a, del);
+    // 연동: 메모로 옮겨 두기 (제목 + 주소가 메모 출처로 붙는다)
+    const toMemo = document.createElement('button');
+    toMemo.className = 'lk-ib';
+    toMemo.title = '메모로 저장';
+    toMemo.innerHTML = icon('memo', 14);
+    toMemo.onclick = async () => { if (await saveMemo(item.title || item.url, { url: item.url, title: item.title })) flashDone(toMemo, ''); };
+    li.append(a, toMemo, del);
     ul.appendChild(li);
   }
   details.appendChild(ul);

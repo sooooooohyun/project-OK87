@@ -51,7 +51,7 @@ export function preview(box, title, lines, okLabel, onOk) {
       try {
         msg.textContent = (await onOk()) || '완료했어요.';
       } catch (err) {
-        msg.textContent = `❌ 실패했어요 (${err.message})`;
+        msg.textContent = `실패했어요 (${err.message})`;
       }
     }),
     button('취소', () => { box.innerHTML = ''; }),
@@ -73,4 +73,29 @@ export async function ensureConsent(key, what) {
 
 export function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+// ── 예쁜 공통 부품 (HTML 글자로 돌려줌). 새 기능은 이걸 써서 처음부터 같은 모양으로 ──
+export const ICON = {
+  plus: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg>',
+  go: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 4v15M7 19l-3-3M7 19l3-3M17 20V5M17 5l-3 3M17 5l3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+};
+
+// 한 줄 입력 막대: 칸 여러 개 + 오른쪽 동그란 버튼이 알약 하나 안에. fields: [{ cls, ph, type, max, grow, req }]
+export function barHTML(cls, fields, icon = 'plus', title = '추가') {
+  const inputs = fields.map((f, i) => `${i ? '<i class="sep"></i>' : ''}<input class="${f.cls}" ${f.type ? `type="${f.type}"` : ''} placeholder="${f.ph || ''}" ${f.max ? `maxlength="${f.max}"` : ''} ${f.req ? 'required' : ''} style="flex:${f.grow || 1}">`).join('');
+  return `<form class="ok-bar ${cls}">${inputs}<button type="submit" class="ok-go" title="${title}">${ICON[icon] || icon}</button></form>`;
+}
+
+// 켜고 끄는 작은 스위치 버튼
+export function toggleHTML(cls, label, on) {
+  return `<button type="button" class="ok-toggle ${cls}${on ? ' on' : ''}" aria-pressed="${on}"><i></i>${label}</button>`;
+}
+
+// 비어 있을 때 화면
+export function emptyHTML(icon, title, sub = '') {
+  return `<div class="ok-empty"><b>${title}</b>${sub ? `<p>${sub}</p>` : ''}</div>`;
 }

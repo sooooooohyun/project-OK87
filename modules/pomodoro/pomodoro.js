@@ -7,26 +7,43 @@ let timer = null; // 화면 숫자만 1초마다 바꾸는 용도 (시간 재기
 const render = serial(renderNow);
 
 async function renderNow() {
-  if (!box) return;
-  clearInterval(timer);
+  clearInterval(timer); // 화면이 없어도 지난 1초 타이머는 꼭 멈춘다
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const { pomodoro } = await chrome.storage.local.get('pomodoro');
   if (!pomodoro) {
     box.innerHTML = '';
     return;
   }
+  const work = pomodoro.phase === 'work';
+  // 전체 시간: 새로 저장된 값(startedAt)이 있으면 그걸로, 예전 값이면 25분/5분으로 짐작
+  const total = pomodoro.startedAt ? pomodoro.endsAt - pomodoro.startedAt : (work ? 25 : 5) * 60000;
+  const R = 34; const C = 2 * Math.PI * R;
   box.innerHTML = `
-    <div class="pomo">
-      <span class="pomo-icon">${pomodoro.phase === 'work' ? '🍅 집중' : '☕ 휴식'}</span>
-      <b class="pomo-time"></b>
-      <span class="small pomo-task"></span>
-      <button class="pomo-stop">그만하기</button>
+    <div class="pomo ${work ? 'work' : 'rest'}">
+      <div class="pomo-ring">
+        <svg viewBox="0 0 80 80" aria-hidden="true">
+          <circle class="ring-bg" cx="40" cy="40" r="${R}"></circle>
+          <circle class="ring-fg" cx="40" cy="40" r="${R}" stroke-dasharray="${C.toFixed(1)}"></circle>
+        </svg>
+        <div class="pomo-center"><b class="pomo-time"></b><span class="pomo-phase">${work ? '집중' : '휴식'}</span></div>
+      </div>
+      <div class="pomo-info">
+        <div class="pomo-icon">${work ? '집중' : '휴식'}</div>
+        <div class="pomo-task"></div>
+        <button class="pomo-stop">그만하기</button>
+      </div>
     </div>`;
-  box.querySelector('.pomo-task').textContent = pomodoro.task;
+  box.querySelector('.pomo-task').textContent = pomodoro.task || (work ? `${Math.round(total / 60000)}분 집중` : '잠깐 쉬어 가요');
   box.querySelector('.pomo-stop').onclick = () => chrome.runtime.sendMessage({ type: 'POMODORO_STOP' });
+  const fg = box.querySelector('.ring-fg');
   const tick = () => {
-    const left = Math.max(0, Math.round((pomodoro.endsAt - Date.now()) / 1000));
+    if (!box.isConnected) { clearInterval(timer); return; }
+    const leftMs = Math.max(0, pomodoro.endsAt - Date.now());
+    const left = Math.round(leftMs / 1000);
     box.querySelector('.pomo-time').textContent =
       `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    // 남은 만큼만 링이 남는다
+    fg.style.strokeDashoffset = (C * (1 - leftMs / total)).toFixed(1);
   };
   tick();
   timer = setInterval(tick, 1000);

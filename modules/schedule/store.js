@@ -5,7 +5,8 @@
 //   days: [0~6],        // weekly: 요일 (0=일 … 6=토)
 //   interval: 1,        // weekly: 몇 주마다 (1=매주, 2=2주마다)
 //   anchor: 'YYYY-MM-DD', // weekly: 반복 기준 날짜 (이 날이 있는 주부터 센다)
-//   date: 'YYYY-MM-DD', // date: 그 날 하루
+//   date: 'YYYY-MM-DD', // date: 그 날 하루 (endDate가 있으면 시작 날짜)
+//   endDate: 'YYYY-MM-DD' | 없음, // date: 여러 날 일정(여행 등)의 마지막 날
 //   start: 'HH:MM' | '', end: 'HH:MM' | '',
 //   createdAt
 // }]
@@ -42,6 +43,9 @@ export function normalizeSchedule(raw) {
   if (raw?.type === 'date') {
     const date = validDate(raw.date, { minDays: -1, maxDays: 366 });
     if (!date) return null;
+    // 여러 날 일정: 끝 날짜가 시작보다 뒤이고 60일 안쪽일 때만
+    const endDate = validDate(raw.endDate, { minDays: -1, maxDays: 430 });
+    if (endDate && endDate > date && daysBetween(date, endDate) <= 60) return { type: 'date', title, date, endDate, start, end };
     return { type: 'date', title, date, start, end };
   }
   return null;
@@ -52,7 +56,7 @@ export async function addSchedule(item) {
   const all = await loadSchedules();
   const same = all.find((s) =>
     s.type === item.type && s.title === item.title && s.start === item.start && s.end === item.end &&
-    (item.type === 'date' ? s.date === item.date : s.interval === item.interval));
+    (item.type === 'date' ? s.date === item.date && (s.endDate || '') === (item.endDate || '') : s.interval === item.interval));
   if (same) {
     if (item.type === 'weekly') same.days = [...new Set([...same.days, ...item.days])].sort();
   } else {
@@ -67,7 +71,7 @@ export async function deleteSchedule(id) {
 
 // 이 일정이 그 날짜에 있는지
 export function occursOn(s, dateStr) {
-  if (s.type === 'date') return s.date === dateStr;
+  if (s.type === 'date') return s.endDate ? dateStr >= s.date && dateStr <= s.endDate : s.date === dateStr;
   if (!s.days.includes(weekdayOf(dateStr))) return false;
   if (s.interval <= 1) return true;
   // 기준 날짜가 있는 주(일요일 시작)부터 몇 주 지났는지 세서 interval로 나눈다
@@ -94,6 +98,7 @@ export function conflictAt(schedules, dateStr, time) {
 // 사람이 읽기 쉬운 설명: "매주 월·화 13:00~16:00", "12월 11일 (금) 종일"
 export function describeSchedule(s) {
   const time = s.start ? `${s.start}${s.end ? '~' + s.end : ''}` : '종일';
+  if (s.type === 'date' && s.endDate) return `${formatKo(s.date)} ~ ${formatKo(s.endDate)} (${daysBetween(s.date, s.endDate) + 1}일) ${time}`;
   if (s.type === 'date') return `${formatKo(s.date)} ${time}`;
   const every = s.interval > 1 ? `${s.interval}주마다` : '매주';
   return `${every} ${s.days.map((d) => WEEKDAY_KO[d]).join('·')} ${time}`;

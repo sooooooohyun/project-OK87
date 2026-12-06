@@ -11,7 +11,7 @@ const state = { open: true };
 const render = serial(renderNow);
 
 async function renderNow() {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const habits = await loadHabits();
   const today = todayStr();
   const doneCount = habits.filter((h) => h.days.includes(today)).length;
@@ -19,7 +19,7 @@ async function renderNow() {
   const details = document.createElement('details');
   details.open = state.open;
   details.ontoggle = () => { state.open = details.open; };
-  details.innerHTML = `<summary><b>🔥 습관 체크 (${doneCount}/${habits.length})</b></summary>`;
+  details.innerHTML = `<summary><b>습관 체크 (${doneCount}/${habits.length})</b></summary>`;
 
   const list = document.createElement('ul');
   list.className = 'habit-list';
@@ -37,7 +37,7 @@ async function renderNow() {
     check.onchange = () => toggleToday(h.id, check.checked);
     li.querySelector('.habit-text').textContent = h.text;
     const best = bestStreakOf(h);
-    li.querySelector('.habit-streak').textContent = streak ? `🔥${streak}일` : '';
+    li.querySelector('.habit-streak').textContent = streak ? `${streak}일 연속` : '';
     li.querySelector('.habit-streak').title = `최고 기록 ${best}일`;
     li.querySelector('.todo-del').onclick = () => deleteHabit(h.id);
     list.appendChild(li);
@@ -46,7 +46,7 @@ async function renderNow() {
   if (!habits.length) {
     const p = document.createElement('p');
     p.className = 'small';
-    p.textContent = '매일 하고 싶은 일을 넣어 보세요. 예: 물 2L 마시기, 영단어 20개';
+    p.textContent = '매일 할 일을 넣고 체크해요.';
     details.appendChild(p);
   }
 

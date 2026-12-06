@@ -1,11 +1,15 @@
 // 사이드패널
 import { MAX_INPUT_LENGTH, CHAT_LOG_MAX } from '../config/defaults.js';
-import { getSettings, saveSettings, maskKey } from '../config/settings.js';
+import { getSettings, saveSettings } from '../config/settings.js';
 import { FALLBACK_LINES, PET_LINES, FEED_LINES } from '../config/fallback-lines.js';
-import { loadPet, hungerOf, levelOf } from '../modules/pet/store.js';
-import { PET_HUNGRY_ALERT } from '../config/defaults.js';
+import { loadPet, levelOf } from '../modules/pet/store.js';
 import { PORTRAIT, WEATHER_OUTFIT } from '../config/images.js';
 import { MODULES } from '../modules/index.js';
+import { addMemo } from '../modules/memo/store.js';
+import { icon as iconSvg, hasIcon } from '../ui/icons.js';
+import { featureFromWord } from '../config/slash-commands.js';
+import { SLASH_COMMANDS } from '../config/slash-commands.js';
+import '../ui/theme.js'; // 밝은/어두운 테마
 
 const $ = (id) => document.getElementById(id);
 
@@ -62,33 +66,15 @@ function setFace(name) {
   showImage($('layer-face'), PORTRAIT.face[name], () => showImage($('layer-face'), PORTRAIT.face.normal));
 }
 
-// ---- 호감도·간식·배고픔 표시 (숫자는 store가 계산) ----
+// ---- 호감도는 숫자로 보여 주지 않고, 표정으로만 드러난다 ----
 async function renderPetStatus() {
   const pet = await loadPet();
   const level = levelOf(pet.affection);
-  const hunger = hungerOf(pet);
   const changed = level.index !== levelIndex;
   levelIndex = level.index;
-  $('pet-level').textContent = `💕 ${level.name}`;
-  $('pet-level').title = `호감도 ${pet.affection}` + (level.next !== null ? ` · 다음 단계까지 ${level.next}` : ' · 최고 단계') +
-    '\n할 일 완료, 습관 체크, 쓰다듬기, 밥 주기로 올라요';
-  $('pet-snacks').textContent = `🍙 ${pet.snacks}`;
-  $('pet-hunger').title = `배고픔 ${hunger}/100`;
-  $('pet-hunger-bar').style.width = `${hunger}%`;
-  $('pet-hunger').classList.toggle('hungry', hunger >= PET_HUNGRY_ALERT);
   if (changed) setFace('normal');
 }
-setInterval(renderPetStatus, 60000); // 배고픔은 시간이 지나면 오르므로 1분마다 다시 그림 (화면만)
 
-$('btn-feed').addEventListener('click', async () => {
-  const res = await chrome.runtime.sendMessage({ type: 'PET_FEED' }).catch(() => null);
-  if (!res?.ok) return;
-  say(res.reply, { talking: false });
-  if (res.result === 'fed') {
-    showImage($('layer-face'), PORTRAIT.face.eat, () => showImage($('layer-face'), PORTRAIT.face.happy));
-    setTimeout(() => setFace('normal'), 2000);
-  }
-});
 
 // ---- 쓰다듬기: 초상화 위쪽(머리)에서 좌우로 6번 이상 문지르면 기뻐함 ----
 function setupPetting() {
@@ -132,6 +118,7 @@ async function pet() {
 
 // ---- 대사 ----
 function say(text, { talking = true, reason = '', note = '' } = {}) {
+  setThinking(false);
   $('speech').textContent = text;
   $('speech-choices').innerHTML = '';
   const extra = reason ? `원인: ${reason}` : note;
@@ -141,80 +128,162 @@ function say(text, { talking = true, reason = '', note = '' } = {}) {
   if (talking) setTimeout(() => setFace('normal'), 1500);
 }
 
+// ---- 생각 말풍선: AI에게 물어보는 동안만 (서비스 워커가 session 'aiThinking'을 켜고 끈다) ----
+function setThinking(on) {
+  const box = $('speech-box');
+  if (box.classList.contains('thinking') === on) return;
+  box.classList.toggle('thinking', on);
+  if (logOpen) showTyping(on);
+  if (on) {
+    $('speech').innerHTML = '<span class="think-dots"><i></i><i></i><i></i></span><span class="think-text">생각 중…</span>';
+    $('speech-choices').innerHTML = '';
+    $('speech-reason').hidden = true;
+  }
+}
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area !== 'session' && area !== 'local') return;
+  if (!c.aiThinking) return;
+  setThinking(Boolean(c.aiThinking.newValue));
+});
+
 // ---- 대화 기록 (chrome.storage.local 'chatLog') ----
 async function addLog(who, text) {
   const { chatLog = [] } = await chrome.storage.local.get('chatLog');
   chatLog.push({ who, text, time: Date.now() });
   await chrome.storage.local.set({ chatLog: chatLog.slice(-CHAT_LOG_MAX) });
-  if (!$('chat-log').hidden) renderLog();
+  if (logOpen) renderLog();
 }
 
+// 프로필 사진: 초상화 그림이 있으면 그걸 동그랗게 잘라서, 없으면 캐릭터 이모지
+function avatarHTML() {
+  const imgs = ['layer-body', 'layer-face'].map((id) => $(id)).filter((im) => im?.src && im.naturalWidth);
+  if (imgs.length) return imgs.map((im) => `<img src="${im.src}" alt="">`).join('');
+  return `<span class="dm-ic">${iconSvg('bot', 18, 1.8)}</span>`;
+}
+const dayKey = (t) => new Date(t).toDateString();
+const dayLabelKo = (t) => new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+const hm = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+
+// 지난 대화: 인스타 DM·카톡처럼. 날짜 구분선, 같은 사람 연속 말은 한 묶음(프사·이름은 첫 말에만, 시간은 마지막 말 옆에만)
 async function renderLog() {
   const { chatLog = [] } = await chrome.storage.local.get('chatLog');
   const list = $('chat-log-list');
-  list.innerHTML = chatLog.length ? '' : '<p class="small">아직 대화가 없어요.</p>';
-  for (const item of chatLog) {
-    const div = document.createElement('div');
-    div.className = `log-item ${item.who}`;
-    const time = new Date(item.time).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-    div.innerHTML = `<span class="log-time"></span><br><span class="log-text"></span>`;
-    div.querySelector('.log-time').textContent = `${item.who === 'user' ? '나' : 'Ok87'} · ${time}`;
-    div.querySelector('.log-text').textContent = item.text;
-    list.appendChild(div);
+  document.querySelector('.dm-av-head').innerHTML = avatarHTML();
+  list.innerHTML = '';
+  if (!chatLog.length) {
+    list.innerHTML = `<div class="dm-empty"><span class="dm-av dm-av-big">${avatarHTML()}</span><b>Ok87</b><p>아직 나눈 대화가 없어요.<br>아래 입력창에 말을 걸어 보세요!</p></div>`;
+    return;
   }
-  // 가장 최근 대화가 보이게 아래로
-  $('speech-box').scrollIntoView({ block: 'end' });
+  const same = (a, b) => a && b && a.who === b.who && dayKey(a.time) === dayKey(b.time) && Math.abs(b.time - a.time) < 3 * 60e3;
+  chatLog.forEach((item, i) => {
+    const prev = chatLog[i - 1];
+    const next = chatLog[i + 1];
+    if (!prev || dayKey(prev.time) !== dayKey(item.time)) {
+      const sep = document.createElement('div');
+      sep.className = 'dm-date';
+      sep.textContent = dayLabelKo(item.time);
+      list.appendChild(sep);
+    }
+    const first = !same(prev, item);
+    const last = !same(item, next);
+    const bot = item.who !== 'user';
+    const row = document.createElement('div');
+    row.className = `dm-row ${bot ? 'bot' : 'user'}${first ? ' first' : ''}${last ? ' last' : ''}`;
+    row.innerHTML = bot
+      ? `<span class="dm-av">${first ? avatarHTML() : ''}</span><div class="dm-col">${first ? '<span class="dm-name">Ok87</span>' : ''}<div class="dm-line"><span class="dm-bubble"></span>${last ? '<span class="dm-time"></span>' : ''}</div></div>`
+      : `<div class="dm-col"><div class="dm-line">${last ? '<span class="dm-time"></span>' : ''}<span class="dm-bubble"></span></div></div>`;
+    row.querySelector('.dm-bubble').textContent = item.text;
+    if (last) row.querySelector('.dm-time').textContent = hm(item.time);
+    list.appendChild(row);
+  });
+  if ($('speech-box').classList.contains('thinking')) showTyping(true);
+  list.scrollTop = list.scrollHeight; // 가장 최근 대화가 보이게 아래로
+}
+// AI가 생각하는 동안 대화창 맨 아래에 "입력 중…" 말풍선
+function showTyping(on) {
+  const list = $('chat-log-list');
+  list.querySelector('.dm-typing')?.remove();
+  if (!on) return;
+  const row = document.createElement('div');
+  row.className = 'dm-row bot first last dm-typing';
+  row.innerHTML = `<span class="dm-av">${avatarHTML()}</span><div class="dm-col"><div class="dm-line"><span class="dm-bubble"><span class="think-dots"><i></i><i></i><i></i></span></span></div></div>`;
+  list.appendChild(row);
+  list.scrollTop = list.scrollHeight;
 }
 
-$('speech-box').addEventListener('click', async () => {
+// 지난 대화창 열기/닫기: 캐릭터 영역이 아래 카드 영역까지 부드럽게 늘어나고, 그 위를 메신저가 덮는다
+let logOpen = false;
+async function setLogOpen(open) {
+  if (open === logOpen) return;
+  logOpen = open;
+  const ch = $('character');
   const log = $('chat-log');
-  log.hidden = !log.hidden;
-  if (!log.hidden) await renderLog();
+  const from = ch.offsetHeight;
+  if (open) {
+    await renderLog();
+    const to = from + $('content').offsetHeight;
+    ch.style.height = `${from}px`;
+    ch.getBoundingClientRect();
+    ch.style.height = `${Math.max(to, 320)}px`;
+    log.classList.add('open');
+    log.setAttribute('aria-hidden', 'false');
+    $('chat-log-list').scrollTop = $('chat-log-list').scrollHeight;
+  } else {
+    log.classList.remove('open');
+    log.setAttribute('aria-hidden', 'true');
+    // 원래 높이(말풍선 + 초상화)로 돌아간 뒤 고정 높이를 푼다
+    ch.style.height = 'auto';
+    const natural = ch.offsetHeight;
+    ch.style.height = `${from}px`;
+    ch.getBoundingClientRect();
+    ch.style.height = `${natural}px`;
+    setTimeout(() => { if (!logOpen) ch.style.height = ''; }, 450);
+  }
+}
+$('speech-box').addEventListener('click', () => setLogOpen(true));
+// 펼친 대화창은 아무 데나 누르면 접힌다 (버튼·링크 누르기, 글자 드래그로 고르기는 빼고)
+$('chat-log').addEventListener('click', (e) => {
+  if (e.target.closest('button, a, input, textarea, .dm-head')) return;
+  if (String(window.getSelection?.() || '').trim()) return;
+  setLogOpen(false);
 });
-$('btn-clear-log').addEventListener('click', async () => {
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && logOpen) setLogOpen(false); });
+$('btn-close-log').addEventListener('click', (e) => { e.stopPropagation(); setLogOpen(false); });
+$('btn-clear-log').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (!confirm('지난 대화를 모두 지울까요?')) return;
   await chrome.storage.local.set({ chatLog: [] });
   renderLog();
 });
 
-// ---- 모듈 그리기 (꺼진 모듈은 안 보임) ----
-// 숨은 모듈은 openHidden에 들어 있을 때만 그린다 (대화나 🧰 버튼으로 연다)
-const openHidden = new Set();
+// ---- 기능 카드 그리기 ----
+// 기본은 대화만 보인다. 카드는 ① 설정에서 고정한 기능, ② 대화에서 쓴 기능(✕로 닫기), ③ 진행 중인 포모도로만 그린다.
+const opened = []; // 대화나 🧰 버튼으로 연 카드 (최근 것이 위)
 
 function renderModules(settings) {
   const box = $('modules');
   box.innerHTML = '';
-  const hidden = MODULES.filter((m) => !m.alwaysVisible && settings.modules[m.id]);
+  const pinned = (m) => Boolean(settings.pinned[m.id]);
 
-  // 🧰 숨은 기능 버튼 줄
-  if (hidden.length) {
-    const bar = document.createElement('div');
-    bar.id = 'hidden-bar';
-    bar.innerHTML = '<span class="small">🧰 더 보기</span>';
-    for (const mod of hidden) {
-      const b = document.createElement('button');
-      b.textContent = `${mod.icon || ''} ${mod.name}`;
-      b.classList.toggle('on', openHidden.has(mod.id));
-      b.onclick = () => toggleHidden(mod.id);
-      bar.appendChild(b);
-    }
-    box.appendChild(bar);
-  }
+  // 🧰 기능 서랍: 패널 맨 위 남색 판. 쓰는 중인 기능이 맨 앞 줄, 펼치면 묶음별 아이콘 격자
+  box.appendChild(renderLauncher(settings, pinned));
 
-  // 열린 숨은 모듈을 맨 위에, 그다음 늘 보이는 모듈
+  const pomodoro = MODULES.find((m) => m.id === 'pomodoro');
   const order = [
-    ...hidden.filter((m) => openHidden.has(m.id)),
-    ...MODULES.filter((m) => m.alwaysVisible && settings.modules[m.id])
+    pomodoro, // 진행 중일 때만 내용이 생긴다
+    ...opened.map((id) => MODULES.find((m) => m.id === id)).filter((m) => m && !pinned(m)),
+    ...MODULES.filter((m) => pinned(m) && m.id !== 'pomodoro')
   ];
   for (const mod of order) {
     const section = document.createElement('section');
     section.id = `module-${mod.id}`;
-    if (!mod.alwaysVisible) {
+    if (opened.includes(mod.id) && !pinned(mod)) {
       section.className = 'hidden-module';
       const close = document.createElement('button');
       close.className = 'hidden-close';
       close.title = '닫기';
-      close.textContent = '✕';
-      close.onclick = () => toggleHidden(mod.id);
+      close.innerHTML = iconSvg('close', 14, 2);
+      close.onclick = () => toggleCard(mod.id);
       const inner = document.createElement('div');
       section.append(close, inner);
       box.appendChild(section);
@@ -226,29 +295,534 @@ function renderModules(settings) {
   }
 }
 
-async function toggleHidden(id, forceOpen = false) {
-  if (openHidden.has(id) && !forceOpen) openHidden.delete(id);
-  else openHidden.add(id);
+// 켜진 기능 카드로 스르륵 이동하고, 도착하면 카드가 살짝 반짝인다
+function goToCard(id) {
+  const card = $(`module-${id}`);
+  if (!card) return;
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  card.classList.remove('flash');
+  void card.offsetWidth;
+  card.classList.add('flash');
+}
+
+// ---- 기능 서랍 (아이폰 홈 화면처럼 둥근 아이콘 격자) ----
+const APP_GROUPS = [
+  { name: '계획', ids: ['todo', 'habits', 'schedule', 'dday', 'packing'] },
+  { name: '정리', ids: ['tabs', 'bookmarks', 'sessions', 'readlater', 'downloads'] },
+  { name: '공부', ids: ['vocab', 'calc', 'dictionary', 'wrongnote', 'studylog', 'charcount', 'cite', 'units'] },
+  { name: '도구', ids: ['summary', 'timer', 'volume', 'weather', 'exchange', 'memo', 'limiter'] }
+];
+// 아이콘 밑에 들어갈 짧은 이름과 아이콘 (모듈에 아이콘이 없으면 여기 것)
+const APP_LOOK = {
+  summary: ['📄', '페이지 요약'],
+  todo: ['📝', '할 일'], habits: ['✅', '습관'], schedule: ['📌', '일정'], packing: ['🎒', '준비물'],
+  tabs: ['🗂️', '탭'], bookmarks: ['🔖', '북마크'], sessions: ['💾', '세션'], readlater: ['📚', '나중에'],
+  downloads: ['📥', '다운로드'], weather: ['🌤️', '날씨'], exchange: ['💱', '환율'], dictionary: ['📖', '사전'],
+  memo: ['🗒️', '메모'], limiter: ['⏱️', '시간제한'], timer: ['⏲️', '타이머'],
+  vocab: ['📒', '단어장'], calc: ['🧮', '계산기'], wrongnote: ['❌', '오답노트'], studylog: ['📊', '공부기록'],
+  charcount: ['✍️', '글자 수'], cite: ['🔗', '출처'], units: ['📏', '단위'], dday: ['📆', 'D-day'], volume: ['🎚️', '탭 볼륨']
+};
+let launcherSlide = null; // 지금 보고 있는 칸 (다시 그려도 유지)
+let launcherAt = null; // 지금 보는 묶음 이름·몇 번째 칸 (즐겨찾기 수가 바뀌어도 같은 묶음에 머물게)
+let launcherSearch = { open: false, q: '', focus: false }; // 아래로 끌어서 연 검색 (다시 그려도 유지)
+// 검색에 걸리는 다른 말 (영어·비슷한 말)
+const SEARCH_WORDS = {
+  summary: '페이지 요약 정리 웹페이지 summary',
+  todo: '할일 투두 todo task', habits: '습관 habit 루틴', schedule: '일정 캘린더 달력 calendar', packing: '준비물 짐 체크리스트',
+  tabs: '탭 정리 tab', bookmarks: '북마크 즐겨찾기 bookmark', sessions: '세션 탭저장 session', readlater: '나중에 읽기 read later',
+  downloads: '다운로드 파일 download', weather: '날씨 기온 weather', exchange: '환율 달러 엔화 돈 exchange', dictionary: '사전 번역 뜻 영어 dictionary translate',
+  memo: '메모 노트 memo note', limiter: '시간제한 차단 사이트 limit', timer: '타이머 알람 시간 timer', vocab: '단어장 영단어 단어 voca word',
+  calc: '계산기 계산 calculator', wrongnote: '오답노트 오답 틀린문제', studylog: '공부기록 통계 집중시간 study', charcount: '글자수 글자 세기 자소서 count',
+  cite: '출처 인용 참고문헌 apa mla cite', units: '단위변환 단위 길이 무게 unit', dday: '디데이 d-day 시험 마감', volume: '볼륨 소리 음량 음소거 volume'
+};
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const choOf = (str) => [...str].map((c) => { const k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join('');
+function searchMatch(mod, q) {
+  const [, label] = APP_LOOK[mod.id] || [null, mod.name];
+  const hay = [label, mod.name, mod.id, SEARCH_WORDS[mod.id] || ''].join(' ').toLowerCase().replace(/\s+/g, '');
+  const k = q.toLowerCase().replace(/\s+/g, '');
+  if (!k) return true;
+  return /^[ㄱ-ㅎ]+$/.test(k) ? choOf(hay).includes(k) : hay.includes(k);
+}
+
+function renderLauncher(settings, pinned) {
+  const wrap = document.createElement('section');
+  wrap.id = 'launcher';
+  // 페이지 요약은 카드가 아니라 누르면 바로 요약하는 '단축 앱'
+  const usable = [...MODULES.filter((m) => m.id !== 'pomodoro'), { id: 'summary', name: '페이지 요약', run: () => summarizeNow() }];
+  const isOn = (m) => opened.includes(m.id) || pinned(m);
+  const inUse = usable.filter(isOn);
+  // 즐겨찾기: 별표한 순서대로. 아이콘을 길게 누르거나 오른쪽 클릭하면 넣고 뺀다
+  const favIds = (settings.favorites || []).filter((id) => usable.some((m) => m.id === id));
+  const isFav = (m) => favIds.includes(m.id);
+  const favs = favIds.map((id) => usable.find((m) => m.id === id));
+
+  const app = (mod, i) => {
+    const [icon, label] = APP_LOOK[mod.id] || [mod.icon || '🧩', mod.name]; // 이모지는 아이콘이 없을 때만
+    const b = document.createElement('button');
+    b.className = 'app';
+    b.dataset.id = mod.id;
+    b.style.setProperty('--i', i); // 통통통 차례로 튀어나오는 순서
+    b.title = pinned(mod) ? `${mod.name} (설정에서 늘 띄워 둠)` : mod.name;
+    b.innerHTML = '<span class="app-icon"></span><span class="app-label"></span>';
+    b.querySelector('.app-icon').innerHTML = iconSvg(hasIcon(mod.id) ? mod.id : 'app', 24);
+    b.querySelector('.app-label').textContent = label;
+    b.classList.toggle('fav', isFav(mod));
+    if (isFav(mod)) b.querySelector('.app-icon').insertAdjacentHTML('beforeend', `<i class="app-star">${iconSvg('star', 10, 2)}</i>`);
+    // 길게 누르기(0.45초) 또는 오른쪽 클릭 = 즐겨찾기 넣기/빼기
+    let lp = null;
+    const lpCancel = () => { clearTimeout(lp?.t); lp = null; b.classList.remove('pressing'); };
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => { b.dataset.longPressed = '1'; lpCancel(); toggleFavorite(mod.id); }, 450) };
+      b.classList.add('pressing');
+    });
+    b.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 6) lpCancel(); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, lpCancel);
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); toggleFavorite(mod.id); });
+    b.addEventListener('click', (e) => { if (b.dataset.longPressed) { delete b.dataset.longPressed; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    if (mod.run) { b.onclick = mod.run; return b; }
+    b.classList.toggle('on', isOn(mod));
+    // 꺼져 있으면 누르면 켜기. 켜져 있으면 한 번 = 그 카드로 이동, 두 번(더블클릭) = 끄기
+    let clickTimer = null;
+    b.onclick = () => {
+      if (!isOn(mod)) { toggleCard(mod.id); return; }
+      clearTimeout(clickTimer);
+      clickTimer = setTimeout(() => goToCard(mod.id), 230); // 더블클릭인지 잠깐 기다림
+    };
+    b.ondblclick = () => {
+      clearTimeout(clickTimer);
+      if (!isOn(mod)) return;
+      if (pinned(mod)) { goToCard(mod.id); say('이 기능은 설정에서 "늘 띄워 둘 기능"으로 켜 둬서 여기서는 못 꺼요.', { talking: false }); return; }
+      toggleCard(mod.id);
+    };
+    return b;
+  };
+
+  // 묶음: 켜짐 + 계획·정리·도구 (+ 묶음에 없는 새 기능은 기타)
+  const listed = new Set(APP_GROUPS.flatMap((g) => g.ids));
+  const groups = [
+    { name: '즐겨찾기', fav: true, mods: favs },
+    { name: '켜짐', mods: inUse },
+    ...APP_GROUPS.map((g) => ({ name: g.name, mods: g.ids.map((id) => usable.find((m) => m.id === id)).filter(Boolean) })),
+    { name: '기타', mods: usable.filter((m) => !listed.has(m.id)) }
+  ].filter((g, i) => i <= 1 || g.mods.length);
+
+  // 한 줄에 들어가는 개수만큼 잘라서 칸(slide)을 만든다. 넘치면 같은 묶음 안에서 < > 로 넘긴다.
+  const width = ($('content')?.clientWidth || 340) - 16 - 20 - 48; // 패널 여백·판 여백·화살표 자리
+  const PER = Math.max(3, Math.min(5, Math.floor(width / 58)));
+  const slides = []; // { g: 묶음 번호, part: 몇 번째 칸, parts: 칸 수, mods }
+  groups.forEach((g, gi) => {
+    const parts = Math.max(1, Math.ceil(g.mods.length / PER));
+    for (let p = 0; p < parts; p++) slides.push({ g: gi, part: p, parts, mods: g.mods.slice(p * PER, p * PER + PER) });
+  });
+  const firstOf = (gi) => slides.findIndex((s) => s.g === gi);
+  const gIdx = launcherAt ? groups.findIndex((g) => g.name === launcherAt.name) : -1;
+  if (gIdx >= 0) { // 다시 그려도 보던 묶음에 그대로 (즐겨찾기 수가 바뀌어 칸 번호가 밀려도)
+    const parts = slides.filter((s) => s.g === gIdx).length;
+    launcherSlide = firstOf(gIdx) + Math.min(launcherAt.part, parts - 1);
+  } else if (launcherSlide === null || launcherSlide >= slides.length) launcherSlide = favs.length ? 0 : inUse.length ? firstOf(1) : firstOf(2);
+
+  // 위: 묶음 이름 탭 (흰 알약이 미끄러지며 따라감)
+  const tabs = document.createElement('div');
+  tabs.className = 'lp-tabs';
+  tabs.style.setProperty('--n', groups.length);
+  tabs.innerHTML = '<span class="lp-pill"></span>';
+  groups.forEach((g, i) => {
+    const t = document.createElement('button');
+    t.className = 'lp-tab';
+    t.textContent = g.name;
+    if (g.fav) { t.classList.add('lp-tab-fav'); t.innerHTML = iconSvg('star', 15, 2); t.title = '즐겨찾기'; t.setAttribute('aria-label', '즐겨찾기'); }
+    if (i === 1 && inUse.length) {
+      const c = document.createElement('span');
+      c.className = 'lp-badge';
+      c.textContent = inUse.length;
+      t.appendChild(c);
+    }
+    t.onclick = () => go(firstOf(i));
+    tabs.appendChild(t);
+  });
+
+  // 가운데: 칸들이 옆으로 나란히 놓인 띠 + 양옆 < > 화살표
+  const stage = document.createElement('div');
+  stage.className = 'lp-stage';
+  const prev = document.createElement('button');
+  prev.className = 'lp-arrow prev';
+  prev.setAttribute('aria-label', '이전');
+  prev.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const next = document.createElement('button');
+  next.className = 'lp-arrow next';
+  next.setAttribute('aria-label', '다음');
+  next.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const view = document.createElement('div');
+  view.className = 'lp-view';
+  const track = document.createElement('div');
+  track.className = 'lp-track';
+  slides.forEach((sl) => {
+    const page = document.createElement('div');
+    page.className = 'lp-page';
+    if (sl.mods.length) {
+      const grid = document.createElement('div');
+      grid.className = 'app-grid';
+      grid.style.setProperty('--per', PER);
+      sl.mods.forEach((m, i) => grid.appendChild(app(m, i)));
+      page.appendChild(grid);
+    } else {
+      page.innerHTML = groups[sl.g].fav
+        ? `<p class="launcher-hint fav-hint">${iconSvg('star', 14, 2)}<span>아이콘을 길게 누르면 여기 모여요</span></p>`
+        : '<p class="launcher-hint">켜 둔 기능이 없어요. 옆 탭에서 골라 보세요.</p>';
+    }
+    track.appendChild(page);
+  });
+  view.appendChild(track);
+  stage.append(prev, view, next);
+  prev.onclick = () => go(launcherSlide - 1);
+  next.onclick = () => go(launcherSlide + 1);
+
+  // 아래: 점 — 묶음 안에 칸이 여러 개면 그 칸들, 아니면 묶음들
+  const dots = document.createElement('div');
+  dots.className = 'lp-dots';
+
+  function renderDots() {
+    const cur = slides[launcherSlide];
+    dots.innerHTML = '';
+    const inner = cur.parts > 1;
+    const count = inner ? cur.parts : groups.length;
+    for (let i = 0; i < count; i++) {
+      const d = document.createElement('button');
+      d.className = 'lp-dot';
+      d.classList.toggle('active', inner ? i === cur.part : i === cur.g);
+      d.setAttribute('aria-label', inner ? `${groups[cur.g].name} ${i + 1}쪽` : `${groups[i].name}`);
+      d.onclick = () => go(inner ? firstOf(cur.g) + i : firstOf(i));
+      dots.appendChild(d);
+    }
+    dots.classList.toggle('inner', inner);
+  }
+
+  function go(i, animate = true) {
+    launcherSlide = Math.max(0, Math.min(slides.length - 1, i));
+    const cur = slides[launcherSlide];
+    launcherAt = { name: groups[cur.g].name, part: cur.part };
+    track.classList.toggle('no-anim', !animate);
+    track.style.transform = `translateX(${-launcherSlide * 100}%)`;
+    tabs.style.setProperty('--k', cur.g);
+    tabs.querySelectorAll('.lp-tab').forEach((t, k) => t.classList.toggle('active', k === cur.g));
+    // 화살표는 그 묶음 안에 칸이 더 있을 때만
+    stage.classList.toggle('has-more', cur.parts > 1);
+    prev.disabled = cur.part === 0;
+    next.disabled = cur.part === cur.parts - 1;
+    renderDots();
+    track.querySelectorAll('.lp-page').forEach((pg, k) => {
+      const active = k === launcherSlide;
+      if (active && animate) { pg.classList.remove('arrive'); void pg.offsetWidth; } // 아이콘 통통통 다시
+      pg.classList.toggle('arrive', active);
+    });
+  }
+
+  // 판을 옆으로 밀어서 넘기기 (마우스·터치) + 가로 휠
+  let drag = null;
+  view.addEventListener('pointerdown', (e) => {
+    drag = { x: e.clientX, y: e.clientY, dx: 0, w: view.clientWidth, moved: false };
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (!e.buttons) { end(); return; } // 버튼을 판 밖에서 뗐으면 (pointerup을 못 받음) 여기서 끝낸다
+    drag.dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(drag.dx) < 6 && Math.abs(dy) < 6) return;
+      // 위아래로 더 많이 움직였으면 검색 끌기에 맡긴다 (판은 움직이지 않음)
+      if (Math.abs(dy) >= Math.abs(drag.dx)) { drag = null; return; }
+      drag.moved = true;
+      view.setPointerCapture(e.pointerId);
+    }
+    const edge = (launcherSlide === 0 && drag.dx > 0) || (launcherSlide === slides.length - 1 && drag.dx < 0);
+    const dx = edge ? drag.dx * 0.3 : drag.dx; // 끝에서는 고무줄처럼 덜 따라옴
+    track.classList.add('no-anim');
+    track.style.transform = `translateX(calc(${-launcherSlide * 100}% + ${dx}px))`;
+  });
+  function end() {
+    if (!drag) return;
+    const { dx, moved, w } = drag;
+    drag = null;
+    if (!moved) return;
+    view.dataset.justDragged = '1';
+    setTimeout(() => { delete view.dataset.justDragged; }, 0);
+    const step = Math.abs(dx) > Math.min(60, w * 0.18) ? (dx < 0 ? 1 : -1) : 0;
+    go(launcherSlide + step);
+  }
+  view.addEventListener('pointerup', end);
+  view.addEventListener('pointercancel', end);
+  view.addEventListener('lostpointercapture', end);
+  view.addEventListener('click', (e) => { if (view.dataset.justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+  let wheelLock = 0;
+  view.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaX) < Math.abs(e.deltaY) || Math.abs(e.deltaX) < 20 || Date.now() < wheelLock) return;
+    e.preventDefault();
+    wheelLock = Date.now() + 500;
+    go(launcherSlide + (e.deltaX > 0 ? 1 : -1));
+  }, { passive: false });
+
+  // 탭의 흰 알약을 잡고 끌어도 넘어간다 (알약과 칸이 손을 따라오다 가까운 묶음에 착)
+  let tdrag = null;
+  tabs.addEventListener('pointerdown', (e) => {
+    tdrag = { x: e.clientX, k0: slides[launcherSlide].g, k: slides[launcherSlide].g, moved: false, w: (tabs.clientWidth - 6) / groups.length };
+  });
+  tabs.addEventListener('pointerdown', (e) => { tdrag && (tdrag.y = e.clientY); });
+  tabs.addEventListener('pointermove', (e) => {
+    if (!tdrag) return;
+    if (!e.buttons) { tend(); return; } // 탭 밖에서 버튼을 뗀 경우: 남아 있던 끌기를 버린다 (예전엔 마우스만 올려도 알약이 따라옴)
+    const dx = e.clientX - tdrag.x;
+    const dy = e.clientY - (tdrag.y ?? e.clientY);
+    if (!tdrag.moved && Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+    if (!tdrag.moved && Math.abs(dy) >= Math.abs(dx)) { tdrag = null; return; } // 위아래 끌기 = 검색 열기 쪽
+    if (!tdrag.moved) { tdrag.moved = true; tabs.setPointerCapture(e.pointerId); tabs.classList.add('dragging'); track.classList.add('no-anim'); }
+    tdrag.k = Math.max(0, Math.min(groups.length - 1, tdrag.k0 + dx / tdrag.w));
+    tabs.style.setProperty('--k', tdrag.k);
+    // 묶음 사이 위치를 칸 위치로 바꿔서 띠도 같이 움직임
+    const lo = Math.floor(tdrag.k); const hi = Math.min(groups.length - 1, lo + 1);
+    const pos = firstOf(lo) + (firstOf(hi) - firstOf(lo)) * (tdrag.k - lo);
+    track.style.transform = `translateX(${-pos * 100}%)`;
+  });
+  function tend() {
+    if (!tdrag) return;
+    const { moved, k } = tdrag;
+    tdrag = null;
+    tabs.classList.remove('dragging');
+    if (!moved) return;
+    tabs.dataset.justDragged = '1';
+    setTimeout(() => { delete tabs.dataset.justDragged; }, 0);
+    go(firstOf(Math.round(k)));
+  }
+  tabs.addEventListener('pointerup', tend);
+  tabs.addEventListener('pointercancel', tend);
+  tabs.addEventListener('lostpointercapture', tend);
+  tabs.addEventListener('click', (e) => { if (tabs.dataset.justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+  // ── 검색: 평소엔 숨어 있고, 판을 아래로 끌면 (폰 알림창처럼) 스르륵 나온다 ──
+  const search = document.createElement('div');
+  search.className = 'lp-search';
+  search.innerHTML = `<label class="lp-search-in">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <input type="text" placeholder="기능 찾기 (타이머, ㅌㅇㅁ)" maxlength="30" spellcheck="false">
+      <button type="button" class="lp-search-x" title="닫기">${iconSvg('close', 12, 2)}</button></label>`;
+  const results = document.createElement('div');
+  results.className = 'lp-results';
+  const sInput = search.querySelector('input');
+  const pullHint = document.createElement('div');
+  pullHint.className = 'lp-pull';
+  pullHint.innerHTML = '<i></i>';
+  pullHint.title = '아래로 끌면 기능 검색';
+
+  function drawResults() {
+    const q = launcherSearch.q.trim();
+    const searching = launcherSearch.open && q;
+    wrap.classList.toggle('searching', Boolean(searching));
+    results.innerHTML = '';
+    if (!searching) return;
+    const hits = usable.filter((m) => searchMatch(m, q));
+    if (!hits.length) {
+      results.innerHTML = `<p class="launcher-hint">"${q.replace(/[<>&"]/g, '')}" 기능은 없어요</p>`;
+      return;
+    }
+    const grid = document.createElement('div');
+    grid.className = 'app-grid wrap';
+    grid.style.setProperty('--per', PER);
+    hits.forEach((m, i) => grid.appendChild(app(m, i)));
+    results.appendChild(grid);
+  }
+  function setSearch(open, { focus = open } = {}) {
+    launcherSearch.open = open;
+    if (!open) { launcherSearch.q = ''; sInput.value = ''; }
+    wrap.classList.toggle('search-open', open);
+    search.style.height = '';
+    search.classList.remove('pulling');
+    drawResults();
+    if (open && focus) setTimeout(() => sInput.focus(), 180);
+  }
+  sInput.addEventListener('input', () => { launcherSearch.q = sInput.value; drawResults(); });
+  sInput.addEventListener('focus', () => { launcherSearch.focus = true; });
+  sInput.addEventListener('blur', () => { launcherSearch.focus = false; });
+  sInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); setSearch(false); }
+    if (e.key === 'Enter') { e.preventDefault(); results.querySelector('.app')?.click(); } // 엔터 = 첫 번째 결과
+  });
+  search.querySelector('.lp-search-x').onclick = () => setSearch(false);
+
+  // 위아래로 끌기: 아래 = 검색 열기, 위 = 닫기 (옆으로 끄는 건 기존처럼 칸 넘기기)
+  const PULL_MAX = 46;
+  let vdrag = null;
+  const vStart = (e) => { if (e.button === 0) vdrag = { y: e.clientY, x: e.clientX, axis: null, dy: 0, el: e.currentTarget }; };
+  const vMove = (e) => {
+    if (!vdrag) return;
+    if (!e.buttons) { vEnd(); return; } // 버튼이 이미 떼어졌으면 끝
+    const dx = e.clientX - vdrag.x;
+    vdrag.dy = e.clientY - vdrag.y;
+    if (!vdrag.axis) {
+      if (Math.max(Math.abs(dx), Math.abs(vdrag.dy)) < 6) return;
+      vdrag.axis = Math.abs(vdrag.dy) >= Math.abs(dx) ? 'y' : 'x';
+      if (vdrag.axis === 'y') vdrag.el.setPointerCapture?.(e.pointerId);
+    }
+    if (vdrag.axis !== 'y') return;
+    e.preventDefault();
+    const open = launcherSearch.open;
+    const h = open ? Math.max(0, PULL_MAX + Math.min(0, vdrag.dy)) : Math.max(0, Math.min(PULL_MAX + 8, vdrag.dy * 0.6));
+    search.classList.add('pulling');
+    search.style.height = `${h}px`;
+    search.style.opacity = String(Math.min(1, h / PULL_MAX));
+  };
+  function vEnd() {
+    if (!vdrag) return;
+    const { axis, dy } = vdrag;
+    vdrag = null;
+    if (axis !== 'y') return;
+    go(launcherSlide); // 판이 칸 사이에 멈춰 있지 않게 늘 제자리로
+    view.dataset.justDragged = '1';
+    tabs.dataset.justDragged = '1';
+    setTimeout(() => { delete view.dataset.justDragged; delete tabs.dataset.justDragged; }, 0);
+    search.style.opacity = '';
+    if (!launcherSearch.open) setSearch(dy * 0.6 > 26);
+    else setSearch(!(dy < -20));
+  }
+  for (const el of [tabs, view, pullHint, results]) {
+    el.addEventListener('pointerdown', vStart);
+    el.addEventListener('pointermove', vMove);
+    el.addEventListener('pointerup', vEnd);
+    el.addEventListener('pointercancel', vEnd);
+    el.addEventListener('lostpointercapture', vEnd);
+  }
+
+  wrap.append(tabs, search, pullHint, stage, results, dots);
+  go(launcherSlide, false);
+  // 다시 그려도 검색 상태 유지
+  if (launcherSearch.open) {
+    sInput.value = launcherSearch.q;
+    wrap.classList.add('search-open');
+    drawResults();
+    if (launcherSearch.focus) setTimeout(() => { sInput.focus(); sInput.setSelectionRange(sInput.value.length, sInput.value.length); }, 0);
+  }
+  return wrap;
+}
+
+// 즐겨찾기 넣기/빼기: 기능 판만 다시 그린다 (카드들은 그대로 두어 깜빡이지 않게)
+async function toggleFavorite(id) {
+  const settings = await getSettings();
+  const list = (settings.favorites || []).filter((x) => x !== id);
+  const added = list.length === (settings.favorites || []).length;
+  if (added) list.push(id);
+  const next = await saveSettings({ favorites: list });
+  const old = $('launcher');
+  if (old) {
+    const fresh = renderLauncher(next, (m) => Boolean(next.pinned[m.id]));
+    fresh.classList.add('no-enter');
+    old.replaceWith(fresh);
+    const btn = [...fresh.querySelectorAll('.lp-page .app')].find((b) => b.dataset.id === id);
+    btn?.classList.add(added ? 'fav-pop' : 'fav-out');
+  }
+  const [, label] = APP_LOOK[id] || [null, MODULES.find((m) => m.id === id)?.name || '페이지 요약'];
+  const c = label.charCodeAt(label.length - 1); const obj = c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를';
+  say(added ? `${label}${obj} 즐겨찾기에 넣었어요.` : `${label}${obj} 즐겨찾기에서 뺐어요.`, { talking: false });
+}
+
+async function toggleCard(id, forceOpen = false) {
+  const i = opened.indexOf(id);
+  if (i >= 0 && !forceOpen) opened.splice(i, 1);
+  else if (i < 0) opened.unshift(id);
   renderModules(await getSettings());
-  if (openHidden.has(id)) $(`module-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (opened.includes(id)) $(`module-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-// ---- 설정 영역 ----
-function renderSettings(settings) {
-  $('shimeji-enabled').checked = settings.shimejiEnabled;
-  $('key-status').textContent = maskKey(settings.apiKey);
-}
+// 기능끼리 연동: 다른 카드가 "이 기능 열어 줘"라고 하면 (modules/link.js의 sendTo)
+// 이미 떠 있는 카드는 그 카드만 다시 그리고(건넨 내용 받기), 없으면 연다. 도착하면 반짝.
+window.addEventListener('ok87:open', async (e) => {
+  const id = e.detail?.id;
+  const mod = MODULES.find((m) => m.id === id);
+  if (!mod) return;
+  const sec = $(`module-${id}`);
+  if (sec) {
+    mod.panelView(sec.classList.contains('hidden-module') ? sec.lastElementChild : sec);
+  } else {
+    if (!opened.includes(id)) opened.unshift(id);
+    renderModules(await getSettings());
+  }
+  requestAnimationFrame(() => goToCard(id));
+});
 
-$('shimeji-enabled').addEventListener('change', (e) => saveSettings({ shimejiEnabled: e.target.checked }));
-$('btn-change-key').addEventListener('click', () => {
-  $('onboarding').hidden = false;
-  $('api-key').focus();
+// ---- 설정 화면 (캡슐 버튼 → 패널 안에서 열기, 다시 누르면 돌아오기) ----
+// open: 처음부터 펼쳐 둘 칸의 id (예: 'location')
+const MAIN_PARTS = ['character', 'input-area', 'content'];
+const SLIDE_OUT_MS = 180; // CSS의 ok87-slide-out 시간과 같게
+let switching = false;
+
+// 화면 바꾸기: 지금 화면이 옆으로 쓱 빠지고, 새 화면이 반대쪽에서 쓱 들어온다
+function slide(els, cls) {
+  for (const el of els) {
+    el.classList.remove('slide-in-left', 'slide-in-right', 'slide-out-left', 'slide-out-right');
+    void el.offsetWidth; // 애니메이션을 처음부터 다시
+    el.classList.add(cls);
+  }
+}
+function showSettings(show, open = '') {
+  if (switching) return; // 바뀌는 중에 또 누르면 무시
+  const isOpen = !$('settings-view').hidden;
+  $('btn-capsule').classList.toggle('on', show); // 손잡이가 미끄러진다
+  $('btn-capsule').setAttribute('aria-checked', String(show));
+  if (show) {
+    // 열 때마다 새로 불러와서 최신 값을 보여 준다 (나가는 동안 미리 불러옴)
+    $('settings-frame').src = chrome.runtime.getURL(`options/options.html?embed=1${open ? `&open=${open}` : ''}`);
+  }
+  if (show === isOpen) return;
+  switching = true;
+  const main = MAIN_PARTS.map($);
+  const outgoing = show ? main : [$('settings-view')];
+  const incoming = show ? [$('settings-view')] : main;
+  slide(outgoing, show ? 'slide-out-left' : 'slide-out-right');
+  setTimeout(() => {
+    for (const el of outgoing) el.hidden = true;
+    for (const el of incoming) el.hidden = false;
+    slide(incoming, show ? 'slide-in-right' : 'slide-in-left');
+    if (!show) $('settings-frame').removeAttribute('src');
+    switching = false;
+  }, SLIDE_OUT_MS);
+}
+$('btn-capsule').addEventListener('click', () => {
+  if ($('btn-capsule').dataset.justDragged) return; // 끌어서 바꾼 직후의 클릭은 무시
+  showSettings($('settings-view').hidden);
 });
-$('btn-more-settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
-$('btn-delete-key').addEventListener('click', async () => {
-  await saveSettings({ apiKey: '' });
-  say('키를 삭제했어요. 지금은 간단 모드예요.', { talking: false });
-});
+// 대화 ↔ 설정 스위치: 손잡이를 잡고 옆으로 밀어도 바뀐다
+(() => {
+  const sw = $('btn-capsule');
+  const knob = sw.querySelector('.knob');
+  let d = null;
+  sw.addEventListener('pointerdown', (e) => {
+    const max = sw.clientWidth / 2 - 3;
+    d = { x: e.clientX, max, start: sw.classList.contains('on') ? max : 0, pos: 0, moved: false };
+  });
+  sw.addEventListener('pointermove', (e) => {
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    if (!d.moved && Math.abs(dx) < 4) return;
+    if (!d.moved) { d.moved = true; sw.setPointerCapture(e.pointerId); knob.style.transition = 'none'; }
+    d.pos = Math.max(0, Math.min(d.max, d.start + dx));
+    knob.style.transform = `translateX(${d.pos}px)`;
+  });
+  const end = () => {
+    if (!d) return;
+    const { moved, pos, max } = d;
+    d = null;
+    if (!moved) return;
+    sw.dataset.justDragged = '1';
+    setTimeout(() => { delete sw.dataset.justDragged; }, 0);
+    knob.style.transition = '';
+    knob.style.transform = ''; // CSS(.on)가 정한 자리로 통 하고 돌아감
+    const wantSettings = pos > max / 2;
+    if (wantSettings !== !$('settings-view').hidden) showSettings(wantSettings);
+  };
+  sw.addEventListener('pointerup', end);
+  sw.addEventListener('pointercancel', end);
+})();
+// 날씨 카드의 📍 버튼 등에서 특정 칸을 열 때
+window.addEventListener('ok87-open-settings', (e) => showSettings(true, e.detail || ''));
 
 // ---- 키 입력 (시작 화면) ----
 $('btn-save-key').addEventListener('click', async () => {
@@ -270,7 +844,7 @@ $('btn-save-key').addEventListener('click', async () => {
     $('onboarding').hidden = true;
     say('키 저장 완료! 이제 대화할 수 있어요.');
   } else {
-    $('key-result').textContent = `❌ ${res?.error || '연결에 실패했어요.'}`;
+    $('key-result').textContent = `${res?.error || '연결에 실패했어요.'}`;
   }
 });
 
@@ -280,6 +854,138 @@ $('btn-skip-key').addEventListener('click', async () => {
   say(FALLBACK_LINES.noKey);
 });
 
+// ---- 슬래시 명령어 목록: 입력창에 / 를 치면 뜬다 ----
+// ---- / 명령어: 칠 때마다 입력창 바로 위에 맞는 것 3~4개만 칩으로 (전체 목록은 왼쪽 / 버튼) ----
+const SLASH_CHIPS = 4;
+let slashUse = {}; // 명령어별 쓴 횟수 → 자주 쓴 것이 먼저
+chrome.storage.local.get('slashUse').then(({ slashUse: u }) => { slashUse = u || {}; }).catch(() => {});
+function countSlashUse(text) {
+  const m = /^\/(\S+)/.exec(text);
+  const c = m && SLASH_COMMANDS.find((x) => x.names.includes(m[1].toLowerCase()));
+  if (!c) return;
+  slashUse[c.names[0]] = (slashUse[c.names[0]] || 0) + 1;
+  chrome.storage.local.set({ slashUse });
+}
+function slashMatches() {
+  const v = $('user-input').value;
+  const m = /^\/(\S*)$/.exec(v); // 명령어 이름을 치는 중일 때만 (띄어쓰기 전)
+  if (!m) return [];
+  const typed = m[1].toLowerCase();
+  const byUse = (x, y) => (slashUse[y.names[0]] || 0) - (slashUse[x.names[0]] || 0);
+  if (!typed) return slashFull ? SLASH_COMMANDS : [...SLASH_COMMANDS].sort(byUse);
+  const head = SLASH_COMMANDS.filter((c) => c.names.some((n) => n.toLowerCase().startsWith(typed))).sort(byUse);
+  // 이름 중간이나 설명에 들어 있는 것도 뒤에 붙인다 ("/어둡" → 다크)
+  const more = SLASH_COMMANDS.filter((c) => !head.includes(c) &&
+    (c.names.some((n) => n.toLowerCase().includes(typed)) || c.desc.toLowerCase().includes(typed)));
+  return [...head, ...more];
+}
+let slashSel = 0; // 화살표로 고른 것
+let slashFull = false; // / 버튼으로 연 전체 목록인지
+const slashShown = () => (slashFull ? slashMatches() : slashMatches().slice(0, SLASH_CHIPS));
+const slashIcon = (c, size) => {
+  const fid = (c.ic && hasIcon(c.ic)) ? c.ic : featureFromWord(c.names[0]);
+  return iconSvg(fid && hasIcon(fid) ? fid : 'app', size);
+};
+function renderSlashMenu() {
+  const menu = $('slash-menu');
+  const list = slashShown();
+  menu.hidden = !list.length;
+  menu.innerHTML = '';
+  menu.classList.toggle('full', slashFull);
+  if (!list.length) return;
+  slashSel = Math.min(slashSel, list.length - 1);
+  if (slashFull) {
+    // 전체 목록: 묶음별 줄
+    let lastG = '';
+    list.forEach((c, i) => {
+      if (c.g !== lastG) {
+        lastG = c.g;
+        const h = document.createElement('div');
+        h.className = 'slash-group';
+        h.textContent = c.g;
+        menu.appendChild(h);
+      }
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'slash-row' + (i === slashSel ? ' sel' : '');
+      row.innerHTML = `<span class="s-ic">${slashIcon(c, 16)}</span><span class="s-tx"><b></b><span></span></span>`;
+      row.querySelector('b').textContent = '/' + c.names[0];
+      row.querySelector('.s-tx > span').textContent = c.desc;
+      row.onmousedown = (e) => e.preventDefault();
+      row.onclick = () => pickSlash(c);
+      menu.appendChild(row);
+    });
+    return;
+  }
+  // 추천 칩 + 고른 것의 설명 한 줄
+  const hint = document.createElement('div');
+  hint.className = 'sg-hint';
+  hint.textContent = 'Tab으로 넣기';
+  const chips = document.createElement('div');
+  chips.className = 'sg-row';
+  list.forEach((c, i) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'sg' + (i === slashSel ? ' sel' : '');
+    chip.innerHTML = `<span class="sg-ic">${slashIcon(c, 14)}</span><span></span>`;
+    chip.lastChild.textContent = '/' + c.names[0];
+    chip.onmousedown = (e) => e.preventDefault();
+    chip.onmouseenter = () => { if (slashSel !== i) { slashSel = i; renderSlashMenu(); } };
+    chip.onclick = () => pickSlash(c);
+    chips.appendChild(chip);
+  });
+  const c = list[slashSel];
+  const detail = document.createElement('div');
+  detail.className = 'sg-detail';
+  detail.innerHTML = `<span class="s-ic">${slashIcon(c, 16)}</span><span class="s-tx"><b></b><span></span></span>`;
+  const en = c.names.find((n) => /^[a-z]/i.test(n));
+  detail.querySelector('b').textContent = '/' + c.names[0] + (en ? `  /${en}` : '');
+  detail.querySelector('.s-tx > span').textContent = `${c.desc} · 예) ${c.hint}`;
+  detail.onmousedown = (e) => e.preventDefault();
+  detail.onclick = () => pickSlash(c);
+  menu.append(hint, chips, detail);
+}
+function pickSlash(c) {
+  $('user-input').value = `/${c.names[0]} `;
+  slashFull = false;
+  fitInput();
+  $('slash-menu').hidden = true;
+  $('user-input').focus();
+}
+$('user-input').addEventListener('input', () => { slashSel = 0; slashFull = false; renderSlashMenu(); });
+$('user-input').addEventListener('keydown', (e) => {
+  // ↑↓: 고르기, Tab·Enter: 고른 명령어 넣기, Esc: 닫기
+  if ($('slash-menu').hidden) return;
+  const list = slashShown();
+  const back = e.key === 'ArrowUp';
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    slashSel = (slashSel + (back ? -1 : 1) + list.length) % list.length;
+    renderSlashMenu();
+    $('slash-menu').querySelector('.slash-row.sel')?.scrollIntoView({ block: 'nearest' });
+  }
+  if (e.key === 'Tab' || (e.key === 'Enter' && !e.isComposing && list.length && !list[slashSel]?.names.includes($('user-input').value.slice(1).toLowerCase()))) {
+    e.preventDefault(); e.stopImmediatePropagation(); const c = list[slashSel]; if (c) pickSlash(c);
+  }
+  if (e.key === 'Escape') { $('slash-menu').hidden = true; slashFull = false; }
+});
+$('user-input').addEventListener('blur', () => setTimeout(() => { $('slash-menu').hidden = true; }, 150));
+
+// 입력칸: 글이 길어지면 여러 줄로 늘어나고, Enter = 보내기, Shift+Enter = 줄바꿈
+function fitInput() {
+  const el = $('user-input');
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+  $('btn-send').disabled = !el.value.trim();
+  document.querySelector('.compose').classList.toggle('has-text', Boolean(el.value.trim()));
+}
+$('user-input').addEventListener('input', fitInput);
+$('user-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return; // 한글 조합 중에는 보내지 않음
+  e.preventDefault();
+  $('input-area').requestSubmit();
+});
+
 // ---- 대화 ----
 $('user-input').maxLength = MAX_INPUT_LENGTH;
 $('input-area').addEventListener('submit', async (e) => {
@@ -287,7 +993,9 @@ $('input-area').addEventListener('submit', async (e) => {
   const text = $('user-input').value.trim();
   if (!text) return;
   $('user-input').value = '';
-  say(FALLBACK_LINES.thinking, { talking: false });
+  fitInput();
+  $('slash-menu').hidden = true;
+  countSlashUse(text);
   await addLog('user', text);
   let res;
   try {
@@ -295,17 +1003,25 @@ $('input-area').addEventListener('submit', async (e) => {
   } catch (err) {
     res = { ok: false, reason: `확장 프로그램 내부 오류 (${err.message})` };
   }
+  if (res?.ok && res.data.panel === 'summarize') { summarizeNow(); return; } // /요약, "이 페이지 요약해줘" → 요약 카드
   if (res?.ok) {
-    say(res.data.reply, { note: res.local ? '⚡ AI 없이 바로 답했어요' : '' });
+    // 답이 비어 오면(드물게 AI가 빈 답을 줄 때) 그냥 넘어가지 않고 다시 물어본다
+    if (!String(res.data.reply || '').trim()) res.data.reply = '음… 무슨 뜻인지 잘 모르겠어요. 조금만 더 자세히 말해 줄래요?';
+    say(res.data.reply, { note: res.local ? 'AI 없이 바로 답했어요' : '' });
+    if (Array.isArray(res.data.choices) && res.data.choices.length) showChoices(res.data.choices); // 예: 준비물 만들까요?
     await addLog('bot', res.data.reply);
-    // 숨은 기능을 부르는 말이면 그 화면을 연다
+    // 대화에서 쓴 기능의 카드를 대화 아래에 붙인다 (고정된 카드는 이미 보임)
     const settings = await getSettings();
-    const target = MODULES.find((m) => m.id === res.data.intent && !m.alwaysVisible && settings.modules[m.id]);
-    if (target && !openHidden.has(target.id)) await toggleHidden(target.id, true);
-    // 켜져 있는 모듈에 AI 응답 전달 (예: 할 일 추가)
-    for (const mod of MODULES) {
-      if (settings.modules[mod.id]) mod.handlers.onAIResponse?.(res.data);
+    const used = new Set([res.data.intent]);
+    if (res.data.todos?.length) used.add('todo');
+    if (res.data.schedules?.length) used.add('schedule');
+    if (res.data.limits?.length) used.add('limiter');
+    for (const id of used) {
+      const mod = MODULES.find((m) => m.id === id);
+      if (mod && mod.id !== 'pomodoro' && !settings.pinned[id] && !opened.includes(id)) await toggleCard(id, true);
     }
+    // 모든 기능에 AI 응답 전달 (예: 할 일 추가). 카드가 안 보여도 저장은 된다
+    for (const mod of MODULES) mod.handlers.onAIResponse?.(res.data);
   } else {
     const line = res?.reply || FALLBACK_LINES.error;
     say(line, { reason: res?.reason });
@@ -318,7 +1034,6 @@ async function init() {
   const settings = await getSettings();
   await renderPetStatus();
   drawPortrait();
-  renderSettings(settings);
   $('onboarding').hidden = Boolean(settings.apiKey || settings.keySkipped);
   say(settings.apiKey ? FALLBACK_LINES.greeting : FALLBACK_LINES.noKey, { talking: false });
   renderModules(settings);
@@ -326,7 +1041,7 @@ async function init() {
   // 지난 할 일·일정이 있으면 하루 한 번 정리할지 물어보기
   const res = await chrome.runtime.sendMessage({ type: 'PAST_SUMMARY' }).catch(() => null);
   if (res?.past) {
-    say(`🧹 ${res.past.text}`, { talking: false });
+    say(res.past.text, { talking: false });
     showChoices(res.past.choices);
   }
 }
@@ -338,6 +1053,17 @@ function showChoices(choices = []) {
   for (const c of choices) {
     const btn = document.createElement('button');
     btn.textContent = c.label;
+    // 패널 안에서만 하는 동작 (서비스 워커로 안 보냄): 명령어 참조 열기, 입력창에 명령어 넣기
+    if (String(c.action).startsWith('panel:')) {
+      btn.className = c.action === 'panel:cmdref' ? 'choice-ref' : 'choice-cmd';
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        if (c.action === 'panel:cmdref') openCmdRef();
+        else fillCommand(c.action.slice(11));
+      };
+      box.appendChild(btn);
+      continue;
+    }
     btn.onclick = async (e) => {
       e.stopPropagation(); // 대화 기록이 열리지 않게
       box.innerHTML = '';
@@ -347,16 +1073,96 @@ function showChoices(choices = []) {
         say(res.reply);
         await addLog('bot', res.reply);
       }
+      if (Array.isArray(res?.choices) && res.choices.length) showChoices(res.choices); // 예: 퀴즈 다음 문제
+      if (res?.open && MODULES.some((m) => m.id === res.open) && !opened.includes(res.open)) await toggleCard(res.open, true);
     };
     box.appendChild(btn);
   }
+}
+
+// ---- 명령어 참조: 오른쪽에서 옆으로 밀려 들어오는 판. 누르면 입력창에 넣고 다시 밀려 나간다 ----
+function fillCommand(name) {
+  $('user-input').value = `/${name} `;
+  fitInput();
+  $('slash-menu').hidden = true;
+  const el = $('user-input');
+  el.focus();
+  el.setSelectionRange(el.value.length, el.value.length);
+  const box = el.closest('.compose');
+  box?.classList.remove('got'); void box?.offsetWidth; box?.classList.add('got'); // 넣었다는 반짝임
+}
+function openCmdRef() {
+  let sheet = $('cmd-ref');
+  if (!sheet) {
+    sheet = document.createElement('div');
+    sheet.id = 'cmd-ref';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-label', '명령어 참조');
+    sheet.innerHTML = `
+      <div class="cr-head">
+        <button type="button" class="cr-back" title="닫기 (Esc)" aria-label="닫기">${iconSvg('left', 18, 2.4)}</button>
+        <b>명령어</b><span class="cr-n">${SLASH_COMMANDS.length}개</span>
+      </div>
+      <label class="cr-search">${iconSvg('search', 15)}<input type="search" placeholder="명령어 찾기" maxlength="20"></label>
+      <div class="cr-list"></div>`;
+    document.body.appendChild(sheet);
+    sheet.querySelector('.cr-back').onclick = closeCmdRef;
+    const q = sheet.querySelector('input');
+    q.oninput = () => renderCmdRef(q.value.trim().toLowerCase());
+    sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeCmdRef(); } });
+  }
+  sheet.querySelector('input').value = '';
+  renderCmdRef('');
+  sheet.classList.remove('out');
+  void sheet.offsetWidth; // 처음 넣었을 때도 밀려 들어오는 움직임이 보이게
+  sheet.classList.add('in');
+  document.body.classList.add('cr-open');
+  setTimeout(() => sheet.querySelector('input').focus({ preventScroll: true }), 320);
+}
+function closeCmdRef() {
+  const sheet = $('cmd-ref');
+  if (!sheet) return;
+  sheet.classList.remove('in');
+  sheet.classList.add('out');
+  document.body.classList.remove('cr-open');
+}
+function renderCmdRef(q) {
+  const list = $('cmd-ref').querySelector('.cr-list');
+  const hit = (c) => !q || c.names.some((n) => n.toLowerCase().includes(q)) || c.desc.toLowerCase().includes(q) || c.g.includes(q);
+  // 찾을 때는 이름이 맞는 것부터 한 줄로, 아니면 묶음별로
+  const rank = (c) => (c.names.some((n) => n.toLowerCase().startsWith(q)) ? 0 : c.names.some((n) => n.toLowerCase().includes(q)) ? 1 : 2);
+  const groups = q ? ['찾은 명령어'] : [...new Set(SLASH_COMMANDS.map((c) => c.g))];
+  let i = 0;
+  list.innerHTML = '';
+  for (const g of groups) {
+    const cmds = q ? SLASH_COMMANDS.filter(hit).sort((a, b) => rank(a) - rank(b)) : SLASH_COMMANDS.filter((c) => c.g === g);
+    if (!cmds.length) continue;
+    const h = document.createElement('div');
+    h.className = 'cr-group';
+    h.textContent = g;
+    h.style.setProperty('--i', Math.min(i++, 14));
+    list.appendChild(h);
+    for (const c of cmds) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'cr-row';
+      row.style.setProperty('--i', Math.min(i++, 14));
+      row.innerHTML = `<span class="s-ic">${slashIcon(c, 16)}</span><span class="cr-tx"><b></b><span></span><i></i></span><span class="cr-go">${iconSvg('right', 14, 2.4)}</span>`;
+      row.querySelector('b').textContent = '/' + c.names[0];
+      row.querySelector('.cr-tx > span').textContent = c.desc;
+      row.querySelector('i').textContent = c.hint;
+      row.onclick = () => { row.classList.add('pick'); setTimeout(() => { closeCmdRef(); fillCommand(c.names[0]); }, 140); };
+      list.appendChild(row);
+    }
+  }
+  if (!list.children.length) list.innerHTML = '<p class="cr-none">맞는 명령어가 없어요</p>';
 }
 
 // ---- 캐릭터가 먼저 건 말 (트리거) 보여 주기 ----
 async function showPending() {
   const { pendingMessage } = await chrome.storage.local.get('pendingMessage');
   if (!pendingMessage?.text) return;
-  say(`🔔 ${pendingMessage.text}`);
+  say(pendingMessage.text);
   showChoices(pendingMessage.choices);
   await addLog('bot', pendingMessage.text);
   chrome.runtime.sendMessage({ type: 'CLEAR_SPEECH' }).catch(() => {});
@@ -367,8 +1173,58 @@ chrome.storage.onChanged.addListener((changes) => {
   if (changes.pet) renderPetStatus();
 });
 
-// ---- 현재 페이지 요약 (처음 한 번 동의를 받는다) ----
-$('btn-summarize').addEventListener('click', async () => {
+// ---- 현재 페이지 요약: 캐릭터가 읽어 주지 않고 위쪽 요약 카드에 정리 (처음 한 번 동의를 받는다) ----
+const summaryArea = chrome.storage.session || chrome.storage.local;
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function renderSummary(st) {
+  const card = $('summary-card');
+  if (!st) { card.hidden = true; card.innerHTML = ''; return; }
+  card.hidden = false;
+  const host = hostOf(st.url);
+  const head = `
+    <div class="sum-head">
+      <span class="sum-badge">페이지 요약</span>
+      <button class="sum-x" type="button" title="닫기" aria-label="요약 닫기">${iconSvg('close', 14, 2)}</button>
+    </div>
+    <div class="sum-page">
+      ${st.icon ? `<img class="sum-fav" alt="" src="${esc(st.icon)}">` : '<span class="sum-fav sum-fav-blank"></span>'}
+      <div class="sum-meta"><b>${esc(st.title || host || '이 페이지')}</b><span>${esc(host)}</span></div>
+    </div>`;
+  if (st.loading) {
+    card.innerHTML = head + '<div class="sum-skel"><i></i><i></i><i></i><i></i></div><p class="sum-note">읽고 정리하는 중…</p>';
+  } else if (st.error) {
+    card.innerHTML = head + `<p class="sum-err">${esc(st.error)}</p><div class="sum-actions"><button class="ok-ghost sum-retry" type="button">↻ 다시 해 보기</button></div>`;
+  } else {
+    card.innerHTML = head +
+      (st.headline ? `<p class="sum-headline">${esc(st.headline)}</p>` : '') +
+      `<ol class="sum-points">${st.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+      <div class="sum-actions">
+        <button class="ok-ghost sum-copy" type="button">${iconSvg('copy', 14)}복사</button>
+        <button class="ok-ghost sum-memo" type="button">${iconSvg('memo', 14)}메모에 저장</button>
+        <button class="ok-ghost sum-retry" type="button" title="다시 요약">↻</button>
+      </div>`;
+  }
+  card.querySelector('.sum-x').onclick = () => { summaryArea.remove('pageSummary'); renderSummary(null); };
+  const fav = card.querySelector('.sum-fav');
+  if (fav) fav.onerror = () => fav.remove();
+  const retry = card.querySelector('.sum-retry');
+  if (retry) retry.onclick = () => summarizeNow();
+  const text = () => `${st.title || ''}\n${st.url || ''}\n\n${st.headline ? st.headline + '\n' : ''}${(st.points || []).map((x) => '• ' + x).join('\n')}`;
+  const copy = card.querySelector('.sum-copy');
+  if (copy) copy.onclick = async () => {
+    await navigator.clipboard.writeText(text()).catch(() => {});
+    const was = copy.innerHTML; copy.textContent = '복사됨'; setTimeout(() => { copy.innerHTML = was; }, 1400);
+  };
+  const memo = card.querySelector('.sum-memo');
+  if (memo) memo.onclick = async () => {
+    await addMemo({ text: `${st.headline || st.title || '페이지 요약'}\n${st.points.map((x) => '• ' + x).join('\n')}`, url: st.url || '', title: st.title || '' });
+    memo.textContent = '저장됨'; memo.disabled = true;
+  };
+}
+
+async function summarizeNow() {
   const settings = await getSettings();
   if (!settings.consent.pageText) {
     const ok = window.confirm(
@@ -377,21 +1233,64 @@ $('btn-summarize').addEventListener('click', async () => {
     if (!ok) return;
     await saveSettings({ consent: { ...settings.consent, pageText: true } });
   }
-  say('페이지를 읽는 중이에요...', { talking: false });
-  await addLog('user', '📄 이 페이지 요약');
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const icon = /^https:/.test(tab?.favIconUrl || '') ? tab.favIconUrl : '';
+  renderSummary({ loading: true, title: tab?.title, url: tab?.url, icon });
+  $('content').scrollTo({ top: 0, behavior: 'smooth' });
   const res = await chrome.runtime.sendMessage({ type: 'SUMMARIZE_PAGE' }).catch((err) => ({ ok: false, reason: err.message }));
-  const line = res?.ok ? res.data.reply : (res?.reply || FALLBACK_LINES.error);
-  say(line, { reason: res?.ok ? '' : res?.reason });
-  await addLog('bot', line);
-});
+  const page = res?.page || { title: tab?.title, url: tab?.url, icon };
+  if (res?.ok) {
+    const st = { title: page.title, url: page.url, icon: page.icon || '', headline: res.data.headline || '', points: res.data.points || [], at: Date.now() };
+    await summaryArea.set({ pageSummary: st });
+    renderSummary(st);
+    say(res.data.reply || '요약 카드에 정리해 뒀어요!', { talking: false });
+  } else {
+    renderSummary({ ...page, error: res?.reply || FALLBACK_LINES.error });
+    say(res?.reply || FALLBACK_LINES.error, { reason: res?.reason });
+  }
+}
+summaryArea.get('pageSummary').then(({ pageSummary }) => { if (pageSummary?.points?.length) renderSummary(pageSummary); }).catch(() => {});
 
 // 설정이 바뀌면 설정 영역과 모듈만 다시 그림 (대사는 그대로)
 chrome.storage.onChanged.addListener(async (changes) => {
   if (!changes.settings) return;
   const settings = await getSettings();
-  renderSettings(settings);
   renderModules(settings);
 });
 
 setupPetting();
 init();
+
+// ---- 이모지 대신 선 아이콘: 맨 위 줄 + 카드 제목 ----
+$('btn-close-log').innerHTML = iconSvg('down', 20, 2.2);
+$('btn-clear-log').innerHTML = iconSvg('trash', 18, 2);
+// 입력창 왼쪽 / 버튼: 명령어 목록 열기
+$('btn-slash').addEventListener('click', () => {
+  const el = $('user-input');
+  const opening = !(slashFull && !$('slash-menu').hidden);
+  if (!opening) { $('slash-menu').hidden = true; slashFull = false; el.focus(); return; } // 한 번 더 누르면 닫기
+  el.value = '/';
+  fitInput();
+  el.focus();
+  el.setSelectionRange(1, 1);
+  slashSel = 0;
+  slashFull = true;
+  renderSlashMenu();
+});
+$('btn-slash').addEventListener('mousedown', (e) => e.preventDefault()); // 입력창 포커스 유지
+document.querySelector('.label-chat').innerHTML = iconSvg('chat', 15, 2.2) + '<span>대화</span>';
+document.querySelector('.label-settings').innerHTML = iconSvg('settings', 15, 2.2) + '<span>설정</span>';
+const EMOJI_HEAD = /^[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\u200D\s]+/u;
+function decorateHeads() {
+  for (const sec of document.querySelectorAll('#modules section[id^="module-"]')) {
+    const id = sec.id.slice(7);
+    const head = sec.querySelector('h2, summary > b');
+    if (!head || head.dataset.ic || !hasIcon(id)) continue;
+    const t = head.firstChild;
+    if (t && t.nodeType === 3) t.textContent = t.textContent.replace(EMOJI_HEAD, '');
+    head.insertAdjacentHTML('afterbegin', `<span class="ok-ic">${iconSvg(id, 15, 2.2)}</span>`);
+    head.dataset.ic = '1';
+  }
+}
+new MutationObserver(decorateHeads).observe($('modules'), { childList: true, subtree: true });
+decorateHeads();

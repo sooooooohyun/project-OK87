@@ -27,18 +27,18 @@ if (window.top === window) {
     const root = overlay.attachShadow({ mode: 'closed' });
     root.innerHTML = `
       <style>
-        .wrap { position: fixed; inset: 0; z-index: 2147483647; background: rgba(0,0,0,0.96);
+        .wrap { position: fixed; inset: 0; z-index: 2147483647; background: rgba(23, 34, 56,0.96);
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
-                color: #fff; font-family: system-ui, sans-serif; text-align: center; }
-        .face { font-size: 80px; }
-        .say { font-size: 28px; font-weight: bold; margin: 16px 0 8px; }
-        .info { font-size: 15px; color: #bbb; }
-        .release { position: absolute; bottom: 16px; font-size: 11px; color: #777;
-                   background: none; border: 1px solid #444; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
-        .release:hover { color: #aaa; }
+                color: #ffffff; font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, "Malgun Gothic", sans-serif; letter-spacing: -.01em; text-align: center; }
+        .face { line-height: 0; }
+        .say { font-size: 24px; font-weight: 600; margin: 16px 0 8px; }
+        .info { font-size: 15px; color: #a3b3d2; }
+        .release { position: absolute; bottom: 16px; font-size: 11px; color: #5a73a6;
+                   background: none; border: 1px solid #2f4470; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+        .release:hover { color: #a3b3d2; }
       </style>
       <div class="wrap">
-        <div class="face">🤖</div>
+        <div class="face"><svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="#a3b3d2" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1M2.5 12v2.5M21.5 12v2.5"/></svg></div>
         <div class="say">일하자!</div>
         <div class="info"></div>
         <button class="release">오늘만 해제</button>
@@ -76,23 +76,31 @@ if (window.top === window) {
       const root = focusBox.attachShadow({ mode: 'closed' });
       root.innerHTML = `
         <style>
-          .wrap { position: fixed; inset: 0; z-index: 2147483647; background: rgba(20,30,50,0.97);
+          .wrap { position: fixed; inset: 0; z-index: 2147483647; background: rgba(23, 34, 56,0.97);
                   display: flex; flex-direction: column; align-items: center; justify-content: center;
-                  color: #fff; font-family: system-ui, sans-serif; text-align: center; }
-          .face { font-size: 80px; }
-          .say { font-size: 26px; font-weight: bold; margin: 16px 0 8px; }
-          .info { font-size: 15px; color: #bcd; }
-          .pause { position: absolute; bottom: 16px; font-size: 11px; color: #789;
-                   background: none; border: 1px solid #456; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
-          .pause:hover { color: #abc; }
+                  color: #ffffff; font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, "Malgun Gothic", sans-serif; letter-spacing: -.01em; text-align: center; }
+          .face { line-height: 0; }
+          .say { font-size: 24px; font-weight: 600; margin: 16px 0 8px; }
+          .info { font-size: 15px; color: #c5d0e5; }
+          .pause { position: absolute; bottom: 16px; font-size: 11px; color: #7b90bb;
+                   background: none; border: 1px solid #3b5287; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+          .pause:hover { color: #a3b3d2; }
+          .need { margin-top: 20px; height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,.3);
+                  background: transparent; color: #ffffff; font: inherit; font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
+          .need:hover { background: #ffffff; color: #2f4470; }
         </style>
         <div class="wrap">
-          <div class="face">📖🤖</div>
+          <div class="face"><svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="#a3b3d2" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1M2.5 12v2.5M21.5 12v2.5"/></svg></div>
           <div class="say"></div>
           <div class="info"></div>
+          <button class="need">이 사이트는 공부·일에 필요해요 (이번 집중만 열기)</button>
           <button class="pause">${FOCUS_PAUSE_MINUTES}분만 풀기</button>
         </div>`;
       root.querySelector('.say').textContent = FOCUS_LINES.block;
+      root.querySelector('.need').onclick = async () => {
+        const r = await chrome.runtime.sendMessage({ type: 'FOCUS_ALLOW', host }).catch(() => null);
+        if (r?.reply) root.querySelector('.info').textContent = r.reply;
+      };
       root.querySelector('.pause').onclick = () =>
         chrome.storage.local.set({ focusPause: { until: Date.now() + FOCUS_PAUSE_MINUTES * 60000 } });
       focusBox.info = root.querySelector('.info');
@@ -111,10 +119,11 @@ if (window.top === window) {
   async function checkFocus() {
     clearTimeout(focusTimer);
     const { pomodoro, settings, focusPause } = await chrome.storage.local.get(['pomodoro', 'settings', 'focusPause']);
-    const on = settings?.focusBlock !== false && settings?.modules?.pomodoro !== false;
+    const on = settings?.focusBlock !== false;
     const working = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
     const paused = focusPause?.until > Date.now();
-    if (on && working && !paused && FOCUS_BLOCK_SITES.some((s) => store.matchSite(host, s))) {
+    const allowed = (pomodoro?.allow || []).some((s) => store.matchSite(host, s)); // 이번 집중 동안만 열어 둔 사이트
+    if (on && working && !paused && !allowed && FOCUS_BLOCK_SITES.some((s) => store.matchSite(host, s))) {
       showFocus(pomodoro);
       focusTimer = setTimeout(() => checkFocus().catch(() => {}), 30000); // 남은 시간 표시 갱신
     } else {
@@ -124,17 +133,19 @@ if (window.top === window) {
     }
   }
 
+  let hasLimits = true; // 제한이 하나도 없으면 1분마다 오는 사용 시간 저장에 반응하지 않는다
   async function check() {
     const [limits, usage, released] = await Promise.all([
       store.loadLimits(), store.loadUsage(), store.loadReleased()
     ]);
+    hasLimits = limits.length > 0;
     const limit = store.blockedLimit(host, { limits, usage, released });
     if (limit) show(limit);
     else hide();
   }
 
   chrome.storage.onChanged.addListener((changes) => {
-    if (changes.usage || changes.limits || changes.released) check().catch(() => {});
+    if (changes.limits || changes.released || (changes.usage && hasLimits)) check().catch(() => {});
     if (changes.pomodoro || changes.settings || changes.focusPause) checkFocus().catch(() => {});
   });
   checkFocus().catch(() => {});

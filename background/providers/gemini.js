@@ -1,4 +1,5 @@
 // Gemini API 호출. 이 파일은 ai.js에서만 부른다.
+import { recordUsage, recordAsk, learnQuota } from '../ai-usage.js';
 import { GEMINI_MODEL, GEMINI_FALLBACK_MODEL, AI_TIMEOUT_MS, KEY_TEST_TIMEOUT_MS, THINKING_LEVEL } from '../../config/defaults.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -24,70 +25,112 @@ async function fetchWithTimeout(url, options, ms) {
 // 응답이 실패면 구글이 보내 준 오류 내용을 담아 에러를 던진다
 async function throwIfError(res) {
   if (res.ok) return;
-  let detail = '';
-  try { detail = (await res.json())?.error?.message || ''; } catch {}
-  const err = new Error(`Gemini 오류 ${res.status}: ${detail}`);
+  let body = null;
+  try { body = await res.json(); } catch {}
+  const err = new Error(`Gemini 오류 ${res.status}: ${body?.error?.message || ''}`);
   err.status = res.status;
+  err.body = body;
   throw err;
 }
 
 // 잠깐 기다리기
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 다시 해 볼 만한 오류인지 (서버가 바쁨, 한도, 시간 초과)
+// 같은 모델로 1초 뒤 다시 해 볼 만한 오류 (서버가 잠깐 바쁨)
+const isTransient = (err) => [500, 503].includes(err?.status);
+// 다른 모델로 넘어가 볼 만한 오류 (바쁨, 한도, 시간 초과)
+// 429(한도)는 같은 모델로 다시 해도 또 걸리고 요청만 낭비되니 바로 다른 모델로 간다.
 const isBusy = (err) => [429, 500, 503, 'timeout'].includes(err?.status);
 
 // 모델 하나에 한 번 요청
 async function post(model, apiKey, body) {
-  const res = await fetchWithTimeout(`${BASE}/${model}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify(body)
-  }, AI_TIMEOUT_MS);
-  await throwIfError(res);
-  return res.json();
+  let res;
+  try {
+    res = await fetchWithTimeout(`${BASE}/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify(body)
+    }, AI_TIMEOUT_MS);
+  } catch (err) {
+    // 시간 초과는 구글에 도착한 요청이라 같이 센다 (인터넷이 끊긴 건 안 셈)
+    if (err.status === 'timeout') recordUsage(model, null, true);
+    throw err;
+  }
+  // 실패한 요청(400·429·503)도 구글 집계에 들어가므로 같이 센다
+  if (!res.ok) {
+    recordUsage(model, null, true);
+    try { await throwIfError(res); } catch (err) {
+      if (err.status === 429) await learnQuota(model, err.body); // 구글이 알려 준 하루 한도 기억
+      throw err;
+    }
+  }
+  const data = await res.json();
+  recordUsage(model, data?.usageMetadata);
+  return data;
 }
 
-// 생각 단계를 줄여서 요청하고, 모델이 그 설정을 모르면(400) 빼고 다시 요청
+// 생각(thinking) 토큰은 출력 값으로 청구되니 최대한 줄인다.
+// 모델마다 받는 설정이 달라서 순서대로 해 보고, 통한 방법을 모델별로 기억한다 (다음부터 400 낭비 없음):
+//   level  → thinkingLevel: 'minimal' (Gemini 3 이후)
+//   budget → thinkingBudget: 0 (Gemini 2.5, 생각 끄기)
+//   none   → 설정 없이 (둘 다 모르는 모델)
+// 세션 저장소에 둬서 브라우저를 다시 켜면 다시 확인한다 (-latest 이름이 새 모델로 바뀌어도 따라감)
+const THINK_MODES = ['level', 'budget', 'none'];
+const thinkArea = chrome.storage.session || chrome.storage.local;
+function withThinking(body, mode) {
+  if (mode === 'none') return body;
+  const thinkingConfig = mode === 'level' ? { thinkingLevel: THINKING_LEVEL } : { thinkingBudget: 0 };
+  return { ...body, generationConfig: { ...body.generationConfig, thinkingConfig } };
+}
 async function requestOnce(model, apiKey, body) {
-  const fast = {
-    ...body,
-    generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: THINKING_LEVEL } }
-  };
-  try {
-    return await post(model, apiKey, fast);
-  } catch (err) {
-    if (err.status !== 400) throw err;
-    return post(model, apiKey, body);
+  const { aiThinkMode = {} } = await thinkArea.get('aiThinkMode');
+  const known = aiThinkMode[model];
+  const modes = known ? [known] : THINK_MODES;
+  let lastErr;
+  for (const mode of modes) {
+    try {
+      const data = await post(model, apiKey, withThinking(body, mode));
+      if (!known) await thinkArea.set({ aiThinkMode: { ...aiThinkMode, [model]: mode } });
+      return data;
+    } catch (err) {
+      lastErr = err;
+      // 생각 설정 때문에 거절된 게 아니면(키 오류 등) 다른 설정으로 다시 보내 봐야 낭비
+      if (err.status !== 400 || known || !/think/i.test(err.message)) throw err;
+    }
   }
+  throw lastErr;
 }
 
 // 대화 호출. JSON으로 받아서 객체로 돌려준다.
-// 바쁘면: 기본 모델 → 1초 뒤 한 번 더 → 가벼운 모델 순서로 시도한다.
-export async function callGemini({ apiKey, systemText, userText, schema }) {
+// 실패하면: 기본 모델 → (잠깐 바쁨이면 1초 뒤 한 번 더) → 대신 모델 순서로 시도한다.
+// maxTokens: 답 길이 상한 (config/defaults.js의 AI_MAX_OUTPUT)
+export async function callGemini({ apiKey, systemText, userText, schema, maxTokens }) {
+  recordAsk();
   const body = {
     systemInstruction: { parts: [{ text: systemText }] },
     contents: [{ role: 'user', parts: [{ text: userText }] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: schema }
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: schema,
+      ...(maxTokens ? { maxOutputTokens: maxTokens } : {})
+    }
   };
-  const tries = [
-    { model: GEMINI_MODEL, delay: 0 },
-    { model: GEMINI_MODEL, delay: 1000 },
-    { model: GEMINI_FALLBACK_MODEL, delay: 0 }
-  ];
 
   let data;
   let lastErr;
-  for (const t of tries) {
-    if (t.delay) await wait(t.delay);
-    try {
-      data = await requestOnce(t.model, apiKey, body);
-      break;
-    } catch (err) {
-      lastErr = err;
-      if (!isBusy(err)) throw err; // 키 오류 같은 건 다시 해도 소용없음
-      console.warn(`[Ok87] ${t.model} 바쁨, 다음 시도`, err.status);
+  for (const model of [GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) {
+    for (let attempt = 0; attempt < 2 && !data; attempt++) {
+      try {
+        data = await requestOnce(model, apiKey, body);
+      } catch (err) {
+        lastErr = err;
+        if (!isBusy(err)) throw err; // 키 오류 같은 건 다시 해도 소용없음
+        console.warn(`[Ok87] ${model} 실패(${err.status}), 다음 시도`);
+        if (attempt === 0 && model === GEMINI_MODEL && isTransient(err)) await wait(1000);
+        else break; // 한도·시간 초과는 같은 모델로 다시 하지 않음
+      }
     }
+    if (data) break;
   }
   if (!data) throw lastErr;
 

@@ -33,7 +33,7 @@ function siteRow(site = '', minutes = '', todayOnly = false) {
 const render = serial(renderNow);
 
 async function renderNow() {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const [limits, usage, released] = await Promise.all([loadLimits(), loadUsage(), loadReleased()]);
   box.innerHTML = '';
 
@@ -61,7 +61,7 @@ async function renderNow() {
     msg.className = 'small';
     ok.onclick = async () => {
       const picked = rows.filter((r) => r.check.checked).map((r) => r.row.read());
-      if (picked.includes(null)) { msg.textContent = '❌ 사이트 주소와 시간(1~1440분)을 확인해 주세요.'; return; }
+      if (picked.includes(null)) { msg.textContent = '사이트 주소와 시간(1~1440분)을 확인해 주세요.'; return; }
       for (const p of picked) await setLimit(p.site, p.minutes, p.todayOnly);
       candidates = [];
       open = true;
@@ -124,7 +124,7 @@ async function renderNow() {
   msg.className = 'small';
   addBtn.onclick = async () => {
     const item = add.read();
-    if (!item) { msg.textContent = '❌ 사이트 주소와 시간(1~1440분)을 확인해 주세요.'; return; }
+    if (!item) { msg.textContent = '사이트 주소와 시간(1~1440분)을 확인해 주세요.'; return; }
     await setLimit(item.site, item.minutes, false);
   };
   const addBox = document.createElement('div');

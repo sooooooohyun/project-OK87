@@ -5,7 +5,7 @@
   if (document.getElementById('ok87-shimeji-host')) return;
 
   const { SHIMEJI, FALLBACK_EMOJI } = await import(chrome.runtime.getURL('config/images.js'));
-  const { PET_HUNGRY_ALERT } = await import(chrome.runtime.getURL('config/defaults.js'));
+  const { PET_HUNGRY_ALERT, PET_EAT_HUNGER } = await import(chrome.runtime.getURL('config/defaults.js'));
   const { hungerOf } = await import(chrome.runtime.getURL('modules/pet/store.js'));
   const { FOCUS_LINES } = await import(chrome.runtime.getURL('config/fallback-lines.js'));
   const SIZE = SHIMEJI.size;
@@ -22,27 +22,72 @@
       .sprite { width:${SIZE}px; height:${SIZE}px; background-repeat:no-repeat; background-size:auto ${SIZE}px; }
       .flip { transform: scaleX(-1); }
       .fallback { display:flex; align-items:center; justify-content:center; font-size:64px;
-                  background:#dfe5f2; border-radius:16px; }
-      .bubble { position:absolute; bottom:${SIZE + 4}px; left:50%; transform:translateX(-50%);
-                width:max-content; max-width:220px; padding:8px 10px; border-radius:10px;
-                background:#fff; color:#222; border:1px solid #ccd; box-shadow:0 2px 8px rgba(0,0,0,.15);
-                font:13px/1.4 system-ui, sans-serif; cursor:pointer; white-space:normal; }
+                  background:#e4e9f3; border-radius:16px; }
+      .bubble { position:absolute; bottom:${SIZE + 10}px; left:50%; transform:translateX(-50%);
+                width:max-content; max-width:220px; padding:8px 12px; border-radius:10px;
+                background:#ffffff; color:#172238; border:1px solid #e4e9f3; box-shadow:0 1px 2px rgba(23, 34, 56,.06), 0 6px 18px rgba(23, 34, 56,.10);
+                font:13px/1.45 "Pretendard Variable", Pretendard, -apple-system, system-ui, "Malgun Gothic", sans-serif; letter-spacing:-.005em; cursor:pointer; white-space:normal;
+                transition: border-radius .3s, bottom .3s; }
       .bubble[hidden] { display:none; }
+      /* 보통 말풍선: 아래 가운데 뾰족한 꼬리 */
+      .bubble::after { content:''; position:absolute; left:50%; bottom:-6px; width:10px; height:10px;
+                       background:#ffffff; border-right:1px solid #e4e9f3; border-bottom:1px solid #e4e9f3;
+                       border-radius:0 0 2px 0; transform:translateX(-50%) rotate(45deg); }
+      .bubble::before { content:none; }
+      /* 생각 말풍선 (배고플 때): 흰 구름이 머리 오른쪽 위에 뜨고, 동그라미 셋이 대각선으로 머리를 향해 작아진다.
+         가끔만 뜬다: 30초마다 6초 보였다가 천천히 사라짐 */
+      .bubble.think { display:block; padding:9px 16px 10px; border:none; border-radius:14px;
+                      bottom:${SIZE + 48}px; transform-origin:30% 100%; color:#243556; background:#ffffff;
+                      box-shadow:0 0 0 1px #e4e9f3, 0 6px 18px rgba(23, 34, 56,.10);
+                      animation: ok87-think-cycle 30s ease-in-out infinite; }
+      .bubble.think::after, .bubble.think::before { content:none; }
+      .bubble.think .tx { display:flex; flex-direction:column; line-height:1.3; }
+      .bubble.think .tx b { font-weight:600; font-size:13px; letter-spacing:-.2px; }
+      .bubble.think .tx small { font-size:11px; color:#7b90bb; margin-top:1px; }
+      .bubble.think .dot { position:absolute; border-radius:50%; background:#ffffff;
+                           box-shadow:0 0 0 1px #e4e9f3; }
+      /* 동그라미: 14 → 10 → 6px, 서로 5px씩 띄워서 머리 오른쪽 위로 비스듬히 내려간다 */
+      .bubble.think .d1 { width:14px; height:14px; left:30%;              bottom:-20px; }
+      .bubble.think .d2 { width:10px; height:10px; left:calc(30% - 8px);  bottom:-35px; }
+      .bubble.think .d3 { width:6px;  height:6px;  left:calc(30% - 15px); bottom:-46px; }
+      @keyframes ok87-think-cycle {
+        0%   { opacity:0; visibility:hidden;  transform: translateX(-12%) translateY(8px) scale(.92); }
+        3%   { opacity:1; visibility:visible; transform: translateX(-12%) translateY(0) scale(1); }
+        12%  { transform: translateX(-12%) translateY(-2px) scale(1); }
+        20%  { opacity:1; visibility:visible; transform: translateX(-12%) translateY(0) scale(1); }
+        23%  { opacity:0; visibility:hidden;  transform: translateX(-12%) translateY(-4px) scale(.96); }
+        100% { opacity:0; visibility:hidden;  transform: translateX(-12%) translateY(8px) scale(.92); }
+      }
       .badge { position:absolute; top:-6px; right:-6px; font-size:26px; pointer-events:none; }
       .badge[hidden], .food[hidden] { display:none; }
-      .food { position:absolute; top:-8px; left:-8px; font-size:24px; cursor:pointer; background:#fff;
-              border:1px solid #ccd; border-radius:50%; width:36px; height:36px; display:flex;
-              align-items:center; justify-content:center; box-shadow:0 2px 6px rgba(0,0,0,.15); }
+      .food { position:absolute; top:-10px; left:-10px; font-size:18px; cursor:pointer; background:#ffffff;
+              border:1px solid #e4e9f3; border-radius:50% 50% 50% 8px; width:34px; height:34px; display:flex;
+              align-items:center; justify-content:center; box-shadow:0 1px 2px rgba(23, 34, 56,.08), 0 4px 12px rgba(23, 34, 56,.10); }
+      @keyframes ok87-bob { 50% { transform: translateY(-4px); } }
     </style>
     <div class="bubble" hidden></div>
     <div class="sprite"></div>
     <div class="badge" hidden></div>
-    <div class="food" hidden title="밥 주기 (간식 1개)">🍙</div>`;
+    <div class="food" hidden></div>`;
   const sprite = root.querySelector('.sprite');
   const bubble = root.querySelector('.bubble');
   const badge = root.querySelector('.badge');
   const food = root.querySelector('.food');
   document.documentElement.appendChild(host);
+
+  // ---- 바닥에 놓인 간식 (어항 밥 주기처럼). 시메지보다 한 층 아래, 클릭은 페이지로 통과 ----
+  const snackHost = document.createElement('div');
+  snackHost.id = 'ok87-snack-host';
+  snackHost.style.cssText = 'all:initial; position:fixed; left:0; bottom:0; width:0; height:0; z-index:2147483645; pointer-events:none;';
+  const snackRoot = snackHost.attachShadow({ mode: 'closed' });
+  snackRoot.innerHTML = `
+    <style>
+      .snack { position:absolute; bottom:0; width:30px; margin-left:-15px; text-align:center; font-size:26px; line-height:30px;
+               filter: drop-shadow(0 2px 2px rgba(23, 34, 56,.25)); transition-property: bottom; transition-timing-function: cubic-bezier(.5,0,1,1); }
+      .snack.landed { animation: ok87-land .35s ease-out; }
+      @keyframes ok87-land { 30% { transform: scale(1.25, .8); } 60% { transform: translateY(-6px); } }
+    </style>`;
+  document.documentElement.appendChild(snackHost);
 
   // ---- 이미지 미리 불러오기 (없는 상태는 사용 안 함) ----
   function loadImage(file) {
@@ -85,7 +130,12 @@
   let modeUntil = 0;    // 이 시각까지 현재 상태 유지 (idle/walk)
   let lastTime = 0;
   let studying = false; // 포모도로 집중 중이면 같이 공부 (돌아다니지 않음)
+  let cmd = { mode: 'free', hiddenUntil: 0 }; // 명령 버튼(fab.js)으로 받은 명령
+  let mouse = null;     // 마우스에 매달리기: 마지막 커서 위치
   let eatUntil = 0;     // 이 시각까지 밥 먹는 중
+  let drops = [];       // 화면에 놓인 간식 [{ id, x, y, at, emoji }] (x, y는 화면 비율)
+  let hungry = false;   // 배고프면 놓인 간식을 먹으러 간다 (수치는 안 보여 줌)
+  let eating = false;   // 먹겠다고 서비스 워커에 묻는 중
 
   function pickNextMode(now) {
     // 걷기 그림이 없으면 계속 서 있기
@@ -96,11 +146,19 @@
   }
 
   // 전용 그림이 없는 상태(공부, 밥 먹기)는 서 있는 그림 + 이모지 배지로 보여 준다
+  let lastBadge = null;
   function updateBadge() {
     const cfg = SHIMEJI.states[mode];
     const emoji = cfg?.emoji && !states[mode] ? cfg.emoji : '';
+    if (emoji === lastBadge) return; // 바뀔 때만 화면을 건드린다
+    lastBadge = emoji;
     badge.hidden = !emoji;
     badge.textContent = emoji;
+  }
+  let lastBg = ''; let lastPos = '';
+  function setSprite(bg, pos) {
+    if (bg !== lastBg) { sprite.style.backgroundImage = bg; lastBg = bg; }
+    if (pos !== lastPos) { sprite.style.backgroundPosition = pos; lastPos = pos; }
   }
 
   function drawFrame(now) {
@@ -115,28 +173,85 @@
         if (t < f.ms) { frame = f; break; }
         t -= f.ms;
       }
-      sprite.style.backgroundImage = `url("${frame.url}")`;
-      sprite.style.backgroundPosition = '0 0';
+      setSprite(`url("${frame.url}")`, '0 0');
     } else {
       const i = Math.floor(now / st.ms) % st.count;
-      sprite.style.backgroundImage = `url("${st.sheet}")`;
-      sprite.style.backgroundPosition = `${-i * SIZE}px 0`;
+      setSprite(`url("${st.sheet}")`, `${-i * SIZE}px 0`);
     }
   }
 
+  // 화면에 안 보일 때(패널 열림·숨기기·꺼짐)는 움직임 계산을 멈춘다
+  let running = false;
+  function startLoop() {
+    if (running || host.style.display === 'none') return;
+    running = true;
+    lastTime = 0;
+    requestAnimationFrame(tick);
+  }
+  let lastTransform = ''; let lastFlip = null; let lastPE = null;
+  // 그리는 빈도: 들거나 매달리거나 떨어질 때만 매 프레임, 걸을 땐 30fps, 서 있을 땐 10fps (CPU·배터리 절약)
+  function minGap() {
+    if (press || cmd.mode === 'follow' || mode === 'drag' || mode === 'fall') return 0;
+    return mode === 'walk' || (hungry && drops.length) ? 32 : 100;
+  }
   function tick(now) {
+    if (host.style.display === 'none') { running = false; return; }
+    if (lastTime && now - lastTime < minGap()) { requestAnimationFrame(tick); return; }
     const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.1) : 0;
     lastTime = now;
     const maxX = Math.max(0, window.innerWidth - SIZE);
 
     // 밥 먹기 > 공부 > 평소 순서로 상태를 정한다 (들기·떨어지기 중에는 그대로)
-    if (mode !== 'drag' && mode !== 'fall') {
+    const following = cmd.mode === 'follow' && !press;
+    const pe = following ? 'none' : '';
+    if (pe !== lastPE) { host.style.pointerEvents = pe; lastPE = pe; } // 매달려 있는 동안은 클릭이 페이지로 가게
+    if (following) {
+      // 마우스 커서에 매달리기: 머리가 커서 바로 아래에 오게
+      mode = now < eatUntil ? 'eat' : 'drag';
+      if (mouse) {
+        const nx = Math.min(Math.max(mouse.x - SIZE / 2, 0), window.innerWidth - SIZE);
+        if (Math.abs(nx - x) > 1) dir = nx > x ? 1 : -1;
+        x = nx;
+        y = Math.max(window.innerHeight - mouse.y - SIZE - 6, 0);
+      }
+    } else if (mode !== 'drag' && mode !== 'fall') {
       if (now < eatUntil) mode = 'eat';
       else if (studying) mode = 'study';
       else if (mode === 'eat' || mode === 'study') { mode = 'idle'; modeUntil = now + 1500; }
+      else if (cmd.mode === 'stay') { mode = 'idle'; modeUntil = now + 1000; } // 가만히 있기
+    } else if (mode === 'drag' && !press) {
+      mode = 'fall'; vy = 0; // 매달리기를 그만두면 떨어진다
     }
 
-    if (mode === 'idle' || mode === 'walk') {
+    // 배고프고 자유롭게 다니는 중이면 가장 가까운 간식으로 걸어가서 먹는다
+    let chasing = false;
+    if (hungry && drops.length && cmd.mode === 'free' && !studying && !eating && y === 0
+        && (mode === 'idle' || mode === 'walk')) {
+      const center = x + SIZE / 2;
+      let target = null;
+      for (const d of drops) {
+        if (Date.now() - d.at < 900) continue; // 아직 떨어지는 중
+        const px = d.x * window.innerWidth;
+        if (!target || Math.abs(px - center) < Math.abs(target.px - center)) target = { id: d.id, px };
+      }
+      if (target) {
+        chasing = true;
+        if (Math.abs(target.px - center) < 12) {
+          mode = 'idle';
+          eatDrop(target.id);
+        } else {
+          mode = 'walk';
+          dir = target.px > center ? 1 : -1;
+          x += dir * SPEED * 1.8 * dt; // 신나서 빨리 걷기
+          x = Math.min(Math.max(x, 0), maxX);
+        }
+        modeUntil = now + 800;
+      }
+    }
+
+    if (chasing) {
+      // 위에서 움직였음
+    } else if (mode === 'idle' || mode === 'walk') {
       if (now > modeUntil) pickNextMode(now);
       if (mode === 'walk') {
         x += dir * SPEED * dt;
@@ -154,15 +269,14 @@
       }
     }
 
-    host.style.transform = `translate(${x}px, ${-y}px)`;
+    const tf = `translate(${x.toFixed(1)}px, ${(-y).toFixed(1)}px)`;
+    if (tf !== lastTransform) { host.style.transform = tf; lastTransform = tf; }
     // 그림이 보는 방향과 가는 방향이 다르면 좌우 반전
-    const goingRight = dir === 1;
-    const imageFacesRight = SHIMEJI.facing !== 'left';
-    sprite.classList.toggle('flip', goingRight !== imageFacesRight);
+    const flip = (dir === 1) !== (SHIMEJI.facing !== 'left');
+    if (flip !== lastFlip) { sprite.classList.toggle('flip', flip); lastFlip = flip; }
     drawFrame(now);
     requestAnimationFrame(tick);
   }
-  requestAnimationFrame(tick);
 
   // ---- 마우스로 들기 / 클릭 ----
   let press = null; // 누른 순간 정보
@@ -197,36 +311,116 @@
   });
 
   // ---- 캐릭터가 먼저 말 걸기 (말풍선). 누르면 패널이 열린다 ----
+  let thinkHungry = false; // 많이 배고픈데 간식이 없음 → 생각 말풍선
   async function updateBubble() {
     const { pendingMessage } = await chrome.storage.local.get('pendingMessage');
-    bubble.hidden = !pendingMessage?.text;
-    bubble.textContent = pendingMessage?.text || '';
-    if (pendingMessage?.text && (mode === 'idle' || mode === 'walk')) {
+    const hungerMsg = !pendingMessage?.text || pendingMessage.choices?.some((c) => c.action === 'pet:feed');
+    const think = thinkHungry && hungerMsg; // 배고픈 생각: 생각 말풍선으로 떴다 사라졌다
+    const text = pendingMessage?.text || (thinkHungry ? '배고파요… 눌러서 간식 주기' : '');
+    bubble.hidden = !text;
+    if (think && text) {
+      // 짧게: 아이콘 + 한 줄 + 작은 안내
+      bubble.innerHTML = '<span class="tx"><b></b><small>톡 눌러서 간식 주기</small></span><i class="dot d1"></i><i class="dot d2"></i><i class="dot d3"></i>';
+      bubble.querySelector('b').textContent = '배고파요…';
+    } else {
+      bubble.textContent = text;
+    }
+    bubble.classList.toggle('think', think && Boolean(text));
+    bubble.title = think ? '누르면 옆에 간식을 놓아 줘요' : '';
+    // 직접 말 걸 때만 멈춰 선다 (배고픈 생각은 돌아다니면서 가끔 뜬다)
+    if (text && !think && (mode === 'idle' || mode === 'walk')) {
       mode = 'idle'; // 말할 때는 멈춰 서기
       modeUntil = performance.now() + 5000;
     }
   }
-  // ---- 밥 주기: 배고프면 🍙가 뜨고, 누르면 간식으로 밥을 준다 ----
+  // ---- 밥: 많이 배고프면 머리 위에 💭가 뜨고, 누르면 옆에 간식을 놓아 준다 ----
   let tempBubbleTimer = null;
   function sayShort(text) {
     bubble.hidden = false;
+    bubble.classList.remove('think');
     bubble.textContent = text;
     clearTimeout(tempBubbleTimer);
     tempBubbleTimer = setTimeout(updateBubble, 3000);
   }
   async function updateFood() {
     const { pet } = await chrome.storage.local.get('pet');
-    food.hidden = !pet || hungerOf(pet) < PET_HUNGRY_ALERT;
+    const h = pet ? hungerOf(pet) : 0;
+    hungry = h >= PET_EAT_HUNGER;
+    // 많이 배고픈데 놓인 간식이 없으면 말풍선이 생각 말풍선(동그라미 꼬리)으로 바뀐다
+    const next = h >= PET_HUNGRY_ALERT && drops.length === 0;
+    if (next !== thinkHungry) { thinkHungry = next; updateBubble(); }
   }
-  food.addEventListener('pointerdown', (e) => e.stopPropagation());
-  food.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    const res = await chrome.runtime.sendMessage({ type: 'PET_FEED' }).catch(() => null);
-    if (!res?.ok) return;
-    if (res.result === 'fed') eatUntil = performance.now() + 2500;
-    sayShort(res.reply);
+  async function dropSnackNearMe() {
+    // 시메지 바로 옆 바닥에 간식 하나 놓기
+    const side = x + SIZE / 2 + dir * (SIZE * 0.8);
+    const res = await chrome.runtime.sendMessage({
+      type: 'SNACK_DROP', x: Math.min(Math.max(side / window.innerWidth, 0.02), 0.98), y: 0.6
+    }).catch(() => null);
+    if (res?.ok) sayShort(res.reply);
+  }
+
+  // ---- 놓인 간식 그리기 ----
+  const snackEls = new Map(); // id → 요소
+  async function updateDrops() {
+    const { snackDrops } = await chrome.storage.local.get('snackDrops');
+    drops = Array.isArray(snackDrops) ? snackDrops : [];
+    const ids = new Set(drops.map((d) => d.id));
+    for (const [id, el] of snackEls) if (!ids.has(id)) { el.remove(); snackEls.delete(id); }
+    for (const d of drops) {
+      let el = snackEls.get(d.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'snack';
+        el.textContent = d.emoji || '🍙';
+        snackRoot.appendChild(el);
+        snackEls.set(d.id, el);
+        const age = Date.now() - d.at;
+        if (age < 900) {
+          // 방금 놓은 간식은 누른 자리에서 바닥으로 떨어진다
+          const from = Math.max(0, (1 - d.y) * window.innerHeight - 30);
+          const ms = Math.round(Math.min(900, 250 + Math.sqrt(from) * 18));
+          el.style.bottom = `${from}px`;
+          el.getBoundingClientRect(); // 시작 위치를 먼저 그리게
+          el.style.transitionDuration = `${ms}ms`;
+          el.style.bottom = '0px';
+          setTimeout(() => el.classList.add('landed'), ms);
+        }
+      }
+      el.style.left = `${d.x * window.innerWidth}px`;
+    }
+    updateFood().catch(() => {});
+  }
+  window.addEventListener('resize', () => updateDrops().catch(() => {}));
+
+  async function eatDrop(id) {
+    eating = true;
+    const res = await chrome.runtime.sendMessage({ type: 'SNACK_EAT', id }).catch(() => null);
+    if (res?.result === 'ate') {
+      eatUntil = performance.now() + 2500;
+      sayShort(res.reply);
+    } else if (res?.result === 'full') {
+      hungry = false;
+    }
+    setTimeout(() => { eating = false; }, res?.result === 'ate' ? 2500 : 300);
+  }
+  // 시간이 지나면 배고파지므로 1분마다 확인. 안 보이는 탭에서는 쉬고, 다시 보이면 바로 확인한다.
+  setInterval(() => { if (!document.hidden) updateFood().catch(() => {}); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateFood().catch(() => {}); });
+
+  // ---- 명령 버튼에서 온 명령 (매달리기, 가만히 있기, 잠깐 숨기기) ----
+  let hideTimer = null;
+  async function updateCmd() {
+    const { shimejiCmd } = await chrome.storage.local.get('shimejiCmd');
+    cmd = { mode: 'free', hiddenUntil: 0, ...(shimejiCmd || {}) };
+    clearTimeout(hideTimer);
+    if (cmd.hiddenUntil > Date.now()) hideTimer = setTimeout(updateVisibility, cmd.hiddenUntil - Date.now() + 500);
+    updateVisibility();
+  }
+  document.addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  document.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Escape' || cmd.mode !== 'follow') return;
+    await chrome.storage.local.set({ shimejiCmd: { ...cmd, mode: 'free' } });
   });
-  setInterval(() => updateFood().catch(() => {}), 60000); // 시간이 지나면 배고파지므로
 
   // ---- 포모도로 집중 중이면 같이 공부 ----
   async function updateStudy() {
@@ -240,6 +434,7 @@
   bubble.addEventListener('pointerdown', (e) => e.stopPropagation());
   bubble.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (bubble.classList.contains('think')) { dropSnackNearMe(); return; } // 배고픈 생각 말풍선: 누르면 간식
     chrome.runtime.sendMessage({ type: 'OPEN_PANEL' }).catch(() => {});
   });
 
@@ -247,16 +442,22 @@
   async function updateVisibility() {
     const { settings, panelOpen } = await chrome.storage.local.get(['settings', 'panelOpen']);
     const enabled = settings?.shimejiEnabled !== false;
-    host.style.display = enabled && !panelOpen ? '' : 'none';
+    const resting = cmd.hiddenUntil > Date.now(); // "잠깐 숨기기" 중
+    host.style.display = enabled && !panelOpen && !resting ? '' : 'none';
+    snackHost.style.display = enabled ? '' : 'none';
+    startLoop(); // 다시 보이면 움직임 다시 시작
   }
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.settings || changes.panelOpen) updateVisibility();
     if (changes.pendingMessage) updateBubble();
     if (changes.pet) updateFood().catch(() => {});
+    if (changes.snackDrops) updateDrops().catch(() => {});
     if (changes.pomodoro) updateStudy().catch(() => {});
+    if (changes.shimejiCmd) updateCmd().catch(() => {});
   });
   updateVisibility();
   updateBubble();
-  updateFood().catch(() => {});
+  updateDrops().catch(() => {});
+  updateCmd().catch(() => {});
   updateStudy().then(() => { started = true; }).catch(() => {});
 })().catch((err) => console.warn('[Ok87] 시메지 오류:', err));

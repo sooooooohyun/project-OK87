@@ -14,10 +14,21 @@ import exchange from './exchange/exchange.js';
 import dictionary from './dictionary/dictionary.js';
 import downloads from './downloads/downloads.js';
 import habits from './habits/habits.js';
+import timer from './timer/timer.js';
+import calc from './calc/calc.js';
+import vocab from './vocab/vocab.js';
+import wrongnote from './wrongnote/wrongnote.js';
+import studylog from './studylog/studylog.js';
+import charcount from './charcount/charcount.js';
+import cite from './cite/cite.js';
+import units from './units/units.js';
+import dday from './dday/dday.js';
+import volume from './volume/volume.js';
 
 // 패널에 그려지는 순서. alwaysVisible: false인 모듈은 평소 숨겨져 있다가
 // 대화(intent)나 패널의 🧰 버튼으로 열 때만 나타난다.
 export const MODULES = [
-  weather, pomodoro, todo, habits, schedule, packing, limiter, memo,
-  tabs, bookmarks, sessions, readlater, exchange, dictionary, downloads
+  weather, pomodoro, timer, volume, dday, todo, habits, schedule, packing, limiter, memo,
+  vocab, calc, dictionary, wrongnote, studylog, charcount, cite, units,
+  tabs, bookmarks, sessions, readlater, exchange, downloads
 ];

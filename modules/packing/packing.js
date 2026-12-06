@@ -9,13 +9,13 @@ let open = false;
 let prefill = { template: 'travel', date: '', place: '' };
 
 function render() {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   box.innerHTML = '';
   const details = document.createElement('details');
   details.open = open;
   details.ontoggle = () => { open = details.open; };
   details.innerHTML = `
-    <summary><b>🎒 준비물 체크</b></summary>
+    <summary><b>준비물 체크</b></summary>
     <div class="sch-editor">
       <div class="sch-line">
         <select class="pk-template">
@@ -23,7 +23,7 @@ function render() {
         </select>
         <input type="date" class="pk-date" title="그 일이 있는 날">
       </div>
-      <input type="text" class="pk-place" placeholder="목적지 (예: 부산)">
+      <input type="text" class="pk-place" placeholder="목적지">
       <button class="pk-make">준비물 목록 만들기</button>
       <p class="small pk-msg"></p>
     </div>`;
@@ -38,7 +38,7 @@ function render() {
   $('.pk-make').onclick = async () => {
     const tpl = PACKING_TEMPLATES[$('.pk-template').value];
     const date = validDate($('.pk-date').value, { minDays: 0, maxDays: 366 });
-    if (!date) { $('.pk-msg').textContent = '❌ 날짜를 확인해 주세요.'; return; }
+    if (!date) { $('.pk-msg').textContent = '날짜를 확인해 주세요.'; return; }
     let items = [...tpl.items];
     let note = '';
     // 여행이면 목적지 날씨를 보고 준비물을 더한다

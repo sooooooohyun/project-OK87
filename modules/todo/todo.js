@@ -10,6 +10,9 @@ import { loadSchedules, schedulesOn, conflictAt } from '../schedule/store.js';
 import { renderCalendar } from './calendar.js';
 import { daysBetween } from '../date-utils.js';
 import { serial } from '../serial.js';
+import { icon } from '../../ui/icons.js';
+import { ICON } from '../ui.js';
+import { takeFor } from '../link.js';
 
 let box = null;          // 그려 넣을 상자
 let candidates = [];     // AI가 제안한 후보 [{ date, time, text }] (아직 저장 안 됨)
@@ -101,21 +104,21 @@ function readInputs(timeInput, textInput) {
 const render = serial(renderNow);
 
 async function renderNow() {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const allTodos = await loadTodos();
   const schedules = await loadSchedules();
   const todos = allTodos.filter((t) => t.date === selectedDate).sort(byTime);
   const isToday = selectedDate === todayStr();
   box.innerHTML = `
     <div class="todo-head">
-      <h2>📝 할 일</h2>
-      <button class="todo-cal-btn" title="달력">📅</button>
+      <h2>할 일</h2>
+      <button class="todo-cal-btn" title="달력">${icon('calendar', 18)}</button>
     </div>
     <div class="todo-calendar"></div>
     <div class="todo-datebar">
-      <button class="todo-prev" title="전날">◀</button>
+      <button class="todo-prev" title="전날">${icon('left', 16, 2.4)}</button>
       <span class="todo-date"></span>
-      <button class="todo-next" title="다음 날">▶</button>
+      <button class="todo-next" title="다음 날">${icon('right', 16, 2.4)}</button>
       <button class="todo-today"${isToday ? ' hidden' : ''}>오늘</button>
     </div>
     <div class="todo-carry"></div>
@@ -169,7 +172,7 @@ async function renderNow() {
     li.className = 'todo-row day-schedule';
     li.innerHTML = `<span class="todo-time"></span><span class="todo-text"></span>`;
     li.querySelector('.todo-time').textContent = sch.start ? `${sch.start}${sch.end ? '~' + sch.end : ''}` : '종일';
-    li.querySelector('.todo-text').textContent = `📌 ${sch.title}`;
+    li.querySelector('.todo-text').textContent = sch.title;
     dayBox.appendChild(li);
   }
 
@@ -224,9 +227,9 @@ async function renderNow() {
       <input type="checkbox">
       <span class="todo-time"></span>
       <span class="todo-text" title="더블클릭해서 고치기"></span>
-      <button class="todo-icon todo-deadline" title="마감일로 표시 (D-day)">⏰</button>
-      <button class="todo-icon todo-pomo" title="이 일로 포모도로 시작">🍅</button>
-      <button class="todo-del" title="삭제">✕</button>`;
+      <button class="todo-icon todo-deadline" title="마감일로 표시 (D-day)">${icon('alarm', 16)}</button>
+      <button class="todo-icon todo-pomo" title="이 일로 집중 타이머 시작">${icon('focus', 16)}</button>
+      <button class="todo-del" title="삭제">${icon('close', 14, 2.2)}</button>`;
     const check = li.querySelector('input');
     const timeSpan = li.querySelector('.todo-time');
     const textSpan = li.querySelector('.todo-text');
@@ -238,7 +241,7 @@ async function renderNow() {
     if (clash && !todo.done) {
       li.classList.add('clash');
       li.title = `"${clash.title}" 시간(${clash.start}~${clash.end})과 겹쳐요`;
-      textSpan.textContent = `⚠️ ${todo.text}`;
+      textSpan.textContent = todo.text;
     }
 
     // 마감 표시 켜고 끄기
@@ -303,11 +306,16 @@ async function renderNow() {
   // 직접 추가: 시간(선택) + 내용
   const form = box.querySelector('.todo-add');
   const { timeInput, textInput } = timeAndTextInputs();
-  textInput.placeholder = '할 일 직접 추가';
+  textInput.placeholder = '할 일 추가';
   const addBtn = document.createElement('button');
   addBtn.type = 'submit';
-  addBtn.textContent = '추가';
-  form.append(timeInput, textInput, addBtn);
+  addBtn.className = 'ok-go';
+  addBtn.title = '추가';
+  addBtn.innerHTML = ICON.plus;
+  const sep = document.createElement('i');
+  sep.className = 'sep';
+  form.classList.add('ok-bar');
+  form.append(timeInput, sep, textInput, addBtn);
   form.onsubmit = async (e) => {
     e.preventDefault();
     const item = readInputs(timeInput, textInput);
@@ -334,6 +342,9 @@ export default {
         if (changes.todos || changes.schedules) render();
       });
     }
+    // 다른 기능(메모 "보내기")이 넘긴 할 일
+    const sent = takeFor('todo');
+    if (sent?.todos) this.handlers.onAIResponse({ todos: sent.todos });
     render();
   },
 

@@ -52,15 +52,15 @@ function cleanTitle(title) {
 }
 
 function render() {
-  if (!box) return;
-  const details = section(box, '🔖 북마크 정리', state);
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
+  const details = section(box, '북마크 정리', state);
   const out = document.createElement('div');
 
   const duplicates = async () => {
     const list = await allBookmarks();
     const seen = new Set();
     const dups = list.filter((b) => (seen.has(b.url) ? true : (seen.add(b.url), false)));
-    if (!dups.length) { out.replaceChildren(note('중복 북마크가 없어요! 👍')); return; }
+    if (!dups.length) { out.replaceChildren(note('중복 북마크가 없어요.')); return; }
     preview(out, `같은 주소 북마크 ${dups.length}개를 지울까요? (먼저 저장된 하나는 남겨요, 되돌리기 가능)`,
       dups.map((b) => `${b.title} (${b.path.join(' / ')})`), '지우기', async () => {
         const ops = dups.map((b) => ({ op: 'remove', parentId: b.parentId, index: b.index, title: b.title, url: b.url }));
@@ -89,9 +89,9 @@ function render() {
     out.replaceChildren(note(`AI가 북마크 ${list.length}개를 분류하는 중... (한 번에 ${BATCH}개씩)`));
     const items = list.map((b, i) => ({ n: i + 1, title: b.title, host: hostOf(b.url) }));
     const res = await chrome.runtime.sendMessage({ type: 'AI_TASK', task: 'bookmarkFolders', payload: { items } }).catch(() => null);
-    if (!res?.ok) { out.replaceChildren(note(`❌ ${res?.reason || '실패했어요.'}`)); return; }
+    if (!res?.ok) { out.replaceChildren(note(`${res?.reason || '실패했어요.'}`)); return; }
     const groups = res.groups.map((g) => ({ name: g.name, items: g.ids.map((n) => list[n - 1]).filter(Boolean) }));
-    const lines = groups.flatMap((g) => [`📁 ${g.name} (${g.items.length})`, ...g.items.slice(0, 5).map((b) => '   ' + b.title), ...(g.items.length > 5 ? ['   …'] : [])]);
+    const lines = groups.flatMap((g) => [`${g.name} (${g.items.length})`, ...g.items.slice(0, 5).map((b) => '   ' + b.title), ...(g.items.length > 5 ? ['   …'] : [])]);
     preview(out, `AI 제안이에요. "기타 북마크 / ${ROOT_FOLDER}" 아래 폴더로 옮길까요? (되돌리기 가능)`, lines, '옮기기', async () => {
       const ops = [];
       // "기타 북마크"(id '2')가 없으면 첫 최상위 폴더 사용

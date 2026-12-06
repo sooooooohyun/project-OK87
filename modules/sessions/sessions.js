@@ -8,14 +8,14 @@ let box = null;
 let listening = false;
 
 const render = serial(async () => {
-  if (!box) return;
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const { sessions = [] } = await chrome.storage.local.get('sessions');
-  const details = section(box, `💾 세션 (${sessions.length})`, state);
+  const details = section(box, `세션 (${sessions.length})`, state);
 
   const form = document.createElement('div');
   form.className = 'sch-line';
   const name = document.createElement('input');
-  name.placeholder = '이름 (예: 과제 자료조사)';
+  name.placeholder = '세션 이름';
   name.className = 'lim-site';
   form.append(name, button('지금 탭 저장', async () => {
     const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((t) => /^https?:/.test(t.url || ''));

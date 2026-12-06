@@ -1,19 +1,161 @@
-// 메모 저장소. 저장: 'memos' = [{ id, text, url, title, createdAt }] (최신이 앞)
-import { MEMO_MAX, MEMO_MAX_LENGTH } from '../../config/defaults.js';
+// 메모 저장소 (chrome.storage.local)
+//  'memos'       = [{ id, text, html?, url, title, createdAt, updatedAt?, folder?, pinned?, shots? }] (최신이 앞)
+//                  text = 맨 글자(검색·퀴즈·할 일용), html = 꾸민 글(굵게·목록 등, 패널에서만 씀)
+//                  shots = [{ key, w, h }] 스크린샷 여러 장. (예전 메모의 img: { w, h } 는 'memoImg:<id>' 한 장)
+//  'memoFolders' = [{ id, name }]
+//  'memoImg:…'   = 스크린샷 (webp dataURL). 목록과 따로 둬서 목록을 읽고 쓸 때 무겁지 않게 한다.
+import { MEMO_MAX, MEMO_MAX_LENGTH, MEMO_FOLDER_MAX } from '../../config/defaults.js';
+
+const imgKey = (id) => `memoImg:${id}`;
+const HTML_MAX = 20000;
+
+// 메모의 스크린샷 목록 (예전 형식 img 도 같이)
+export function shotsOf(m) {
+  if (Array.isArray(m?.shots)) return m.shots;
+  return m?.img ? [{ key: imgKey(m.id), w: m.img.w, h: m.img.h }] : [];
+}
+const shotKeys = (list) => list.flatMap((m) => shotsOf(m).map((x) => x.key));
 
 export async function loadMemos() {
   const { memos } = await chrome.storage.local.get('memos');
   return Array.isArray(memos) ? memos : [];
 }
 
-export async function addMemo({ text, url = '', title = '' }) {
+// 넘치면 오래된 것부터 지운다 (고정한 메모는 남김). 지워지는 메모의 사진도 같이 지운다.
+async function saveMemos(memos) {
+  let drop = [];
+  if (memos.length > MEMO_MAX) {
+    const keep = new Set(memos.filter((m) => m.pinned).map((m) => m.id));
+    for (const m of memos) if (!m.pinned && keep.size < MEMO_MAX) keep.add(m.id);
+    drop = memos.filter((m) => !keep.has(m.id));
+    memos = memos.filter((m) => keep.has(m.id));
+  }
+  await chrome.storage.local.set({ memos });
+  const imgs = shotKeys(drop);
+  if (imgs.length) await chrome.storage.local.remove(imgs);
+}
+
+// img: { data: dataURL, w, h } (스크린샷 메모일 때만). 돌려줌: 새 메모 또는 null
+export async function addMemo({ text, html = '', url = '', title = '', folder = '', img = null }) {
   const clean = String(text ?? '').trim().slice(0, MEMO_MAX_LENGTH);
-  if (!clean) return;
+  if (!clean && !img) return null;
   const memos = await loadMemos();
-  memos.unshift({ id: crypto.randomUUID(), text: clean, url: String(url).slice(0, 500), title: String(title).slice(0, 200), createdAt: Date.now() });
-  await chrome.storage.local.set({ memos: memos.slice(0, MEMO_MAX) });
+  const memo = {
+    id: crypto.randomUUID(), text: clean,
+    url: String(url).slice(0, 500), title: String(title).slice(0, 200),
+    createdAt: Date.now(), folder: String(folder || '')
+  };
+  if (html) memo.html = String(html).slice(0, HTML_MAX);
+  if (img) memo.shots = [{ key: imgKey(memo.id), w: img.w, h: img.h }];
+  memos.unshift(memo);
+  // 사진을 먼저 넣어야 목록이 바뀌어 다시 그릴 때 사진이 보인다
+  if (img) await chrome.storage.local.set({ [imgKey(memo.id)]: img.data });
+  await saveMemos(memos);
+  return memo;
+}
+
+export async function updateMemo(id, patch) {
+  const memos = await loadMemos();
+  const m = memos.find((x) => x.id === id);
+  if (!m) return;
+  if ('text' in patch) {
+    const t = String(patch.text ?? '').trim().slice(0, MEMO_MAX_LENGTH);
+    if (!t && !shotsOf(m).length) return deleteMemo(id); // 글을 다 지우면 메모도 지운다
+    const h = 'html' in patch ? String(patch.html || '').slice(0, HTML_MAX) : m.html;
+    if (t !== m.text || (h || '') !== (m.html || '')) {
+      if (m.text) m.updatedAt = Date.now(); // 빈 스크린샷 메모에 처음 적는 건 "수정"이 아님
+      m.text = t;
+      if (h) m.html = h; else delete m.html;
+    }
+  } else if ('html' in patch) {
+    m.html = String(patch.html || '').slice(0, HTML_MAX); // 체크 칸만 바꿀 때 (글자는 그대로)
+  }
+  if ('folder' in patch) m.folder = String(patch.folder || '');
+  if ('pinned' in patch) m.pinned = Boolean(patch.pinned);
+  await saveMemos(memos);
 }
 
 export async function deleteMemo(id) {
-  await chrome.storage.local.set({ memos: (await loadMemos()).filter((m) => m.id !== id) });
+  const memos = await loadMemos();
+  const m = memos.find((x) => x.id === id);
+  await chrome.storage.local.set({ memos: memos.filter((x) => x.id !== id) });
+  const keys = m ? shotKeys([m]) : [];
+  if (keys.length) await chrome.storage.local.remove(keys);
+}
+
+// 여러 개 한 번에 지우기 (선택 삭제)
+export async function deleteMemos(ids) {
+  const set = new Set(ids);
+  const memos = await loadMemos();
+  const gone = memos.filter((m) => set.has(m.id));
+  await chrome.storage.local.set({ memos: memos.filter((m) => !set.has(m.id)) });
+  const keys = shotKeys(gone);
+  if (keys.length) await chrome.storage.local.remove(keys);
+}
+
+// 이미 있는 메모에 스크린샷 한 장 더 붙이기. img: { data, w, h }
+export async function attachShot(id, img) {
+  const memos = await loadMemos();
+  const m = memos.find((x) => x.id === id);
+  if (!m || !img?.data) return null;
+  const key = `memoImg:${id}:${Date.now().toString(36)}`;
+  await chrome.storage.local.set({ [key]: img.data });
+  m.shots = [...shotsOf(m), { key, w: img.w, h: img.h }].slice(-12);
+  delete m.img;
+  m.updatedAt = Date.now();
+  await saveMemos(memos);
+  return m;
+}
+
+export async function removeShot(id, key) {
+  const memos = await loadMemos();
+  const m = memos.find((x) => x.id === id);
+  if (!m) return;
+  m.shots = shotsOf(m).filter((x) => x.key !== key);
+  delete m.img;
+  await chrome.storage.local.remove(key);
+  if (!m.shots.length && !m.text) return deleteMemo(id);
+  await saveMemos(memos);
+}
+
+// 사진 여러 장 한 번에 읽기 (저장 키로) → { key: dataURL }
+export async function loadMemoImgs(keys) {
+  if (!keys.length) return {};
+  const got = await chrome.storage.local.get(keys);
+  const out = {};
+  for (const k of keys) if (got[k]) out[k] = got[k];
+  return out;
+}
+
+// ── 폴더 ──
+export async function loadFolders() {
+  const { memoFolders } = await chrome.storage.local.get('memoFolders');
+  return Array.isArray(memoFolders) ? memoFolders : [];
+}
+
+export async function addFolder(name) {
+  const n = String(name ?? '').trim().slice(0, 20);
+  if (!n) return null;
+  const folders = await loadFolders();
+  const same = folders.find((f) => f.name === n);
+  if (same) return same;
+  if (folders.length >= MEMO_FOLDER_MAX) return null;
+  const f = { id: crypto.randomUUID().slice(0, 8), name: n };
+  await chrome.storage.local.set({ memoFolders: [...folders, f] });
+  return f;
+}
+
+export async function renameFolder(id, name) {
+  const n = String(name ?? '').trim().slice(0, 20);
+  if (!n) return;
+  const folders = await loadFolders();
+  const f = folders.find((x) => x.id === id);
+  if (f) { f.name = n; await chrome.storage.local.set({ memoFolders: folders }); }
+}
+
+// 폴더를 지우면 안의 메모는 지우지 않고 "폴더 없음"으로 옮긴다
+export async function deleteFolder(id) {
+  const folders = (await loadFolders()).filter((f) => f.id !== id);
+  const memos = (await loadMemos()).map((m) => (m.folder === id ? { ...m, folder: '' } : m));
+  await chrome.storage.local.set({ memoFolders: folders, memos });
 }

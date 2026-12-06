@@ -42,13 +42,13 @@ async function analyze(out) {
     }
     out.append(h, ul);
   }
-  if (!installers.length && !copies.length && !big.length) out.append(note('정리할 만한 파일이 없어요! 👍'));
+  if (!installers.length && !copies.length && !big.length) out.append(note('정리할 만한 파일이 없어요.'));
   else out.append(note('파일을 지우려면 "폴더"를 눌러 직접 지워 주세요. Ok87은 파일을 지우지 않아요.'));
 }
 
 function render() {
-  if (!box) return;
-  const details = section(box, '📥 다운로드 정리', state);
+  if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
+  const details = section(box, '다운로드 정리', state);
   const out = document.createElement('div');
   details.append(button('살펴보기', () => analyze(out)), out);
 }

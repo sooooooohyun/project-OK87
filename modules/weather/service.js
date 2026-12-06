@@ -1,6 +1,7 @@
 // 날씨 가져오기 (서비스 워커에서만 호출)
-// 위치: 사용자가 고른 도시 → 없으면 IP로 자동 감지(하루 1번) → 실패하면 서울
-// 저장: 'location' = { city, latitude, longitude, source: 'manual'|'auto'|'default', updatedAt }
+// 위치: 사용자가 고른 도시·내 컴퓨터 위치 → 없으면 IP로 자동 감지(하루 1번) → 실패하면 서울
+// IP 감지는 통신사 위치가 잡혀서 실제와 다를 수 있다. 그래서 설정에서 직접 고를 수 있게 한다.
+// 저장: 'location' = { city, latitude, longitude, source: 'manual'|'browser'|'auto'|'default', updatedAt }
 //       'weather'  = { fetchedAt, city, current: { temp, code }, today: { max, min, rain } }
 import {
   WEATHER_CACHE_MINUTES, LOCATION_REFRESH_HOURS, DEFAULT_LOCATION
@@ -35,7 +36,7 @@ async function detectByIP() {
 
 export async function getLocation({ force = false } = {}) {
   const { location } = await chrome.storage.local.get('location');
-  if (location?.source === 'manual' && !force) return location;
+  if ((location?.source === 'manual' || location?.source === 'browser') && !force) return location;
   const fresh = location && Date.now() - location.updatedAt < LOCATION_REFRESH_HOURS * 3600000;
   if (fresh && !force) return location;
 
@@ -57,6 +58,27 @@ export async function searchCity(name) {
     latitude: r.latitude,
     longitude: r.longitude
   }));
+}
+
+// 좌표 → 동네 이름 (실패하면 "내 위치")
+async function placeName(latitude, longitude) {
+  try {
+    const d = await getJSON('https://api.bigdatacloud.net/data/reverse-geocode-client'
+      + `?latitude=${latitude}&longitude=${longitude}&localityLanguage=ko`);
+    return d.locality || d.city || d.principalSubdivision || '내 위치';
+  } catch (err) {
+    console.warn('[Ok87] 동네 이름 찾기 실패:', err.message);
+    return '내 위치';
+  }
+}
+
+// 설정 페이지에서 받은 내 컴퓨터 위치(좌표)로 정하기
+export async function setBrowserLocation(latitude, longitude) {
+  const lat = Number(latitude); const lon = Number(longitude);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const location = { city: await placeName(lat, lon), latitude: lat, longitude: lon, source: 'browser', updatedAt: Date.now() };
+  await chrome.storage.local.set({ location, weather: null });
+  return location;
 }
 
 export async function setManualLocation(loc) {

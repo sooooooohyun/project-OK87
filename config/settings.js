@@ -6,7 +6,7 @@ export async function getSettings() {
   return {
     ...DEFAULT_SETTINGS,
     ...settings,
-    modules: { ...DEFAULT_SETTINGS.modules, ...settings?.modules },
+    pinned: { ...settings?.pinned }, // 옛 'modules' 값은 쓰지 않는다 (예전엔 기능 끄기, 지금은 카드 고정)
     consent: { ...DEFAULT_SETTINGS.consent, ...settings?.consent },
     // 트리거는 항목별로 기본값과 합친다 (새 트리거가 생겨도 기본값이 들어가게)
     triggers: Object.fromEntries(Object.entries(DEFAULT_TRIGGERS).map(([k, v]) =>

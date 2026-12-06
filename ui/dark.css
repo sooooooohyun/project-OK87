@@ -1,0 +1,436 @@
+/* 다크 모드 (자동 생성: ok87-tools/gen_dark.py — 손으로 고칠 건 dark-manual.css) */
+/* ── 자동 변환 ── */
+:where(html[data-theme="dark"]) #topbar { background-color: #162033; }
+:where(html[data-theme="dark"]) #character { background-color: #1c2940; }
+:where(html[data-theme="dark"]) #chat-log { background-color: #162033; }
+:where(html[data-theme="dark"]) .round-btn { border-color: #273858; background-color: #162033; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .log-item.user .log-text { background-color: #162033; color: #a3b3d2; border-color: #273858; }
+:where(html[data-theme="dark"]) .todo-candidates { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .compose { background-color: #162033; }
+:where(html[data-theme="dark"]) #user-input { color: #a3b3d2; }
+:where(html[data-theme="dark"]) #onboarding { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .day-schedule { color: #a3b3d2; background-color: #1c2940; }
+:where(html[data-theme="dark"]) .day-schedule .todo-time { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .todo-row.clash { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .cal-cell { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) .cal-cell.selected { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .cal-tag { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .cal-todo { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sch-candidate { border-bottom-color: #273858; }
+:where(html[data-theme="dark"]) .sch-add { background-color: #162033; }
+:where(html[data-theme="dark"]) .lim-bar { background-color: #1c2940; }
+:where(html[data-theme="dark"]) #module-weather { background-color: #162033; }
+:where(html[data-theme="dark"]) .todo-carry { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .deadline-row { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .deadline-row.urgent { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .hidden-module { background-color: #162033; }
+:where(html[data-theme="dark"]) .hidden-close { border-color: #273858; background-color: #162033; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .preview { background-color: #1c2940; }
+:where(html[data-theme="dark"]) #slash-menu { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) .slash-row:hover { background-color: #1c2940; }
+:where(html[data-theme="dark"]) #modules input[type=text], :where(html[data-theme="dark"]) #modules input[type=number], :where(html[data-theme="dark"]) #modules textarea, :where(html[data-theme="dark"]) #modules select { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) #modules input:focus, :where(html[data-theme="dark"]) #modules textarea:focus, :where(html[data-theme="dark"]) #modules select:focus { background-color: #162033; }
+:where(html[data-theme="dark"]) .preview, :where(html[data-theme="dark"]) .todo-candidates { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .todo-row:hover, :where(html[data-theme="dark"]) .habit-row:hover { background-color: #162033; }
+:where(html[data-theme="dark"]) #portrait-fallback { background-color: #162033; }
+:where(html[data-theme="dark"]) .seg button.on { background-color: #162033 !important; }
+:where(html[data-theme="dark"]) .calc-key:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .calc-key.op { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .word-save.on, :where(html[data-theme="dark"]) .word-save:hover { color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .wn-item { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .wn-tag { color: #a3b3d2; background-color: #1c2940; }
+:where(html[data-theme="dark"]) .wn-ans { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .wn-ans b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sl-bar i { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .ct-item { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .ct-tag { color: #a3b3d2; background-color: #1c2940; }
+:where(html[data-theme="dark"]) #modules .ok-bar:focus-within { background-color: #162033; }
+:where(html[data-theme="dark"]) #modules .ok-field:hover { background-color: #1c2940; }
+:where(html[data-theme="dark"]) #modules .ok-field:focus { background-color: #162033; }
+:where(html[data-theme="dark"]) .ok-toggle:hover { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .ok-toggle.on { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .row-del:hover { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .word-card { background-color: #162033; }
+:where(html[data-theme="dark"]) .word-card:hover { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) .word-card .word-ko { background-color: #162033; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .word-quote { border-left-color: #273858; }
+:where(html[data-theme="dark"]) .word-quote .word-ex { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .word-save:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .word-row:nth-child(odd) { background-color: #162033; }
+:where(html[data-theme="dark"]) .word-row .word-ko { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .word-lv i { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .wn-form { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) #modules .wn-subs .wn-sub { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) #modules .wn-form .ok-field { background-color: #162033; }
+:where(html[data-theme="dark"]) .wn-mini { background-color: #162033; }
+:where(html[data-theme="dark"]) .dict-card { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .dict-card.err { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .dict-ko { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .dict-m { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .dict-ex { border-left-color: #273858; }
+:where(html[data-theme="dark"]) .ct-page .ok-ghost { background-color: #162033; }
+:where(html[data-theme="dark"]) .ct-form { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) .ct-f { background-color: #162033; }
+:where(html[data-theme="dark"]) .ct-copy.done { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) #modules .uc-box select { background-color: #162033; }
+:where(html[data-theme="dark"]) .uc-swap { border-color: #273858 !important; background-color: #162033 !important; }
+:where(html[data-theme="dark"]) .dd-list li:nth-child(odd) { background-color: #162033; }
+:where(html[data-theme="dark"]) .timer-tile:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .timer-tile:hover b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .vol-row.playing { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .vol-fav { background-color: #162033; }
+:where(html[data-theme="dark"]) .vol-mute { background-color: #162033 !important; }
+:where(html[data-theme="dark"]) .vol-row.muted .vol-mute { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .vol-range::-webkit-slider-thumb { background-color: #162033; }
+:where(html[data-theme="dark"]) .think-dots i { background-color: #162033; }
+:where(html[data-theme="dark"]) #summary-card { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .sum-badge { color: #a3b3d2; background-color: #1c2940; }
+:where(html[data-theme="dark"]) #summary-card .sum-x:hover { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sum-page { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .sum-meta b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sum-headline { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sum-points li { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sum-actions { border-top-color: #273858; }
+:where(html[data-theme="dark"]) .sum-err { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .sum-skel i { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .slash-row .s-ic { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .slash-row .s-tx b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .slash-row:hover, :where(html[data-theme="dark"]) .slash-row.sel { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) #btn-summarize.round-btn { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .ok-ic { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .todo-cal-btn { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .todo-cal-btn:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .todo-datebar { background-color: #162033; }
+:where(html[data-theme="dark"]) .todo-datebar .todo-prev, :where(html[data-theme="dark"]) .todo-datebar .todo-next { background-color: #162033; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .todo-row:hover { background-color: #162033; }
+:where(html[data-theme="dark"]) .todo-row .todo-time { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .todo-icon.on { color: #a3b3d2; background-color: #1c2940; }
+:where(html[data-theme="dark"]) .todo-icon:hover { background-color: #1c2940 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .todo-row .todo-del:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) #modules .todo-add.ok-bar .todo-time-input { color: #a3b3d2; }
+:where(html[data-theme="dark"]) #modules input[type=checkbox] { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) #modules input[type=checkbox]:checked::after { border-color: #273858; }
+:where(html[data-theme="dark"]) .dm-head { background-color: #162033; }
+:where(html[data-theme="dark"]) .dm-icon { color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .dm-icon:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) #btn-clear-log:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .dm-who b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .dm-av { background-color: #162033; }
+:where(html[data-theme="dark"]) .dm-empty b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .dm-date { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .dm-name { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .dm-row.bot .dm-bubble { background-color: #162033; color: #a3b3d2; }
+:where(html[data-theme="dark"]) #btn-slash { color: #a3b3d2; background-color: #1c2940; }
+:where(html[data-theme="dark"]) .sg { background-color: #162033 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .sg-ic { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sg-detail { background-color: #162033; }
+:where(html[data-theme="dark"]) .sg-detail .s-ic { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .sg-detail b { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .mm-search:focus-within { background-color: #162033; }
+:where(html[data-theme="dark"]) .mm-chip:hover { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .mm-fin { background-color: #162033; }
+:where(html[data-theme="dark"]) .mm-item { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .mm-item:hover { border-color: #273858; }
+:where(html[data-theme="dark"]) .mm-item.pinned { background-color: #162033; border-color: #273858; }
+:where(html[data-theme="dark"]) .mm-text mark, :where(html[data-theme="dark"]) .mm-src mark { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .mm-ftag { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .mm-src { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .mm-del:hover, :where(html[data-theme="dark"]) .mm-fdel:hover { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .mm-move { border-top-color: #273858; }
+:where(html[data-theme="dark"]) .cr-back { background-color: #162033 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .cr-search { background-color: #162033; }
+:where(html[data-theme="dark"]) .cr-row { background-color: #162033 !important; }
+:where(html[data-theme="dark"]) .cr-row.pick { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .cr-row .s-ic { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .cr-tx span { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .cr-row:hover .cr-go { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .mm-ed:focus-within { background-color: #162033; }
+:where(html[data-theme="dark"]) .mm-tb button { color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .mm-tb button:hover { background-color: #1c2940 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .mm-tb-sep { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .mm-ed:not(:focus-within) .mm-tb button.on { color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) :is(.mm-area, .mm-rich) ol li::marker { color: #a3b3d2; }
+:where(html[data-theme="dark"]) :is(.mm-area, .mm-rich) ul[data-check] > li::before { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) :is(.mm-area, .mm-rich) blockquote { border-left-color: #273858; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .mm-editbox .mm-ed { background-color: #162033; }
+:where(html[data-theme="dark"]) .mm-item.editing { border-color: #273858; }
+:where(html[data-theme="dark"]) .mm-selall i, :where(html[data-theme="dark"]) .mm-pick { border-color: #273858; background-color: #162033; }
+:where(html[data-theme="dark"]) .mm.selecting .mm-item.picked { background-color: #1c2940; border-color: #273858; }
+:where(html[data-theme="dark"]) .mv-save:hover, :where(html[data-theme="dark"]) .mv-x:hover { background-color: #162033 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .mv-save.done { background-color: #162033 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .mv-dots button.on { background-color: #162033 !important; }
+:where(html[data-theme="dark"]) .mv-nav:hover { background-color: #162033 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .lk-btn { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-btn.done, :where(html[data-theme="dark"]) .lk-ib.done { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-ib:hover { background-color: #1c2940 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .lk-sheet { background-color: #162033; }
+:where(html[data-theme="dark"]) .lk-top span { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-top span .ok-svg { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-x { background-color: #1c2940 !important; }
+:where(html[data-theme="dark"]) .lk-search { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .lk-search input { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-list button { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-list button:hover { background-color: #1c2940; }
+:where(html[data-theme="dark"]) .lk-list .lk-pin { color: #a3b3d2; }
+:where(html[data-theme="dark"]) .lk-chip { background-color: #1c2940; color: #a3b3d2; }
+:where(html[data-theme="dark"]) .word-dict:hover { background-color: #162033 !important; color: #a3b3d2 !important; }
+:where(html[data-theme="dark"]) .ct-memo.done { background-color: #1c2940; color: #a3b3d2; }
+
+/* ── 손으로 맞춘 것 ── */
+/* ══ 다크 테마: 깊은 남색 밤하늘 + 인디고 빛. 면 색으로 층을 나누고 테두리는 아주 옅게 ══ */
+html[data-theme="dark"] {
+  --ok-navy: #a3b3d2;          /* 글씨·아이콘 강조 */
+  --ok-navy-dark: #a3b3d2;
+  --ok-line: #273858;
+  --ok-soft: #1c2940;          /* 안쪽 면 */
+  --ok-ring: rgba(163, 179, 210, .3);
+  --ok-bg: #0f1626;            /* 바닥 */
+  --ok-ink: #f0f3f9;
+  --ok-mute: #7b90bb;
+  --ok-indigo: #a3b3d2;
+  --ok-grad: #3b5287;
+  --ok-card-shadow: none;
+  --dk-surface: #162033;       /* 카드 */
+  --dk-surface2: #1c2940;
+  --dk-edge: rgba(163, 179, 210, .09);
+  color-scheme: dark;
+}
+html[data-theme="dark"] body {
+  color: var(--ok-ink);
+  background: var(--ok-bg);
+  background-attachment: fixed;
+}
+:where(html[data-theme="dark"]) :where(input, textarea, select) { color: var(--ok-ink); background-color: var(--dk-surface2); border-color: var(--dk-edge); }
+:where(html[data-theme="dark"]) :where(input, textarea, select)::placeholder { color: #5a73a6; }
+:where(html[data-theme="dark"]) :where(input, textarea, select):focus { border-color: #a3b3d2; box-shadow: 0 0 0 3px rgba(163, 179, 210,.22); }
+:where(html[data-theme="dark"]) :where(button:not(.todo-del, .todo-icon, .todo-cal-btn, .hidden-close, .cal-prev, .cal-next, .weather-refresh, .mode-switch, .round-btn, #btn-send)) {
+  background: var(--dk-surface2); color: #d6deec; border-color: var(--dk-edge);
+}
+:where(html[data-theme="dark"]) :where(button:not(.todo-del, .todo-icon, .todo-cal-btn, .hidden-close, .cal-prev, .cal-next, .weather-refresh, .mode-switch, .round-btn, #btn-send)):hover:not(:disabled) {
+  background: #7b90bb; color: #ffffff; border-color: #7b90bb;
+}
+
+/* 맨 위 줄: 유리처럼 반투명 */
+html[data-theme="dark"] #topbar { background: rgba(15, 22, 38,.72); border-bottom: 1px solid var(--dk-edge); }
+html[data-theme="dark"] .mode-switch, html[data-theme="dark"] .mode-switch.on { background: #162033; box-shadow: inset 0 1px 3px rgba(15, 22, 38,.5), inset 0 0 0 1px var(--dk-edge); }
+html[data-theme="dark"] .mode-switch .knob { background: #7b90bb; box-shadow: 0 4px 12px -2px rgba(123, 144, 187,.55); }
+html[data-theme="dark"] .mode-switch .label { color: #5a73a6; }
+html[data-theme="dark"] .mode-switch:not(.on) .label-chat, html[data-theme="dark"] .mode-switch.on .label-settings { color: #ffffff; }
+html[data-theme="dark"] .round-btn { background: var(--dk-surface2); border-color: var(--dk-edge); color: #d6deec; }
+html[data-theme="dark"] .round-btn:hover { background: #7b90bb; border-color: #7b90bb; color: #ffffff; }
+
+/* 캐릭터 영역: 위에서 은은한 인디고 빛 */
+html[data-theme="dark"] #character { background: rgba(123, 144, 187,.28); border-bottom: none; }
+html[data-theme="dark"] #portrait-fallback {
+  background: #1c2940;
+  box-shadow: inset 0 0 0 1px rgba(163, 179, 210,.14), inset 0 1px 0 rgba(255,255,255,.08), 0 18px 40px -18px rgba(90, 115, 166,.6);
+}
+html[data-theme="dark"] #speech-box { box-shadow: 0 12px 28px -12px rgba(90, 115, 166,.7), inset 0 1px 0 rgba(255,255,255,.14); }
+html[data-theme="dark"] #speech-box::after, html[data-theme="dark"] #speech-box::before { background: #3b5287; }
+html[data-theme="dark"] #speech-choices button { background: rgba(255,255,255,.92); color: #3b5287; }
+html[data-theme="dark"] #chat-log { background: var(--ok-bg); }
+html[data-theme="dark"] .log-item.user .log-text { background: #33476d; color: #f0f3f9; border-color: transparent; }
+html[data-theme="dark"] .log-item.bot .log-text { background: var(--dk-surface2); color: var(--ok-ink); }
+
+/* 입력창 */
+html[data-theme="dark"] #input-area { background: transparent; box-shadow: none; }
+html[data-theme="dark"] .compose { background: var(--dk-surface); border-color: rgba(163, 179, 210,.16); box-shadow: 0 8px 22px -14px rgba(15, 22, 38,.9); }
+html[data-theme="dark"] .compose:focus-within { border-color: #a3b3d2; box-shadow: 0 0 0 3px rgba(163, 179, 210,.2), 0 8px 22px -14px rgba(15, 22, 38,.9); }
+html[data-theme="dark"] #user-input { color: var(--ok-ink); background: transparent; }
+html[data-theme="dark"] #btn-send { background: #7b90bb; color: #ffffff; }
+html[data-theme="dark"] #btn-send:disabled { background: #273858; color: #5a73a6; }
+html[data-theme="dark"] #slash-menu { background: var(--dk-surface); border-color: var(--dk-edge); color: var(--ok-ink); }
+
+/* 기능 판: 조금 더 깊고 차분하게 */
+html[data-theme="dark"] #launcher {
+  background: #33476d;
+  box-shadow: 0 14px 30px -14px rgba(15, 22, 38,.9), inset 0 0 0 1px rgba(163, 179, 210,.12), inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+/* 카드 */
+html[data-theme="dark"] #modules > section:not(#launcher), html[data-theme="dark"] .hidden-module, html[data-theme="dark"] #summary-card {
+  background: #162033; border-color: var(--dk-edge); box-shadow: var(--ok-card-shadow);
+}
+html[data-theme="dark"] .hidden-close { background: var(--dk-surface2); border-color: var(--dk-edge); color: #d6deec; }
+html[data-theme="dark"] .hidden-close:hover { background: #7b90bb; color: #ffffff; }
+html[data-theme="dark"] .ok-empty { background: transparent; }
+html[data-theme="dark"] .ok-empty b { color: var(--ok-ink); }
+html[data-theme="dark"] .ok-ghost { background: var(--dk-surface2); color: #d6deec; }
+html[data-theme="dark"] .ok-ghost:hover { background: #7b90bb; color: #ffffff; }
+html[data-theme="dark"] #modules .ok-bar { background: var(--dk-surface2); }
+html[data-theme="dark"] #modules .ok-bar:focus-within, html[data-theme="dark"] #modules .ok-field:focus { background: #0f1626 !important; border-color: #a3b3d2; }
+html[data-theme="dark"] #modules .ok-field { background: var(--dk-surface2); }
+html[data-theme="dark"] #modules input[type=text], html[data-theme="dark"] #modules input[type=number], html[data-theme="dark"] #modules textarea, html[data-theme="dark"] #modules select { background-color: var(--dk-surface2); border-color: var(--dk-edge); color: var(--ok-ink); }
+html[data-theme="dark"] .ok-toggle i { background: #33476d; }
+html[data-theme="dark"] .ok-toggle.on, html[data-theme="dark"] .seg button.on { background: #33476d !important; color: #f0f3f9 !important; }
+html[data-theme="dark"] .seg { background: #0f1626; }
+html[data-theme="dark"] .chip.on { background: #7b90bb; border-color: #7b90bb; color: #ffffff; }
+html[data-theme="dark"] :where(select) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23a3b1ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme="dark"] :where(details:not(.fold)) > summary::after { background-color: var(--dk-surface2); }
+
+/* 공부·도구 카드 속 */
+html[data-theme="dark"] .word-card, html[data-theme="dark"] .wn-item, html[data-theme="dark"] .dict-card, html[data-theme="dark"] .ct-item { background: var(--dk-surface2); border-color: var(--dk-edge); }
+html[data-theme="dark"] :is(.word-card .word-ko, .dict-ko, .wn-tag, .ct-tag, .dict-tag) { background: #33476d; color: #d6deec; }
+html[data-theme="dark"] .word-quote, html[data-theme="dark"] .dict-ex { border-left-color: #3b5287; }
+html[data-theme="dark"] .word-quote .word-ex, html[data-theme="dark"] .dict-m { color: #d6deec; }
+html[data-theme="dark"] .word-row:nth-child(odd), html[data-theme="dark"] .dd-list li:nth-child(odd) { background: rgba(255,255,255,.025); }
+html[data-theme="dark"] .word-row:hover { background: var(--dk-surface2); }
+html[data-theme="dark"] .word-lv i, html[data-theme="dark"] .sl-bar i { background: #273858; }
+html[data-theme="dark"] .flash-no { background: #1c2940 !important; color: #e7a3b2 !important; }
+html[data-theme="dark"] .flash-yes { background: #162033 !important; color: #a3b3d2 !important; }
+html[data-theme="dark"] .timer-tile, html[data-theme="dark"] .calc-key { background: var(--dk-surface2) !important; color: var(--ok-ink) !important; }
+html[data-theme="dark"] .timer-tile:hover { background: #1c2940 !important; }
+html[data-theme="dark"] .calc-key.op { background: #33476d !important; color: #d6deec !important; }
+html[data-theme="dark"] .calc-key:hover { background: #273858 !important; }
+html[data-theme="dark"] .calc-key.eq { background: #7b90bb !important; color: #ffffff !important; }
+html[data-theme="dark"] .uc-box.from, html[data-theme="dark"] .ct-page, html[data-theme="dark"] .cc-limit, html[data-theme="dark"] .vol-row, html[data-theme="dark"] .sl-stats div, html[data-theme="dark"] .cc-grid div { background: var(--dk-surface2); }
+html[data-theme="dark"] .uc-box select, html[data-theme="dark"] .ct-page .ok-ghost { background-color: #273858 !important; color: var(--ok-ink); }
+html[data-theme="dark"] .uc-swap { background: #273858 !important; border-color: var(--dk-surface) !important; color: #d6deec !important; }
+html[data-theme="dark"] .ct-f, html[data-theme="dark"] .wn-mini, html[data-theme="dark"] #modules .wn-subs .wn-sub, html[data-theme="dark"] #modules .wn-form .ok-field { background: #0f1626 !important; }
+html[data-theme="dark"] .wn-form, html[data-theme="dark"] .ct-form { background: rgba(255,255,255,.02); border-color: #273858; }
+html[data-theme="dark"] .wn-ans { background: #0f1626; }
+html[data-theme="dark"] .vol-row.playing { background: #273858; }
+html[data-theme="dark"] .vol-fav, html[data-theme="dark"] .vol-mute { background: #273858 !important; }
+html[data-theme="dark"] .vol-row.muted .vol-mute { background: #1c2940 !important; }
+html[data-theme="dark"] .vol-range { --track: #273858; }
+html[data-theme="dark"] .vol-range::-webkit-slider-thumb { background: #0f1626; border-color: #a3b3d2; }
+html[data-theme="dark"] .todo-row:hover { background: rgba(255,255,255,.03); }
+
+html[data-theme="dark"] ::-webkit-scrollbar-thumb { background-color: rgba(163, 179, 210, .22); }
+
+/* 설정 페이지 */
+html[data-theme="dark"] section, html[data-theme="dark"] body.embed details.drawer { background: #162033; border-color: var(--dk-edge); }
+html[data-theme="dark"] body.embed details.drawer[open] > summary { background: #1c2940; }
+html[data-theme="dark"] #usage-meter { background: #0f1626; }
+html[data-theme="dark"] #usage-text { color: var(--ok-ink); }
+html[data-theme="dark"] .theme-seg { background: #0f1626; }
+
+/* 페이지 요약 카드 */
+html[data-theme="dark"] #summary-card { border-color: var(--dk-edge); }
+html[data-theme="dark"] .sum-badge { background: #273858; color: #d6deec; }
+html[data-theme="dark"] #summary-card .sum-x:hover { background: #273858; color: #f0f3f9; }
+html[data-theme="dark"] .sum-page { background: #1c2940; border-color: var(--dk-edge); }
+html[data-theme="dark"] .sum-meta b, html[data-theme="dark"] .sum-headline { color: #f0f3f9; }
+html[data-theme="dark"] .sum-points li { color: #d6deec; }
+html[data-theme="dark"] .sum-points li::before { background: #3b5287; color: #ffffff; }
+html[data-theme="dark"] .sum-actions { border-top-color: #273858; }
+html[data-theme="dark"] .sum-err { background: #1c2940; color: #e7a3b2; }
+html[data-theme="dark"] .sum-skel i { background: #273858; background-size: 200% 100%; }
+
+/* / 명령어 목록 */
+html[data-theme="dark"] #slash-menu { background: #162033; border-color: var(--dk-edge); box-shadow: 0 14px 30px -12px rgba(15, 22, 38, .6); }
+html[data-theme="dark"] .slash-row .s-ic { background: #1c2940; }
+html[data-theme="dark"] .slash-row .s-tx b { color: #f0f3f9; }
+html[data-theme="dark"] .slash-row:hover, html[data-theme="dark"] .slash-row.sel { background: #1c2940 !important; }
+html[data-theme="dark"] .slash-row.sel .s-ic { background: #3b5287; }
+
+/* v3 다듬기 (12/6) */
+html[data-theme="dark"] #topbar { background: rgba(15, 22, 38, .8); }
+html[data-theme="dark"] .mode-switch, html[data-theme="dark"] .mode-switch.on { background: #162033; box-shadow: inset 0 0 0 1px var(--dk-edge); }
+html[data-theme="dark"] .mode-switch .knob { background: #273858; box-shadow: 0 4px 10px -4px rgba(15, 22, 38, .5); }
+html[data-theme="dark"] .mode-switch .label { color: #7b90bb; }
+html[data-theme="dark"] .mode-switch:not(.on) .label-chat, html[data-theme="dark"] .mode-switch.on .label-settings { color: #f0f3f9; }
+html[data-theme="dark"] #btn-summarize.round-btn { background: #162033; color: #d6deec; box-shadow: inset 0 0 0 1px var(--dk-edge); }
+html[data-theme="dark"] #btn-summarize.round-btn:hover { background: #3b5287; color: #ffffff; }
+html[data-theme="dark"] #portrait-fallback { background: #273858; box-shadow: 0 10px 26px -14px rgba(15, 22, 38, .7); border: none; }
+html[data-theme="dark"] .compose { background: #162033; box-shadow: 0 0 0 1px var(--dk-edge), 0 6px 18px -10px rgba(15, 22, 38, .6); }
+html[data-theme="dark"] .compose:focus-within { box-shadow: 0 0 0 1.5px #5a73a6, 0 0 0 5px rgba(90, 115, 166, .18); }
+html[data-theme="dark"] #btn-send:disabled { background: #1c2940; color: #33476d; }
+html[data-theme="dark"] #modules > section:not(#launcher) { box-shadow: 0 0 0 1px var(--dk-edge), 0 10px 26px -14px rgba(15, 22, 38, .7); }
+html[data-theme="dark"] .ok-ic { background: #273858; color: #d6deec; }
+html[data-theme="dark"] .todo-cal-btn { color: #d6deec; }
+html[data-theme="dark"] .todo-cal-btn:hover, html[data-theme="dark"] .todo-icon:hover { background: #273858 !important; color: #f0f3f9 !important; }
+html[data-theme="dark"] .todo-datebar { background: #1c2940; }
+html[data-theme="dark"] .todo-datebar .todo-prev, html[data-theme="dark"] .todo-datebar .todo-next { background: #273858; color: #d6deec; box-shadow: none; }
+html[data-theme="dark"] .todo-row:hover { background: #1c2940; }
+html[data-theme="dark"] .todo-row .todo-time { color: #a3b3d2; }
+html[data-theme="dark"] .todo-icon.on { background: #273858; color: #d6deec; }
+html[data-theme="dark"] .todo-row .todo-del:hover { background: #1c2940 !important; color: #e7a3b2 !important; }
+html[data-theme="dark"] #modules input[type=checkbox] { background: #1c2940; border-color: #33476d; }
+html[data-theme="dark"] #modules input[type=checkbox]:checked { background: #5a73a6; border-color: #5a73a6; }
+html[data-theme="dark"] .word-card { background: #1c2940; border: none; }
+html[data-theme="dark"] .word-card:hover { background: #273858; }
+html[data-theme="dark"] .word-card .word-ko { background: #273858; }
+html[data-theme="dark"] .slash-row .s-ic { color: #d6deec; }
+
+/* 대화창 DM · 입력창 (12/6) */
+html[data-theme="dark"] #chat-log { background: var(--ok-bg); }
+html[data-theme="dark"] .dm-head { background: rgba(15, 22, 38, .85); border-bottom-color: var(--dk-edge); }
+html[data-theme="dark"] .dm-icon { color: #d6deec !important; }
+html[data-theme="dark"] .dm-icon:hover { background: #1c2940 !important; }
+html[data-theme="dark"] .dm-who b, html[data-theme="dark"] .dm-empty b { color: #f0f3f9; }
+html[data-theme="dark"] .dm-av { background: #33476d; }
+html[data-theme="dark"] .dm-av:empty { background: none; }
+html[data-theme="dark"] .dm-av-head { box-shadow: 0 0 0 2px #0f1626, 0 0 0 3.5px #33476d; }
+html[data-theme="dark"] .dm-date { background: #162033; color: #a3b3d2; }
+html[data-theme="dark"] .dm-name { color: #a3b3d2; }
+html[data-theme="dark"] .dm-row.bot .dm-bubble { background: #1c2940; color: #f0f3f9; box-shadow: 0 0 0 1px var(--dk-edge); }
+html[data-theme="dark"] .dm-time { color: #5a73a6; }
+html[data-theme="dark"] .compose { background: #162033; box-shadow: 0 0 0 1px var(--dk-edge), 0 8px 22px -14px rgba(15, 22, 38, .7); }
+html[data-theme="dark"] #btn-slash { background: #273858; color: #d6deec; }
+html[data-theme="dark"] #btn-slash:hover { background: #3b5287; color: #ffffff; }
+
+/* / 추천 칩 */
+html[data-theme="dark"] #slash-menu:not(.full) { background: none; box-shadow: none; }
+html[data-theme="dark"] .sg { background: #162033 !important; color: #f0f3f9 !important; box-shadow: 0 0 0 1px var(--dk-edge) !important; }
+html[data-theme="dark"] .sg-ic, html[data-theme="dark"] .sg-detail .s-ic { background: #273858; color: #d6deec; }
+html[data-theme="dark"] .sg.sel { background: #3b5287 !important; }
+html[data-theme="dark"] .sg.sel .sg-ic { background: rgba(255, 255, 255, .2); color: #ffffff; }
+html[data-theme="dark"] .sg-detail { background: #162033; box-shadow: 0 0 0 1px var(--dk-edge); }
+html[data-theme="dark"] .sg-detail b { color: #f0f3f9; }
+html[data-theme="dark"] .sg-hint { color: #5a73a6; }
+
+/* 메모: 고정한 메모·아이콘 줄·검색 강조는 한 단계 밝게 */
+html[data-theme="dark"] .mm-item.pinned { background: #1c2940; border-color: #33476d; }
+html[data-theme="dark"] .mm-item.pinned::before { background: #a3b3d2; }
+html[data-theme="dark"] .mm-text mark, html[data-theme="dark"] .mm-src mark { background: #33476d; color: #ffffff; }
+html[data-theme="dark"] .mm-chip:not(.on):hover { background: #273858; }
+html[data-theme="dark"] .mm-del:hover, html[data-theme="dark"] .mm-fdel:hover { background: #1c2940 !important; color: #e7a3b2 !important; }
+html[data-theme="dark"] .mm-save.on { background: #5a73a6; color: #ffffff; }
+
+/* 명령어 참조 판 */
+html[data-theme="dark"] #cmd-ref { background: var(--ok-bg); box-shadow: -18px 0 40px -24px rgba(15, 22, 38, .8); }
+html[data-theme="dark"] .cr-back { background: #1c2940 !important; color: #d6deec !important; box-shadow: none; }
+html[data-theme="dark"] .cr-back:hover { background: #5a73a6 !important; color: #ffffff !important; }
+html[data-theme="dark"] .cr-search { background: #162033; box-shadow: none; }
+html[data-theme="dark"] .cr-row { background: #162033 !important; color: #f0f3f9 !important; box-shadow: 0 0 0 1px rgba(163, 179, 210, .07); }
+html[data-theme="dark"] .cr-row.pick { background: #273858 !important; }
+html[data-theme="dark"] .cr-row .s-ic { background: #1c2940; color: #a3b3d2; }
+html[data-theme="dark"] .cr-tx span { color: #a3b3d2; }
+html[data-theme="dark"] .cr-row:hover .cr-go { color: #d6deec; }
+html[data-theme="dark"] #speech-choices .choice-ref { background: #d6deec; color: #273858; }
+
+/* 메모 글 꾸미기 */
+html[data-theme="dark"] .mm-ed { background: #1c2940; }
+html[data-theme="dark"] .mm-ed:focus-within, html[data-theme="dark"] .mm-editbox .mm-ed { background: #162033; border-color: #5a73a6; }
+html[data-theme="dark"] .mm-tb button { color: #a3b3d2 !important; }
+html[data-theme="dark"] .mm-tb button:hover { background: #273858 !important; color: #ffffff !important; }
+html[data-theme="dark"] .mm-tb button.on { background: #5a73a6 !important; color: #ffffff !important; }
+html[data-theme="dark"] .mm-tb-sep { background: #33476d; }
+html[data-theme="dark"] :is(.mm-area, .mm-rich) ul[data-check] > li::before { background: #162033; border-color: #5a73a6; }
+html[data-theme="dark"] :is(.mm-area, .mm-rich) ul[data-check] > li[data-done]::before { background-color: #5a73a6; border-color: #5a73a6; }
+html[data-theme="dark"] :is(.mm-area, .mm-rich) ul[data-check] > li[data-done] { color: #5a73a6; }
+html[data-theme="dark"] :is(.mm-area, .mm-rich) blockquote { border-left-color: #33476d; color: #d6deec; }
+html[data-theme="dark"] .mm-item.editing { border-color: #5a73a6; }
+
+/* 메모 선택 */
+html[data-theme="dark"] .mm-selall i, html[data-theme="dark"] .mm-pick { background: #162033; border-color: #5a73a6; }
+html[data-theme="dark"] .mm-selall.on i, html[data-theme="dark"] .mm-item.picked .mm-pick { background: #5a73a6; border-color: #5a73a6; color: #ffffff; }
+html[data-theme="dark"] .mm.selecting .mm-item.picked { background: #1c2940; border-color: #5a73a6; }
+html[data-theme="dark"] .mm-seldel:not(:disabled) { color: #e7a3b2; }
+
+/* 기능끼리 연동 (link.js) */
+html[data-theme="dark"] .lk-sheet { background: #1c2940; box-shadow: 0 16px 34px -14px rgba(15, 22, 38, .6); }
+html[data-theme="dark"] .lk-btn, html[data-theme="dark"] .lk-chip, html[data-theme="dark"] .lk-search { background: #273858; color: #d6deec; }
+html[data-theme="dark"] .lk-btn:hover, html[data-theme="dark"] .lk-chip:hover, html[data-theme="dark"] .mm-sendto .mm-chip:hover { background: #5a73a6; color: #ffffff; }
+html[data-theme="dark"] .lk-list button { color: #f0f3f9; }
+html[data-theme="dark"] .lk-list button:hover { background: #273858; }
+html[data-theme="dark"] .lk-x { background: #273858 !important; color: #a3b3d2 !important; }
+html[data-theme="dark"] .lk-x:hover { background: #5a73a6 !important; color: #ffffff !important; }
+html[data-theme="dark"] .lk-ib:hover, html[data-theme="dark"] .word-dict:hover { background: #273858 !important; color: #ffffff !important; }
+html[data-theme="dark"] .lk-top span { color: #f0f3f9; }
+html[data-theme="dark"] .lk-in { animation-name: lk-glow-dark; }
+@keyframes lk-glow-dark { 0% { box-shadow: 0 0 0 4px rgba(123, 144, 187, .4); } 100% { box-shadow: 0 0 0 0 rgba(123, 144, 187, 0); } }
+html[data-theme="dark"] .mm-ib.mm-send.on { background: #5a73a6 !important; }
