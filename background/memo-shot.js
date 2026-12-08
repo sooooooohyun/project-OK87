@@ -2,16 +2,18 @@
 // 흐름: 시작(패널 버튼 · /스크린샷 · 우클릭) → 페이지에 content/shot.js를 넣어 영역 고르기
 //      → 고른 영역만 잘라 작게 줄이고 webp로 압축 → 메모에 저장 → 페이지에서 한 줄 메모 받기
 import { addMemo, updateMemo, attachShot } from '../modules/memo/store.js';
+import { inboxImage } from '../modules/mindmap/store.js';
 import { MEMO_SHOT_MAX_SIDE, MEMO_SHOT_QUALITY, MEMO_PAGE_MAX_SCREENS, MEMO_PAGE_MAX_HEIGHT, MEMO_SHOT_MAX_BYTES } from '../config/defaults.js';
 
 const area = () => chrome.storage.session || chrome.storage.local;
 
 // 돌려줌: { ok, reason? }
 // attachTo: 이미 있는 메모 id (그 메모에 사진을 붙임)
-export async function startShot({ folder = '', tab = null, attachTo = '' } = {}) {
+// toMap: { map, node, back } 마인드맵 가지에 붙일 때 (찍고 나면 back 탭으로 돌아감)
+export async function startShot({ folder = '', tab = null, attachTo = '', toMap = null } = {}) {
   const t = tab || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (!t?.id || !/^https?:/.test(t.url || '')) return { ok: false, reason: '스크린샷은 일반 웹페이지에서만 찍을 수 있어요.' };
-  await area().set({ memoShot: { tabId: t.id, folder: String(folder || ''), attachTo: String(attachTo || ''), at: Date.now() } });
+  await area().set({ memoShot: { tabId: t.id, folder: String(folder || ''), attachTo: String(attachTo || ''), toMap, at: Date.now() } });
   try {
     await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content/shot.js'] });
     return { ok: true };
@@ -138,6 +140,12 @@ export async function noteShot({ id, text }) {
 
 // 새 메모로 저장하거나, 고르기 전에 정한 메모에 붙인다
 async function save(memoShot, tab, img) {
+  if (memoShot.toMap?.map) {
+    await inboxImage(memoShot.toMap.map, memoShot.toMap.node, { ...img, url: tab.url || '', title: tab.title || '' });
+    const back = memoShot.toMap.back;
+    if (back) setTimeout(() => chrome.tabs.update(back, { active: true }).catch(() => {}), 900);
+    return { ok: true, attached: true, toast: '마인드맵 가지에 붙였어요!' };
+  }
   if (memoShot.attachTo) {
     const m = await attachShot(memoShot.attachTo, img);
     if (m) return { ok: true, id: m.id, thumb: img.data, attached: true };

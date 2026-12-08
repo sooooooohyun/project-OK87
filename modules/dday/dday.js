@@ -1,12 +1,11 @@
 // D-day 카드 (시험·마감 카운트다운). 가장 가까운 날을 크게 보여 준다.
 import { loadDdays, addDday, deleteDday, ddayLabel } from './store.js';
 import { todayStr, daysBetween, formatKo } from '../date-utils.js';
-import { barHTML, emptyHTML } from '../ui.js';
+import { barHTML, emptyHTML, esc } from '../ui.js';
 import { icon } from '../../ui/icons.js';
 
 let box = null;
 let listening = false;
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function render() {
   if (!box?.isConnected) return;

@@ -1,12 +1,13 @@
 // 탭 볼륨 · 화면 테마 동작 (채팅·선택 버튼 둘 다 여기로). 돌려줌: { reply, choices? } 또는 null
 import { getSettings, saveSettings } from '../config/settings.js';
 import { FEATURE_WORDS } from '../config/slash-commands.js';
-import { pickTab, setVolume, getVolume, setMuted, resetVolume, loadVolumes } from '../modules/volume/service.js';
+import { pickTab, setVolume, getVolume, setMuted, resetVolume, loadVolumes, MAX_VOLUME } from '../modules/volume/service.js';
+import { activeTab, hostOf } from '../modules/ui.js';
 
 const short = (t) => { const s = String(t?.title || t?.url || '이 탭'); return s.length > 24 ? `${s.slice(0, 24)}…` : s; };
-const quick = (id) => [
-  { label: '−10%', action: `vol:delta:-10|#${id}` },
-  { label: '+10%', action: `vol:delta:10|#${id}` },
+const quick = (id, v = 100) => [
+  { label: v > 100 ? '−50%' : '−10%', action: `vol:delta:${v > 100 ? -50 : -10}|#${id}` },
+  { label: v >= 100 ? '+50%' : '+10%', action: `vol:delta:${v >= 100 ? 50 : 10}|#${id}` },
   { label: '원래대로', action: `vol:reset:0|#${id}` }
 ];
 
@@ -14,10 +15,10 @@ async function tabFor(hint) {
   if (hint.startsWith('#')) return chrome.tabs.get(Number(hint.slice(1))).catch(() => null);
   return pickTab(hint);
 }
-const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 export async function deviceAction(action) {
-  // vol:종류:값|대상   종류 = set | delta | mute | unmute | reset | restore
+  // vol:종류:값|대상   종류 = set | delta | max | boost | mute | unmute | reset | restore
+  //   max: 100% 아래면 100%로, 이미 100% 이상이면 100%씩 더 (부스트)   boost: 100%씩 더 키우기
   if (action.startsWith('vol:')) {
     const [head, hint = ''] = action.slice(4).split('|');
     const [kind, raw] = head.split(':');
@@ -38,13 +39,17 @@ export async function deviceAction(action) {
     if (kind === 'reset') { await resetVolume(tab.id); return { reply: `${name} 소리를 원래대로 돌렸어요.` }; }
     const now = await getVolume(tab.id);
     const n = Number(raw) || 0;
-    const want = kind === 'set' ? n : now + n;
+    const want = kind === 'set' ? n
+      : kind === 'boost' ? Math.max(now, 100) + 100
+      : kind === 'max' ? (now < 100 ? 100 : now + 100)
+      : now + n;
     const v = await setVolume(tab.id, want);
     if (tab.mutedInfo?.muted && v > 0) await setMuted(tab.id, false);
     let note = '';
-    if (want > 100) note = '\n원래 소리(100%)보다 크게는 못 해요. 컴퓨터나 사이트 볼륨을 올려 주세요.';
-    else if (!tab.audible) note = '\n(지금은 소리가 안 나는 탭이라, 재생하면 그 크기로 나와요)';
-    return { reply: `${name} 볼륨 ${v}%${note}`, choices: quick(tab.id), open: 'volume' };
+    if (want > MAX_VOLUME) note = `\n${MAX_VOLUME}%가 최대예요. 더 키우면 소리가 많이 뭉개져요.`;
+    else if (v > 100) note = '\n찢어짐 방지를 켜 뒀어요. 넷플릭스 같은 보호 영상이나 일부 사이트는 100%까지만 돼요. 안 커지면 영상을 한 번 눌러 주세요.';
+    if (!tab.audible) note += '\n(지금은 소리가 안 나는 탭이라, 재생하면 그 크기로 나와요)';
+    return { reply: `${name} 볼륨 ${v}%${v > 100 ? ' (부스트)' : ''}${note}`, choices: quick(tab.id, v), open: 'volume' };
   }
 
   // theme:dark | theme:light | theme:auto  (Ok87 패널·설정)
@@ -71,12 +76,27 @@ export async function deviceAction(action) {
       await chrome.storage.local.set({ pageDark: next });
       return { reply: on ? '모든 웹페이지를 어둡게 보여 줘요. (사진·동영상은 그대로)' : '웹페이지 다크 모드를 모두 껐어요.' };
     }
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = await activeTab();
     const host = hostOf(tab?.url || '');
     if (!host) return { reply: '일반 웹페이지에서 말해 주세요.' };
     if (on) { sites.add(host); except.delete(host); } else { sites.delete(host); if (pageDark.all) except.add(host); }
     await chrome.storage.local.set({ pageDark: { all: Boolean(pageDark.all), sites: [...sites], except: [...except] } });
     return { reply: on ? `${host}를 어둡게 보여 줘요.` : `${host}를 원래대로 돌렸어요.` };
+  }
+  // dragfree:site:on|off|toggle  (이 사이트의 드래그·복사·우클릭 막힘 풀기, content/dragfree.js 가 적용)
+  if (action.startsWith('dragfree:')) {
+    const mode = action.split(':')[2];
+    const tab = await activeTab();
+    const host = /^https?:/.test(tab?.url || '') ? hostOf(tab.url) : '';
+    if (!host) return { reply: '여기서는 못 풀어요. 일반 웹페이지에서 말해 주세요.' };
+    const { dragFree = {} } = await chrome.storage.local.get('dragFree');
+    const sites = new Set(dragFree.sites || []);
+    const on = mode === 'toggle' ? !sites.has(host) : mode === 'on';
+    if (on) sites.add(host); else sites.delete(host);
+    await chrome.storage.local.set({ dragFree: { ...dragFree, sites: [...sites] } });
+    return on
+      ? { reply: `${host}의 드래그·복사·우클릭을 풀었어요. 다음에 와도 풀려 있어요.`, choices: [{ label: '원래대로', action: 'dragfree:site:off' }] }
+      : { reply: `${host}를 원래대로 돌렸어요.` };
   }
   // set:shimeji:on|off (페이지 위 캐릭터)   set:pin:모듈:on|off (카드 늘 띄워 두기)
   if (action.startsWith('set:')) {
@@ -86,6 +106,33 @@ export async function deviceAction(action) {
       const on = a === 'on';
       await saveSettings({ shimejiEnabled: on });
       return { reply: on ? '짠! 다시 나왔어요.' : '잠깐 숨어 있을게요. "/시메지 보이기"로 불러 주세요.' };
+    }
+    // set:fav:메모,타이머:on|off|toggle   set:fav:list   (기능 판 '즐겨찾기' 별 탭)
+    if (what === 'fav') {
+      const nameOf = (id) => (id === 'summary' ? '페이지 요약' : FEATURE_WORDS[id]?.[0] || id);
+      const favs = [...(settings.favorites || [])];
+      if (a === 'list') {
+        if (!favs.length) return { reply: '즐겨찾기가 비어 있어요. "/즐찾 메모"처럼 넣거나, 기능 판 아이콘을 길게 눌러 보세요.' };
+        return { reply: `즐겨찾기 ${favs.length}개: ${favs.map(nameOf).join(', ')}`, choices: favs.slice(0, 4).map((id) => ({ label: `/즐찾 빼기 ${nameOf(id).replace(/\s+/g, '')}`, action: `set:fav:${id}:off` })) };
+      }
+      const ids = String(a || '').split(',').filter((id) => id && id !== 'pomodoro');
+      if (!ids.length) return { reply: '포모도로는 늘 맨 위에 떠서 즐겨찾기에 넣지 않아도 돼요.' };
+      const added = []; const removed = []; const same = [];
+      for (const id of ids) {
+        const on = favs.includes(id);
+        const want = b === 'on' ? true : b === 'off' ? false : !on;
+        if (want === on) { same.push(id); continue; }
+        if (want) { favs.push(id); added.push(id); } else { favs.splice(favs.indexOf(id), 1); removed.push(id); }
+      }
+      if (added.length || removed.length) await saveSettings({ favorites: favs, favBump: { add: added, at: Date.now() } });
+      const list = (xs) => xs.map(nameOf).join(', ');
+      const jo = (xs, a2, b2) => { const w = nameOf(xs[xs.length - 1]); const c = w.charCodeAt(w.length - 1); return `${list(xs)}${c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a2 : b2}`; };
+      const parts = [];
+      if (added.length) parts.push(`${jo(added, '을', '를')} 즐겨찾기에 넣었어요.`);
+      if (removed.length) parts.push(`${jo(removed, '을', '를')} 즐겨찾기에서 뺐어요.`);
+      if (same.length) parts.push(b === 'off' ? `${jo(same, '은', '는')} 원래 즐겨찾기에 없어요.` : `${jo(same, '은', '는')} 이미 즐겨찾기에 있어요.`);
+      const undo = added.length ? [{ label: '되돌리기', action: `set:fav:${added.join(',')}:off` }] : removed.length ? [{ label: '되돌리기', action: `set:fav:${removed.join(',')}:on` }] : undefined;
+      return { reply: parts.join(' '), choices: undo };
     }
     if (what === 'pin' && FEATURE_WORDS[a]) {
       const on = b === 'on';

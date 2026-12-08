@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>마인드맵 · Ok87</title>
+  <link rel="stylesheet" href="../ui/ok87-ui.css">
+  <link rel="stylesheet" href="../ui/system.css">
+  <link rel="stylesheet" href="mindmap.css">
+  <link rel="stylesheet" href="../content/shimeji.css">
+</head>
+<body>
+  <!-- 맨 위 줄: 맵 목록 · 제목 · 저장 상태 · 되돌리기 · 정리 · 개요 복사 -->
+  <header id="bar">
+    <button type="button" id="b-maps" class="tb" title="내 마인드맵"></button>
+    <input id="title" maxlength="120" spellcheck="false" aria-label="마인드맵 제목">
+    <span id="saved" aria-live="polite"></span>
+    <span class="grow"></span>
+    <button type="button" id="b-undo" class="tb" title="되돌리기 (Ctrl+Z)"></button>
+    <button type="button" id="b-redo" class="tb" title="다시 하기 (Ctrl+Shift+Z)"></button>
+    <i class="sep"></i>
+    <button type="button" id="b-tidy" class="tb wide" title="가지를 보기 좋게 다시 놓기"></button>
+    <button type="button" id="b-outline" class="tb wide" title="글 목록(개요)으로 복사"></button>
+  </header>
+
+  <!-- 판: 끌어서 이동, Ctrl+휠로 확대 -->
+  <main id="stage" tabindex="-1">
+    <div id="world">
+      <svg id="edges" aria-hidden="true"></svg>
+      <div id="nodes"></div>
+    </div>
+    <div id="drop-hint" aria-hidden="true"><span></span></div>
+  </main>
+
+  <!-- 고른 가지 위에 뜨는 작은 도구 막대 -->
+  <div id="ftools" role="toolbar" aria-label="가지 도구" hidden></div>
+
+  <!-- 오른쪽 자세히 보기: 가지 글 · 메모 · 붙인 메모 · 그림 -->
+  <aside id="side" aria-label="가지 자세히" hidden></aside>
+
+  <!-- 아래: 단축키 안내 · 확대 -->
+  <div id="keys"></div>
+  <div id="zoom">
+    <button type="button" id="z-out" title="축소 (-)"></button>
+    <button type="button" id="z-val" title="100%로"></button>
+    <button type="button" id="z-in" title="확대 (+)"></button>
+    <i class="sep"></i>
+    <button type="button" id="z-fit" title="전체 보기 (F)"></button>
+  </div>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="file" accept="image/*,.jfif,.ico,.svg,.avif,.webp,.bmp" multiple hidden>
+
+  <script type="module" src="mindmap.js"></script>
+  <!-- 확장 자체 탭에서도 시메지가 돌아다니게 (콘텐츠 스크립트가 못 들어오는 페이지라 직접 넣음) -->
+  <script src="../content/shimeji.js"></script>
+</body>
+</html>

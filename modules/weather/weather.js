@@ -28,7 +28,7 @@ async function renderNow() {
   box.querySelector('.weather-sub').textContent =
     `최고 ${weather.today.max}° / 최저 ${weather.today.min}°`
     + (weather.today.rain !== null ? ` · 강수 ${weather.today.rain}%` : '')
-    + ` · ${age < 1 ? '방금' : age + '분 전'} 업데이트`
+    + ` · ${weather.source === 'kma' ? '기상청' : 'Open-Meteo'} · ${age < 1 ? '방금' : age + '분 전'}`
     + (location?.source === 'auto' || location?.source === 'default' ? ' · 위치가 다르면 오른쪽 위치 버튼' : '');
   // 패널 안 설정 화면에서 위치 칸을 펼쳐서 연다
   box.querySelector('.weather-place').onclick = () =>

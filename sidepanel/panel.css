@@ -450,7 +450,7 @@ body { overflow-x: hidden; }
 #launcher .lp-stage.has-more .lp-arrow:active:not(:disabled) { transform: scale(.9); }
 
 /* 기능 아이콘으로 카드에 왔을 때 살짝 반짝 */
-#modules section.flash { animation: card-flash 1.1s ease-out; border-radius: 10px; }
+#modules section.card-arrive { animation: card-flash 1.1s ease-out; border-radius: 10px; }
 @keyframes card-flash { 0%, 30% { box-shadow: 0 0 0 3px rgba(163, 179, 210, .55); } 100% { box-shadow: 0 0 0 3px rgba(163, 179, 210, 0); } }
 
 
@@ -1582,3 +1582,10 @@ h2 { font-size: 14px; font-weight: 650; letter-spacing: -.2px; color: var(--ok-i
 .ct-item .ct-btns { position: absolute; top: 7px; right: 8px; display: flex; gap: 4px; }
 .ct-item .ct-btns button { position: static; padding: 3px 10px; font-size: 11px; }
 .ct-memo.done { background: #e4e9f3; color: #3b5287; }
+
+/* 메모 카드: 짧은 메모 / 긴 글 나누기 (긴 글 목록은 마인드맵 카드와 같은 .mp-row 모양) */
+.mm-mode { margin: 0 0 10px; }
+.mm.long > :not(.mm-head):not(.mm-mode):not(.mm-long) { display: none !important; }
+.mm.long .mm-head-btns { display: none !important; }
+.mm:not(.long) > .mm-long { display: none; }
+.mm-long .wr-list { margin-top: 10px; }

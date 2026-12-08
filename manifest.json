@@ -4,11 +4,18 @@
   "version": "0.1.0",
   "description": "AI 개인 비서 Ok87",
   "minimum_chrome_version": "116",
+  "icons": {
+    "16": "assets/icons/icon16.png",
+    "32": "assets/icons/icon32.png",
+    "48": "assets/icons/icon48.png",
+    "128": "assets/icons/icon128.png"
+  },
   "permissions": [
     "storage",
     "sidePanel",
     "tabs",
     "alarms",
+    "notifications",
     "idle",
     "contextMenus",
     "tabGroups",
@@ -16,26 +23,39 @@
     "downloads",
     "geolocation",
     "scripting",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "clipboardWrite",
+    "identity",
+    "identity.email"
   ],
   "host_permissions": [
     "<all_urls>",
     "https://generativelanguage.googleapis.com/*",
     "https://api.open-meteo.com/*",
+    "https://apis.data.go.kr/*",
     "https://geocoding-api.open-meteo.com/*",
     "https://ipapi.co/*",
     "https://freeipapi.com/*",
     "https://api.frankfurter.dev/*",
     "https://api.dictionaryapi.dev/*",
     "https://api.mymemory.translated.net/*",
-    "https://api.bigdatacloud.net/*"
+    "https://api.bigdatacloud.net/*",
+    "https://api.bareun.ai/*",
+    "https://gmail.googleapis.com/*",
+    "https://oauth2.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",
     "type": "module"
   },
   "action": {
-    "default_title": "Ok87 열기"
+    "default_title": "Ok87 열기",
+    "default_icon": {
+      "16": "assets/icons/icon16.png",
+      "32": "assets/icons/icon32.png",
+      "48": "assets/icons/icon48.png",
+      "128": "assets/icons/icon128.png"
+    }
   },
   "side_panel": {
     "default_path": "sidepanel/index.html"
@@ -50,6 +70,7 @@
       "js": [
         "content/shimeji.js",
         "content/overlay.js",
+        "content/pagetools.js",
         "content/fab.js"
       ],
       "css": [
@@ -64,11 +85,22 @@
       ],
       "js": [
         "content/volume.js",
-        "content/pagedark.js"
+        "content/pagedark.js",
+        "content/dragfree.js"
       ],
       "all_frames": true,
       "match_about_blank": true,
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/*",
+        "https://mail.naver.com/*"
+      ],
+      "js": [
+        "content/mailfill.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [

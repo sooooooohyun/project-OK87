@@ -1,0 +1,109 @@
+/* 메일 카드 (묶음 / Gmail 정리). 색은 system.css 역할 토큰만 → 다크 모드는 토큰이 알아서 바꾼다. */
+html:root .ml-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; min-height: 28px; }
+html:root .ml-head h2 { margin: 0; white-space: nowrap; }
+html:root .hidden-module > div > .ml { padding-right: 0; }
+html:root .hidden-module .ml-head { padding-right: 30px; }
+html:root .ml-seg { margin: 0; flex: 0 1 180px; }
+html:root .ml-seg button { white-space: nowrap; }
+html:root .ml-body { display: flex; flex-direction: column; gap: 10px; animation: ml-in 180ms var(--ease); }
+@keyframes ml-in { from { opacity: 0; } to { opacity: 1; } }
+html:root .ml .small { margin: 0; }
+html:root .ml-tip { color: var(--faint); }
+html:root .ml-tip b { color: var(--mute); font-weight: 600; }
+
+/* ① 묶음 목록 */
+html:root .ml-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+html:root .ml-g + .ml-g { border-top: 1px solid var(--line); }
+html:root .ml-g-row { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 4px; transition: background var(--dur) var(--ease); }
+html:root .ml-g-row:hover, html:root .ml-g.open .ml-g-row { background: var(--surface-2); }
+html:root .ml .ml-g-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 2px 6px; border: none; background: none; justify-content: flex-start; text-align: left; border-radius: var(--r-sm); }
+html:root .ml .ml-g-main:hover { background: none; }
+html:root .ml-av { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 12.5px; font-weight: 650; }
+html:root .ml-g.open .ml-av { background: var(--accent); color: var(--on-accent); }
+html:root .ml-g-txt { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+html:root .ml-g-txt b { font-size: 13px; font-weight: 600; color: var(--ink); }
+html:root .ml-g-txt span { font-size: 11.5px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .ml .ml-ic { width: 28px; height: 28px; min-height: 0; padding: 0; flex: none; border: none; background: transparent; color: var(--faint); border-radius: var(--r-sm); }
+html:root .ml .ml-ic:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+html:root .ml .ml-ic.done { color: var(--accent-text); background: var(--accent-soft); }
+html:root .ml .ml-ic.arm { color: var(--danger); background: var(--danger-soft); }
+
+/* 묶음 고치기 */
+html:root .ml-edit { display: flex; flex-direction: column; gap: 8px; padding: 4px 12px 12px; background: var(--surface-2); animation: ml-in 180ms var(--ease); }
+html:root .ml-edit label, html:root .ml-cid { display: flex; flex-direction: column; gap: 4px; }
+html:root .ml-edit label > span, html:root .ml-cid > span { font-size: 11px; font-weight: 600; color: var(--mute); }
+html:root #modules .ml .ok-field { width: 100%; box-sizing: border-box; min-height: 32px; padding: 6px 10px; font: inherit; font-size: 12.5px; }
+html:root #modules .ml textarea.ok-field { height: auto; min-height: 52px; resize: vertical; line-height: 1.5; }
+html:root .ml-edit-foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+html:root .ml-edit-foot .ml-saved { margin-left: auto; color: var(--accent-text); }
+html:root .ml .ml-save { width: auto; flex: none; min-height: 30px; padding: 0 16px; }
+html:root .ml .ml-del { flex: none; white-space: nowrap; min-height: 28px; padding: 0 8px; border: none; background: none; color: var(--faint); font-size: 12px; }
+html:root .ml .ml-del:hover:not(:disabled), html:root .ml .ml-del.arm { background: var(--danger-soft); color: var(--danger); }
+html:root .ml-starters { display: flex; gap: 6px; flex-wrap: wrap; }
+html:root .ml-starters .ok-ghost { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ② Gmail 연결 */
+html:root .ml-connect { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+html:root .ml-c-top { display: flex; gap: 10px; align-items: flex-start; color: var(--accent-text); }
+html:root .ml-c-top b { color: var(--ink); font-weight: 600; }
+html:root .ml-c-top p { margin: 2px 0 0; }
+html:root .ml .ml-go { width: 100%; }
+html:root .ml .ml-guide-btn { align-self: flex-start; min-height: 24px; padding: 0 4px; border: none; background: none; color: var(--mute); font-size: 12px; gap: 5px; }
+html:root .ml .ml-guide-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+html:root .ml-steps { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 1.55; color: var(--ink-2); animation: ml-in 180ms var(--ease); }
+html:root .ml-steps b { font-weight: 600; color: var(--ink); }
+html:root .ml-steps a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+html:root .ml .ml-uri { display: flex; width: 100%; justify-content: space-between; gap: 6px; margin-top: 4px; min-height: 28px; padding: 0 8px; border: 1px dashed var(--line-2); background: var(--surface); color: var(--ink-2); border-radius: var(--r-sm); }
+html:root .ml-uri code { font-size: 11px; text-align: left; word-break: break-all; white-space: normal; padding: 5px 0; }
+html:root .ml .ml-uri.done { border-style: solid; border-color: var(--accent); color: var(--accent-text); }
+html:root .ml-msg { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font-size: 12px; }
+
+/* 연결된 계정 줄 */
+html:root .ml-acct { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); }
+html:root .ml-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+html:root .ml-dot.warn { background: var(--danger); }
+html:root .ml-acct-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+html:root .ml-acct-t b { font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .ml .ml-pending { width: 100%; justify-content: flex-start; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+html:root .ml .ml-pending span { margin-left: auto; font-weight: 600; }
+
+/* 규칙 */
+html:root .ml-sub-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+html:root .ml-sub-h b { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+html:root .ml-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+html:root .ml-rules li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 2px 0 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); }
+html:root .ml-rules li:last-child { border-bottom: none; }
+html:root .ml-rules li .ok-svg { color: var(--faint); }
+html:root .ml-rules b { font-weight: 600; color: var(--ink); white-space: nowrap; }
+html:root .ml-rm { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .ml-rules .row-del { margin-left: auto; }
+html:root .ml-tag { flex: none; padding: 1px 6px; border-radius: 4px; background: var(--hover); color: var(--mute); font-size: 10.5px; font-weight: 600; }
+html:root .ml-tag.promo { background: var(--surface-2); color: var(--faint); border: 1px solid var(--line); }
+html:root .ml-tag.ai { background: var(--accent); color: var(--on-accent); }
+html:root .ml-none { color: var(--faint); }
+html:root .ml-from-g { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+html:root .ml-from-g .ok-ghost { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; }
+html:root #modules .ml-rule-add select { flex: 0 0 auto; width: auto; padding-right: 4px !important; font-size: 12px; color: var(--ink-2) !important; }
+html:root .ml-opts { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+html:root .ml .ml-preview { width: 100%; }
+
+/* 미리 보기 */
+html:root .ml-plan { display: flex; flex-direction: column; gap: 6px; animation: ml-in 180ms var(--ease); }
+html:root .ml-pg { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+html:root #modules .ml-pg > summary, html:root #modules .ml-pg[open] > summary { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px; cursor: pointer; list-style: none; font-size: 12.5px; transition: background var(--dur) var(--ease); }
+html:root .ml-pg > summary::-webkit-details-marker { display: none; }
+html:root .ml-pg > summary:hover { background: var(--surface-2); }
+html:root #modules .ml-pg > summary b { font-size: 12.5px; font-weight: 600; }
+html:root .ml-n { color: var(--mute); font-variant-numeric: tabular-nums; }
+html:root .ml-pg > summary .small { margin-left: auto; color: var(--faint); }
+html:root .ml-pg ul { list-style: none; margin: 0; padding: 2px 0; border-top: 1px solid var(--line); max-height: 220px; overflow: auto; }
+html:root .ml-pg li label { display: grid; grid-template-columns: 16px minmax(0, 6.5em) minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+html:root .ml-pg li label:hover { background: var(--surface-2); }
+html:root .ml-from { color: var(--ink); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .ml-sub { color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .ml-plan-foot { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+html:root .ml .ml-apply { width: auto; min-height: 32px; padding: 0 16px; }
+
+@media (prefers-reduced-motion: reduce) { html:root .ml-body, html:root .ml-edit, html:root .ml-steps, html:root .ml-plan { animation: none; } }
+html:root .ml .ml-opts .ok-toggle, html:root .ml .ml-opts .ok-toggle.on { background: transparent; border: none; padding-left: 0; }
+html:root .ml .ml-opts .ok-toggle:hover { background: var(--hover); }

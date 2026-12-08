@@ -1,10 +1,10 @@
 // 공부 기록 카드: 오늘 집중 시간, 최근 7일 막대, 연속 공부일, 오늘 한 것
 import { todayStr, addDays } from '../date-utils.js';
+import { esc } from '../ui.js';
 
 let box = null;
 let listening = false;
 const fmt = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function render() {
   if (!box?.isConnected) return;

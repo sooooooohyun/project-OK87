@@ -1,14 +1,15 @@
 // 캐릭터 호감도·배고픔·간식 (서비스 워커가 저장하고, 패널·시메지는 읽기만 한다)
-// 저장: 'pet' = { affection, coins, lastFedAt, petDate, petCount, rewarded: [키], hungryAlertAt }
+// 저장: 'pet' = { affection, gainDate, gains: {행동: 오늘 횟수}, visitDate, streak, lastChat, coins, lastFedAt, petDate, petCount, rewarded: [키], hungryAlertAt }
 //       'snackDrops' = [{ id, x, y, at, emoji }]  화면에 던져 놓은 간식 (x, y는 화면 너비·높이 비율 0~1)
 // 밥 주기: 모은 돈(coins)으로 간식을 사서 화면에 놓으면, 시메지가 배고플 때 알아서 먹으러 간다.
 // 호감도·배고픔·돈은 사용자에게 숫자로 보여 주지 않는다 (표정·대사로만).
 // 숫자 계산은 전부 코드가 한다 (AI 안 씀).
 import {
   PET_HUNGRY_HOURS, PET_EAT_HUNGER, PET_START_COINS, PET_MAX_COINS, COIN, SNACK_PRICE,
-  SNACK_MAX_ON_SCREEN, SNACK_EMOJIS, PET_DAILY_PET_MAX, AFFECTION, AFFECTION_LEVELS
+  SNACK_MAX_ON_SCREEN, SNACK_EMOJIS, PET_DAILY_PET_MAX, AFFECTION, AFFECTION_LEVELS, AFFECTION_REPEAT, AFFECTION_RUDE
 } from '../../config/defaults.js';
-import { todayStr } from '../date-utils.js';
+import { todayStr, addDays } from '../date-utils.js';
+import { kindnessOf } from './kindness.js';
 
 const REWARDED_MAX = 400;
 
@@ -49,19 +50,60 @@ export function hungerOf(pet, now = Date.now()) {
   return Math.max(0, Math.min(100, Math.round(h)));
 }
 
-// 호감도 단계: { index, name, next } (next: 다음 단계까지 필요한 호감도, 마지막이면 null)
+// 호감도 단계: { index: 말투 단계 0~3, step: 세부 단계 0~7, name, next }
+// (사용자에게는 숫자·단계 이름을 보여 주지 않는다. 말투와 표정으로만)
 export function levelOf(affection) {
-  let index = 0;
-  AFFECTION_LEVELS.forEach((l, i) => { if (affection >= l.min) index = i; });
-  const nextLevel = AFFECTION_LEVELS[index + 1];
-  return { index, name: AFFECTION_LEVELS[index].name, next: nextLevel ? nextLevel.min - affection : null };
+  let step = 0;
+  AFFECTION_LEVELS.forEach((l, i) => { if (affection >= l.min) step = i; });
+  const nextLevel = AFFECTION_LEVELS[step + 1];
+  return { index: AFFECTION_LEVELS[step].tier, step, name: AFFECTION_LEVELS[step].name, next: nextLevel ? nextLevel.min - affection : null };
 }
 
-function addAffection(pet, n) {
-  const before = levelOf(pet.affection).index;
-  pet.affection = Math.max(0, (pet.affection || 0) + n);
+// kind 행동으로 호감도를 올린다. 같은 날 같은 행동은 할수록 덜 오른다 (0.6배씩)
+// mul: 친절도처럼 곱할 값. 돌려줌: 세부 단계가 올랐으면 새 단계 이름, 아니면 null
+function addAffection(pet, kind, mul = 1) {
+  const today = todayStr();
+  if (pet.gainDate !== today) { pet.gainDate = today; pet.gains = {}; }
+  pet.gains = pet.gains || {};
+  const n = pet.gains[kind] || 0;
+  pet.gains[kind] = n + 1;
+  return changeAffection(pet, (AFFECTION[kind] || 0) * mul * AFFECTION_REPEAT ** n);
+}
+
+function changeAffection(pet, delta) {
+  const before = levelOf(pet.affection || 0).step;
+  pet.affection = Math.max(0, Math.round(((pet.affection || 0) + delta) * 100) / 100);
   const after = levelOf(pet.affection);
-  return after.index > before ? after.name : null; // 단계가 오르면 새 단계 이름
+  return after.step > before ? after.name : null;
+}
+
+// 하루 첫 접속 (+ 연속 접속 보너스). 하루 한 번만 오른다
+export function dailyVisit() { return queued(dailyVisitNow); }
+async function dailyVisitNow() {
+  const pet = await loadPet();
+  const today = todayStr();
+  if (pet.visitDate === today) return null;
+  pet.streak = pet.visitDate === addDays(today, -1) ? (pet.streak || 0) + 1 : 1;
+  pet.visitDate = today;
+  let levelUp = addAffection(pet, 'visit');
+  levelUp = addAffection(pet, 'streak', Math.min(pet.streak, 30)) || levelUp;
+  await savePet(pet);
+  return { levelUp };
+}
+
+// 채팅 한 마디: 친절하면 조금 오르고 (많이 해도 점점 덜 오름), 욕설이면 크게 깎인다
+// 같은 말을 반복하면 안 오른다. 돌려줌: { rude, levelUp }
+export function chatAffection(text) { return queued(() => chatAffectionNow(text)); }
+async function chatAffectionNow(text) {
+  const { score, rude } = kindnessOf(text);
+  const pet = await loadPet();
+  const same = pet.lastChat === String(text).trim().slice(0, 200);
+  pet.lastChat = String(text).trim().slice(0, 200);
+  let levelUp = null;
+  if (rude) changeAffection(pet, AFFECTION_RUDE);
+  else if (score > 0 && !same) levelUp = addAffection(pet, 'chat', score);
+  await savePet(pet);
+  return { rude, levelUp };
 }
 
 // 할 일 완료·습관 체크 보상. 같은 키는 한 번만 (껐다 켰다 해도 다시 안 줌)
@@ -72,7 +114,7 @@ async function rewardNow(kind, key) {
   if (pet.rewarded.includes(key)) return null;
   pet.rewarded = [...pet.rewarded, key].slice(-REWARDED_MAX);
   pet.coins = Math.min(PET_MAX_COINS, pet.coins + (COIN[kind] || 1));
-  const levelUp = addAffection(pet, AFFECTION[kind] || 1);
+  const levelUp = addAffection(pet, kind);
   await savePet(pet);
   return { levelUp };
 }
@@ -86,7 +128,7 @@ async function petOnceNow() {
   let levelUp = null;
   if (pet.petCount < PET_DAILY_PET_MAX) {
     pet.petCount += 1;
-    levelUp = addAffection(pet, AFFECTION.pet);
+    levelUp = addAffection(pet, 'pet');
   }
   await savePet(pet);
   return { level: levelOf(pet.affection), levelUp };
@@ -130,9 +172,9 @@ async function eatSnackNow(id) {
   if (hungerOf(pet) < PET_EAT_HUNGER) return { result: 'full' };
   pet.lastFedAt = Date.now();
   pet.hungryAlertAt = 0;
-  const levelUp = addAffection(pet, AFFECTION.feed);
+  const levelUp = addAffection(pet, 'feed');
   await chrome.storage.local.set({ pet, snackDrops: drops.filter((d) => d.id !== id) });
-  return { result: 'ate', levelUp };
+  return { result: 'ate', levelUp, level: levelOf(pet.affection) };
 }
 
 // 배고프다고 말할 때인지 (한 번 말하면 4시간 동안 다시 안 함)

@@ -1,6 +1,6 @@
 // 나중에 읽기: 지금 페이지(또는 우클릭한 링크)를 목록에 넣고, 읽으면 지운다.
 // 저장: 'readLater' = [{ id, url, title, createdAt }]
-import { section, button } from '../ui.js';
+import { section, button, activeTab } from '../ui.js';
 import { serial } from '../serial.js';
 import { addReadLater } from './store.js';
 import { saveMemo, flashDone } from '../link.js';
@@ -15,7 +15,7 @@ const render = serial(async () => {
   const { readLater = [] } = await chrome.storage.local.get('readLater');
   const details = section(box, `나중에 읽기 (${readLater.length})`, state);
   details.appendChild(button('지금 페이지 추가', async () => {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = await activeTab();
     await addReadLater(tab?.url, tab?.title);
   }));
   const ul = document.createElement('ul');

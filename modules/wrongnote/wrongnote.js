@@ -1,6 +1,6 @@
 // 오답노트 (패널). 'wrongNotes' = [{ id, subject, q, a, why, at, reviews }]
 import { serial } from '../serial.js';
-import { emptyHTML, ICON } from '../ui.js';
+import { emptyHTML, ICON, esc } from '../ui.js';
 import { takeFor, pickMemo } from '../link.js';
 import { icon } from '../../ui/icons.js';
 
@@ -10,7 +10,6 @@ let filter = '';
 let formOpen = false;
 let draftQ = ''; // 메모에서 넘어온 문제 (폼에 채워 둠)
 const render = serial(renderNow);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function load() {
   const { wrongNotes } = await chrome.storage.local.get('wrongNotes');

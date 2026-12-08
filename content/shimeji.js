@@ -36,20 +36,19 @@
       .bubble::before { content:none; }
       /* 생각 말풍선 (배고플 때): 흰 구름이 머리 오른쪽 위에 뜨고, 동그라미 셋이 대각선으로 머리를 향해 작아진다.
          가끔만 뜬다: 30초마다 6초 보였다가 천천히 사라짐 */
-      .bubble.think { display:block; padding:9px 16px 10px; border:none; border-radius:14px;
-                      bottom:${SIZE + 48}px; transform-origin:30% 100%; color:#243556; background:#ffffff;
+      .bubble.think { display:block; padding:8px 16px 9px; border:none; border-radius:16px;
+                      bottom:${SIZE + 30}px; transform-origin:30% 100%; color:#243556; background:#ffffff;
                       box-shadow:0 0 0 1px #e4e9f3, 0 6px 18px rgba(23, 34, 56,.10);
                       animation: ok87-think-cycle 30s ease-in-out infinite; }
       .bubble.think::after, .bubble.think::before { content:none; }
       .bubble.think .tx { display:flex; flex-direction:column; line-height:1.3; }
       .bubble.think .tx b { font-weight:600; font-size:13px; letter-spacing:-.2px; }
-      .bubble.think .tx small { font-size:11px; color:#7b90bb; margin-top:1px; }
       .bubble.think .dot { position:absolute; border-radius:50%; background:#ffffff;
                            box-shadow:0 0 0 1px #e4e9f3; }
-      /* 동그라미: 14 → 10 → 6px, 서로 5px씩 띄워서 머리 오른쪽 위로 비스듬히 내려간다 */
-      .bubble.think .d1 { width:14px; height:14px; left:30%;              bottom:-20px; }
-      .bubble.think .d2 { width:10px; height:10px; left:calc(30% - 8px);  bottom:-35px; }
-      .bubble.think .d3 { width:6px;  height:6px;  left:calc(30% - 15px); bottom:-46px; }
+      /* 동그라미: 12 → 9 → 6px, 촘촘하게 머리 쪽으로 비스듬히 내려간다 (말풍선과 머리 사이가 가깝게) */
+      .bubble.think .d1 { width:12px; height:12px; left:34%;              bottom:-15px; }
+      .bubble.think .d2 { width:9px;  height:9px;  left:calc(34% - 9px);  bottom:-25px; }
+      .bubble.think .d3 { width:6px;  height:6px;  left:calc(34% - 16px); bottom:-33px; }
       @keyframes ok87-think-cycle {
         0%   { opacity:0; visibility:hidden;  transform: translateX(-12%) translateY(8px) scale(.92); }
         3%   { opacity:1; visibility:visible; transform: translateX(-12%) translateY(0) scale(1); }
@@ -316,12 +315,12 @@
     const { pendingMessage } = await chrome.storage.local.get('pendingMessage');
     const hungerMsg = !pendingMessage?.text || pendingMessage.choices?.some((c) => c.action === 'pet:feed');
     const think = thinkHungry && hungerMsg; // 배고픈 생각: 생각 말풍선으로 떴다 사라졌다
-    const text = pendingMessage?.text || (thinkHungry ? '배고파요… 눌러서 간식 주기' : '');
+    const text = pendingMessage?.text || (thinkHungry ? '배고프다…' : '');
     bubble.hidden = !text;
     if (think && text) {
-      // 짧게: 아이콘 + 한 줄 + 작은 안내
-      bubble.innerHTML = '<span class="tx"><b></b><small>톡 눌러서 간식 주기</small></span><i class="dot d1"></i><i class="dot d2"></i><i class="dot d3"></i>';
-      bubble.querySelector('b').textContent = '배고파요…';
+      // 혼잣말 한 줄만
+      bubble.innerHTML = '<span class="tx"><b></b></span><i class="dot d1"></i><i class="dot d2"></i><i class="dot d3"></i>';
+      bubble.querySelector('b').textContent = '배고프다…';
     } else {
       bubble.textContent = text;
     }

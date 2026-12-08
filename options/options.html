@@ -14,6 +14,7 @@
     section { margin-bottom: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
     section p { margin: 0 0 8px; }
     input[type=password] { width: 100%; margin: 4px 0 8px; }
+    #user-name { width: 220px; margin: 2px 0 10px; }
     .note { color: var(--mute); font-size: 12px; line-height: 1.55; }
     .num { width: 4.5em; }
     label { line-height: 2.1; }
@@ -42,6 +43,37 @@
     .theme-seg button { min-height: 30px; border: none !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; margin: 0 !important; }
     .theme-seg button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .theme-seg button.on { background: var(--surface) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(23, 34, 56, .06); }
+    /* 크롬 알림: 큰 스위치 + 미리보기 카드 */
+    .nt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .nt-head .note { margin: 0; }
+    .nt-switch { position: relative; flex: none; width: 40px; height: 24px; }
+    .nt-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+    .nt-switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--n-300, #c5cbd8); transition: background 220ms var(--ease); }
+    .nt-switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(16, 26, 52, .25); transition: transform 320ms var(--spring-pop, cubic-bezier(.34, 1.56, .64, 1)); }
+    .nt-switch input:checked + span { background: var(--accent, #1e3060); }
+    .nt-switch input:checked + span::after { transform: translateX(16px); }
+    .nt-switch input:focus-visible + span { outline: 2px solid var(--accent-text, #3b5287); outline-offset: 2px; }
+    .nt-kinds { transition: opacity 220ms var(--ease); }
+    .nt-kinds.off { opacity: .4; pointer-events: none; }
+    .nt-toast { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-2, #f6f7fb); border: 1px solid var(--line); box-shadow: 0 6px 20px -12px rgba(16, 26, 52, .35); }
+    .nt-toast img { width: 36px; height: 36px; border-radius: 9px; flex: none; }
+    .nt-toast b { display: block; font-size: 12.5px; font-weight: 650; color: var(--ink); }
+    .nt-toast span { display: block; font-size: 12px; color: var(--mute); }
+    .nt-toast small { display: block; margin-top: 2px; font-size: 11px; color: var(--mute); opacity: .8; }
+    .nt-toast.pop { animation: nt-pop 520ms var(--spring-pop, cubic-bezier(.34, 1.56, .64, 1)) both; }
+    @keyframes nt-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+    #notify-status:empty { display: none; }
+    /* 기상청 날씨: 위치 칸 아래 얇은 구분선 + 상태 알약 */
+    .kma { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .kma-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .kma-head h3 { margin: 0; }
+    .kma-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--mute); background: var(--hover); transition: background 220ms var(--ease), color 220ms var(--ease); }
+    .kma-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
+    .kma-pill.on { color: #fff; background: var(--accent, #1e3060); }
+    .kma-pill.on::before { background: #9fc0ff; opacity: 1; animation: kma-beat 2.4s ease-in-out infinite; }
+    .kma-pill.wait { color: var(--accent-text, #3b5287); background: var(--surface-2, #eef1f8); box-shadow: inset 0 0 0 1px var(--line-2); }
+    @keyframes kma-beat { 50% { transform: scale(.6); opacity: .5; } }
+    #kma-result:empty, #kma-status:empty { display: none; }
   </style>
   <link rel="stylesheet" href="../ui/dark.css">
   <link rel="stylesheet" href="../ui/system.css">
@@ -91,6 +123,8 @@
 
   <section>
     <h2>캐릭터</h2>
+    <p class="note">OK87이 부를 이름이에요. 비워 두면 크롬에 로그인한 계정 이름으로 불러요.</p>
+    <input id="user-name" type="text" maxlength="20" placeholder="예: 민지" autocomplete="off">
     <label><input id="shimeji-enabled" type="checkbox"> 페이지 위에 캐릭터 표시</label><br>
     <label><input id="fab-enabled" type="checkbox"> 페이지 위에 시메지 명령 버튼(동그란 버튼) 표시</label><br>
     <label><input id="focus-block" type="checkbox"> 포모도로 집중 시간에 유튜브·인스타 같은 딴짓 사이트 막기</label>
@@ -111,6 +145,20 @@
     <button id="btn-search-city">찾기</button>
     <button id="btn-auto-location">자동 감지로 돌아가기</button>
     <div id="city-results"></div>
+
+    <div class="kma">
+      <div class="kma-head">
+        <h3>기상청 날씨</h3>
+        <span id="kma-pill" class="kma-pill">확인 중</span>
+      </div>
+      <p class="note">한국 안에서는 기상청 단기예보로 더 정확하게 보여 줘요. 키가 없거나 기상청이 안 될 땐 Open-Meteo로 저절로 바뀌어요.
+        키는 <a href="https://www.data.go.kr/data/15084084/openapi.do" target="_blank">공공데이터포털</a> "기상청_단기예보 조회서비스" 활용신청 → 일반 인증키(Decoding)를 붙여 넣으세요.</p>
+      <p id="kma-status" class="note"></p>
+      <input id="kma-key" type="password" placeholder="서비스키 붙여 넣기" autocomplete="off">
+      <button id="btn-save-kma">저장 및 테스트</button>
+      <button id="btn-delete-kma">키 삭제</button>
+      <p id="kma-result" class="note"></p>
+    </div>
   </section>
 
   <section>
@@ -130,6 +178,35 @@
     <p class="note">말을 걸면 페이지 위 캐릭터에 말풍선이 뜨고, 툴바 아이콘에 빨간 ! 가 생겨요.
       패널이 열려 있으면 패널 대사로 바로 보여 주고 ! 는 지워져요.</p>
     <button id="btn-test-speech">말 걸기 테스트</button>
+  </section>
+
+  <section id="notify">
+    <h2>크롬 알림</h2>
+    <div class="nt-head">
+      <p class="note">Ok87 창을 안 보고 있어도 윈도우 오른쪽 아래에 알림으로 알려 줘요.</p>
+      <label class="nt-switch" title="크롬 알림 켜기/끄기"><input id="notify-on" type="checkbox" aria-label="크롬 알림 켜기"><span></span></label>
+    </div>
+    <div id="notify-kinds" class="nt-kinds">
+      <label><input id="notify-schedule" type="checkbox"> 일정·시간 있는 할 일 시작 전 (위 "먼저 말 걸기"의 분 설정을 따라요)</label><br>
+      <label><input id="notify-timer" type="checkbox"> 타이머 끝났을 때 ("한 번 더" 버튼)</label><br>
+      <label><input id="notify-pomodoro" type="checkbox"> 포모도로 집중·휴식 끝났을 때</label>
+    </div>
+    <div id="notify-preview" class="nt-toast" aria-hidden="true">
+      <img src="../assets/notify.png" alt="">
+      <div><b>[알림] 10분 후 일정</b><span>14:00 팀 회의. 준비하십시오.</span><small>OK87</small></div>
+    </div>
+    <button id="btn-test-notify">알림 테스트</button>
+    <p id="notify-status" class="note"></p>
+    <p class="note">알림이 안 뜨면 윈도우 설정 › 시스템 › 알림에서 Google Chrome이 켜져 있는지, 방해 금지 모드가 꺼져 있는지 확인해 주세요.</p>
+  </section>
+
+  <section id="patterns">
+    <h2>사용 패턴</h2>
+    <p class="note">자주 쓰는 기능, 쓰는 시간대, 많이 가는 사이트, 집중한 시간을 이 컴퓨터에만 저장해요. 비서에게는 "보통 밤 9시쯤 공부" 같은 요약만 알려 줘요.</p>
+    <label><input id="pattern-learn" type="checkbox"> 사용 패턴 기억하기</label><br>
+    <label><input id="pattern-tips" type="checkbox"> 패턴에 맞춰 가끔 먼저 제안하기 (하루 한 번까지)</label>
+    <p id="pattern-status" class="note"></p>
+    <button id="btn-pattern-clear">기록 지우기</button>
   </section>
 
   <section>

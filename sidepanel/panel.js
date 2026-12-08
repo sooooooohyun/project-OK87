@@ -6,9 +6,11 @@ import { loadPet, levelOf } from '../modules/pet/store.js';
 import { PORTRAIT, WEATHER_OUTFIT } from '../config/images.js';
 import { MODULES } from '../modules/index.js';
 import { addMemo } from '../modules/memo/store.js';
+import { okConfirm, activeTab, hostOf } from '../modules/ui.js';
 import { icon as iconSvg, hasIcon } from '../ui/icons.js';
 import { featureFromWord } from '../config/slash-commands.js';
 import { SLASH_COMMANDS } from '../config/slash-commands.js';
+import { BOARD_GROUPS } from '../config/features.js';
 import '../ui/theme.js'; // 밝은/어두운 테마
 
 const $ = (id) => document.getElementById(id);
@@ -251,7 +253,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && logOpen)
 $('btn-close-log').addEventListener('click', (e) => { e.stopPropagation(); setLogOpen(false); });
 $('btn-clear-log').addEventListener('click', async (e) => {
   e.stopPropagation();
-  if (!confirm('지난 대화를 모두 지울까요?')) return;
+  if (!(await okConfirm('지난 대화를 모두 지울까요?', { ok: '모두 지우기', danger: true }))) return;
   await chrome.storage.local.set({ chatLog: [] });
   renderLog();
 });
@@ -300,18 +302,17 @@ function goToCard(id) {
   const card = $(`module-${id}`);
   if (!card) return;
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  card.classList.remove('flash');
+  // 'flash'는 단어 카드 이름과 겹쳐 글씨가 하얘졌었다 → 따로 이름을 쓰고 끝나면 뗀다
+  card.classList.remove('card-arrive');
   void card.offsetWidth;
-  card.classList.add('flash');
+  card.classList.add('card-arrive');
+  clearTimeout(card._arriveT);
+  card._arriveT = setTimeout(() => card.classList.remove('card-arrive'), 1300);
 }
 
 // ---- 기능 서랍 (아이폰 홈 화면처럼 둥근 아이콘 격자) ----
-const APP_GROUPS = [
-  { name: '계획', ids: ['todo', 'habits', 'schedule', 'dday', 'packing'] },
-  { name: '정리', ids: ['tabs', 'bookmarks', 'sessions', 'readlater', 'downloads'] },
-  { name: '공부', ids: ['vocab', 'calc', 'dictionary', 'wrongnote', 'studylog', 'charcount', 'cite', 'units'] },
-  { name: '도구', ids: ['summary', 'timer', 'volume', 'weather', 'exchange', 'memo', 'limiter'] }
-];
+// 판에 보이는 건 자주 쓰는 기능만 (config/features.js). 가끔 쓰는 기능은 판 대신 비서·/ 명령어·검색으로 연다.
+const APP_GROUPS = BOARD_GROUPS;
 // 아이콘 밑에 들어갈 짧은 이름과 아이콘 (모듈에 아이콘이 없으면 여기 것)
 const APP_LOOK = {
   summary: ['📄', '페이지 요약'],
@@ -320,7 +321,9 @@ const APP_LOOK = {
   downloads: ['📥', '다운로드'], weather: ['🌤️', '날씨'], exchange: ['💱', '환율'], dictionary: ['📖', '사전'],
   memo: ['🗒️', '메모'], limiter: ['⏱️', '시간제한'], timer: ['⏲️', '타이머'],
   vocab: ['📒', '단어장'], calc: ['🧮', '계산기'], wrongnote: ['❌', '오답노트'], studylog: ['📊', '공부기록'],
-  charcount: ['✍️', '글자 수'], cite: ['🔗', '출처'], units: ['📏', '단위'], dday: ['📆', 'D-day'], volume: ['🎚️', '탭 볼륨']
+  charcount: ['✍️', '글자 수'], cite: ['🔗', '출처'], units: ['📏', '단위'], dday: ['📆', 'D-day'], volume: ['🎚️', '탭 볼륨'],
+  color: ['🎨', '색 추출'], highlights: ['🖍️', '형광펜'], clipboard: ['📋', '클립보드'], report: ['📈', '리포트'],
+  mindmap: ['🧠', '마인드맵']
 };
 let launcherSlide = null; // 지금 보고 있는 칸 (다시 그려도 유지)
 let launcherAt = null; // 지금 보는 묶음 이름·몇 번째 칸 (즐겨찾기 수가 바뀌어도 같은 묶음에 머물게)
@@ -331,9 +334,12 @@ const SEARCH_WORDS = {
   todo: '할일 투두 todo task', habits: '습관 habit 루틴', schedule: '일정 캘린더 달력 calendar', packing: '준비물 짐 체크리스트',
   tabs: '탭 정리 tab', bookmarks: '북마크 즐겨찾기 bookmark', sessions: '세션 탭저장 session', readlater: '나중에 읽기 read later',
   downloads: '다운로드 파일 download', weather: '날씨 기온 weather', exchange: '환율 달러 엔화 돈 exchange', dictionary: '사전 번역 뜻 영어 dictionary translate',
-  memo: '메모 노트 memo note', limiter: '시간제한 차단 사이트 limit', timer: '타이머 알람 시간 timer', vocab: '단어장 영단어 단어 voca word',
+  memo: '메모 노트 memo note 그림 이미지 사진 저장 jpg png 변환 표 테이블 table image', limiter: '시간제한 차단 사이트 limit', timer: '타이머 알람 시간 timer', vocab: '단어장 영단어 단어 voca word',
   calc: '계산기 계산 calculator', wrongnote: '오답노트 오답 틀린문제', studylog: '공부기록 통계 집중시간 study', charcount: '글자수 글자 세기 자소서 count',
-  cite: '출처 인용 참고문헌 apa mla cite', units: '단위변환 단위 길이 무게 unit', dday: '디데이 d-day 시험 마감', volume: '볼륨 소리 음량 음소거 volume'
+  cite: '출처 인용 참고문헌 apa mla cite', units: '단위변환 단위 길이 무게 unit', dday: '디데이 d-day 시험 마감', volume: '볼륨 소리 음량 음소거 volume',
+  color: '색 추출 스포이드 컬러 hex rgb color picker', highlights: '형광펜 하이라이트 밑줄 highlight', clipboard: '클립보드 복사 기록 붙여넣기 clipboard',
+  report: '오늘의 리포트 하루 정리 통계 집중 사이트 report',
+  mindmap: '마인드맵 마맵 생각정리 브레인스토밍 가지 mindmap mind map'
 };
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const choOf = (str) => [...str].map((c) => { const k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c; }).join('');
@@ -386,26 +392,26 @@ function renderLauncher(settings, pinned) {
     // 꺼져 있으면 누르면 켜기. 켜져 있으면 한 번 = 그 카드로 이동, 두 번(더블클릭) = 끄기
     let clickTimer = null;
     b.onclick = () => {
+      // 색 추출처럼 누르자마자 동작하는 기능: 동작부터 (스포이드는 누른 순간에 열어야 함) + 카드
+      if (mod.launch) { mod.launch(); if (!isOn(mod)) toggleCard(mod.id); else goToCard(mod.id); return; }
       if (!isOn(mod)) { toggleCard(mod.id); return; }
       clearTimeout(clickTimer);
-      clickTimer = setTimeout(() => goToCard(mod.id), 230); // 더블클릭인지 잠깐 기다림
+      clickTimer = setTimeout(() => { goToCard(mod.id); chrome.runtime.sendMessage({ type: 'PATTERN_USE', ids: [mod.id] }).catch(() => {}); }, 230); // 더블클릭인지 잠깐 기다림
     };
     b.ondblclick = () => {
       clearTimeout(clickTimer);
       if (!isOn(mod)) return;
-      if (pinned(mod)) { goToCard(mod.id); say('이 기능은 설정에서 "늘 띄워 둘 기능"으로 켜 둬서 여기서는 못 꺼요.', { talking: false }); return; }
+      if (pinned(mod)) { goToCard(mod.id); say('이 기능은 설정에서 "늘 띄워 둘 기능"으로 지정되어 있어 여기서는 끌 수 없습니다.', { talking: false }); return; }
       toggleCard(mod.id);
     };
     return b;
   };
 
-  // 묶음: 켜짐 + 계획·정리·도구 (+ 묶음에 없는 새 기능은 기타)
-  const listed = new Set(APP_GROUPS.flatMap((g) => g.ids));
+  // 묶음: 즐겨찾기 · 켜짐 + 계획·공부·도구 (판에 없는 기능은 '켜짐'·검색에서만 보인다)
   const groups = [
     { name: '즐겨찾기', fav: true, mods: favs },
     { name: '켜짐', mods: inUse },
-    ...APP_GROUPS.map((g) => ({ name: g.name, mods: g.ids.map((id) => usable.find((m) => m.id === id)).filter(Boolean) })),
-    { name: '기타', mods: usable.filter((m) => !listed.has(m.id)) }
+    ...APP_GROUPS.map((g) => ({ name: g.name, mods: g.ids.map((id) => usable.find((m) => m.id === id)).filter(Boolean) }))
   ].filter((g, i) => i <= 1 || g.mods.length);
 
   // 한 줄에 들어가는 개수만큼 잘라서 칸(slide)을 만든다. 넘치면 같은 묶음 안에서 < > 로 넘긴다.
@@ -704,30 +710,39 @@ function renderLauncher(settings, pinned) {
   return wrap;
 }
 
-// 즐겨찾기 넣기/빼기: 기능 판만 다시 그린다 (카드들은 그대로 두어 깜빡이지 않게)
+// 기능 판만 새로 그리기 (카드들은 그대로). pop = 별이 톡 튀어나올 기능들
+function redrawLauncher(settings, pop = []) {
+  const old = $('launcher');
+  if (!old) return;
+  const fresh = renderLauncher(settings, (m) => Boolean(settings.pinned[m.id]));
+  fresh.classList.add('no-enter');
+  old.replaceWith(fresh);
+  const out = settings.favBump?.out || [];
+  fresh.querySelectorAll('.lp-page .app').forEach((b) => {
+    if (pop.includes(b.dataset.id)) b.classList.add('fav-pop');
+    if (out.includes(b.dataset.id) && Date.now() - (settings.favBump?.at || 0) < 5000) b.classList.add('fav-out');
+  });
+}
+
+// 즐겨찾기 넣기/빼기 (길게 누르기·오른쪽 클릭). 그리기는 저장 알림(onChanged)에서
 async function toggleFavorite(id) {
   const settings = await getSettings();
   const list = (settings.favorites || []).filter((x) => x !== id);
   const added = list.length === (settings.favorites || []).length;
   if (added) list.push(id);
-  const next = await saveSettings({ favorites: list });
-  const old = $('launcher');
-  if (old) {
-    const fresh = renderLauncher(next, (m) => Boolean(next.pinned[m.id]));
-    fresh.classList.add('no-enter');
-    old.replaceWith(fresh);
-    const btn = [...fresh.querySelectorAll('.lp-page .app')].find((b) => b.dataset.id === id);
-    btn?.classList.add(added ? 'fav-pop' : 'fav-out');
-  }
+  await saveSettings({ favorites: list, favBump: { add: added ? [id] : [], out: added ? [] : [id], at: Date.now(), here: true } });
   const [, label] = APP_LOOK[id] || [null, MODULES.find((m) => m.id === id)?.name || '페이지 요약'];
   const c = label.charCodeAt(label.length - 1); const obj = c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '을' : '를';
-  say(added ? `${label}${obj} 즐겨찾기에 넣었어요.` : `${label}${obj} 즐겨찾기에서 뺐어요.`, { talking: false });
+  say(added ? `${label}${obj} 즐겨찾기에 기록했습니다.` : `${label}${obj} 즐겨찾기에서 삭제했습니다.`, { talking: false });
 }
 
 async function toggleCard(id, forceOpen = false) {
   const i = opened.indexOf(id);
   if (i >= 0 && !forceOpen) opened.splice(i, 1);
-  else if (i < 0) opened.unshift(id);
+  else if (i < 0) {
+    opened.unshift(id);
+    if (!forceOpen) chrome.runtime.sendMessage({ type: 'PATTERN_USE', ids: [id] }).catch(() => {}); // 사용 패턴 (직접 연 것만)
+  }
   renderModules(await getSettings());
   if (opened.includes(id)) $(`module-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -842,7 +857,7 @@ $('btn-save-key').addEventListener('click', async () => {
     $('key-result').textContent = '';
     await saveSettings({ apiKey: key, keySkipped: false });
     $('onboarding').hidden = true;
-    say('키 저장 완료! 이제 대화할 수 있어요.');
+    say('키 저장 완료. 대화 기능이 활성화되었습니다.');
   } else {
     $('key-result').textContent = `${res?.error || '연결에 실패했어요.'}`;
   }
@@ -980,6 +995,29 @@ function fitInput() {
   document.querySelector('.compose').classList.toggle('has-text', Boolean(el.value.trim()));
 }
 $('user-input').addEventListener('input', fitInput);
+// ↑ / ↓ (입력칸이 비었거나 불러온 말 그대로일 때): 내가 보냈던 말을 다시 불러오기
+let recall = null; // { list, i }
+$('user-input').addEventListener('input', () => { recall = null; });
+$('user-input').addEventListener('keydown', async (e) => {
+  if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.isComposing || !$('slash-menu').hidden) return;
+  const el = $('user-input');
+  if (el.value && (!recall || el.value !== recall.list[recall.i])) return; // 쓰던 글이 있으면 평소처럼 커서 이동
+  if (!recall) {
+    if (e.key === 'ArrowDown') return;
+    const { chatLog = [] } = await chrome.storage.local.get('chatLog');
+    const list = [...new Set(chatLog.filter((m) => m.who === 'user').map((m) => m.text).reverse())].slice(0, 30).reverse();
+    if (!list.length) return;
+    recall = { list, i: list.length };
+  }
+  e.preventDefault();
+  const i = recall.i + (e.key === 'ArrowUp' ? -1 : 1);
+  if (i < 0) return;
+  if (i >= recall.list.length) { recall = null; el.value = ''; fitInput(); return; }
+  recall.i = i;
+  el.value = recall.list[i];
+  fitInput();
+  el.setSelectionRange(el.value.length, el.value.length);
+});
 $('user-input').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return; // 한글 조합 중에는 보내지 않음
   e.preventDefault();
@@ -993,6 +1031,7 @@ $('input-area').addEventListener('submit', async (e) => {
   const text = $('user-input').value.trim();
   if (!text) return;
   $('user-input').value = '';
+  recall = null;
   fitInput();
   $('slash-menu').hidden = true;
   countSlashUse(text);
@@ -1006,7 +1045,7 @@ $('input-area').addEventListener('submit', async (e) => {
   if (res?.ok && res.data.panel === 'summarize') { summarizeNow(); return; } // /요약, "이 페이지 요약해줘" → 요약 카드
   if (res?.ok) {
     // 답이 비어 오면(드물게 AI가 빈 답을 줄 때) 그냥 넘어가지 않고 다시 물어본다
-    if (!String(res.data.reply || '').trim()) res.data.reply = '음… 무슨 뜻인지 잘 모르겠어요. 조금만 더 자세히 말해 줄래요?';
+    if (!String(res.data.reply || '').trim()) res.data.reply = '…입력 해석 불가. 조금 더 구체적으로 말씀하십시오.';
     say(res.data.reply, { note: res.local ? 'AI 없이 바로 답했어요' : '' });
     if (Array.isArray(res.data.choices) && res.data.choices.length) showChoices(res.data.choices); // 예: 준비물 만들까요?
     await addLog('bot', res.data.reply);
@@ -1016,6 +1055,7 @@ $('input-area').addEventListener('submit', async (e) => {
     if (res.data.todos?.length) used.add('todo');
     if (res.data.schedules?.length) used.add('schedule');
     if (res.data.limits?.length) used.add('limiter');
+    chrome.runtime.sendMessage({ type: 'PATTERN_USE', ids: [...used] }).catch(() => {}); // 사용 패턴
     for (const id of used) {
       const mod = MODULES.find((m) => m.id === id);
       if (mod && mod.id !== 'pomodoro' && !settings.pinned[id] && !opened.includes(id)) await toggleCard(id, true);
@@ -1176,7 +1216,6 @@ chrome.storage.onChanged.addListener((changes) => {
 // ---- 현재 페이지 요약: 캐릭터가 읽어 주지 않고 위쪽 요약 카드에 정리 (처음 한 번 동의를 받는다) ----
 const summaryArea = chrome.storage.session || chrome.storage.local;
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 function renderSummary(st) {
   const card = $('summary-card');
@@ -1227,13 +1266,11 @@ function renderSummary(st) {
 async function summarizeNow() {
   const settings = await getSettings();
   if (!settings.consent.pageText) {
-    const ok = window.confirm(
-      '지금 보고 있는 웹페이지의 글을 Gemini(구글 AI)로 보내서 요약해요.\n' +
-      '개인 정보가 있는 페이지에서는 쓰지 마세요.\n\n동의할까요? (설정에서 언제든 철회할 수 있어요)');
+    const ok = await okConfirm('이 페이지 글을 Gemini(구글 AI)로 보내 요약할까요?\n개인 정보가 있는 페이지에서는 쓰지 마세요. 설정에서 언제든 철회할 수 있어요.', { ok: '동의하고 요약' });
     if (!ok) return;
     await saveSettings({ consent: { ...settings.consent, pageText: true } });
   }
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const tab = await activeTab();
   const icon = /^https:/.test(tab?.favIconUrl || '') ? tab.favIconUrl : '';
   renderSummary({ loading: true, title: tab?.title, url: tab?.url, icon });
   $('content').scrollTo({ top: 0, behavior: 'smooth' });
@@ -1243,7 +1280,7 @@ async function summarizeNow() {
     const st = { title: page.title, url: page.url, icon: page.icon || '', headline: res.data.headline || '', points: res.data.points || [], at: Date.now() };
     await summaryArea.set({ pageSummary: st });
     renderSummary(st);
-    say(res.data.reply || '요약 카드에 정리해 뒀어요!', { talking: false });
+    say(res.data.reply || '요약 완료. 카드에 정리했습니다.', { talking: false });
   } else {
     renderSummary({ ...page, error: res?.reply || FALLBACK_LINES.error });
     say(res?.reply || FALLBACK_LINES.error, { reason: res?.reason });
@@ -1252,9 +1289,20 @@ async function summarizeNow() {
 summaryArea.get('pageSummary').then(({ pageSummary }) => { if (pageSummary?.points?.length) renderSummary(pageSummary); }).catch(() => {});
 
 // 설정이 바뀌면 설정 영역과 모듈만 다시 그림 (대사는 그대로)
+// 즐겨찾기만 바뀌었으면 기능 판만 다시 그린다 (카드가 다시 올라오며 깜빡이지 않게)
+const sansFav = (st) => JSON.stringify({ ...st, favorites: undefined, favBump: undefined });
 chrome.storage.onChanged.addListener(async (changes) => {
   if (!changes.settings) return;
+  const { oldValue = {}, newValue = {} } = changes.settings;
   const settings = await getSettings();
+  // (처음 저장할 때 기본값이 같이 채워져도, 즐겨찾기 저장이면 판만)
+  if (sansFav(oldValue) === sansFav(newValue) || (newValue.favBump && newValue.favBump.at !== oldValue.favBump?.at)) {
+    const bump = newValue.favBump;
+    const fresh = bump && bump.at !== oldValue.favBump?.at && Date.now() - bump.at < 5000;
+    if (fresh && bump.add?.length && !bump.here) launcherAt = { name: '즐겨찾기', part: 0 }; // 채팅으로 넣으면 별 탭을 보여 준다
+    redrawLauncher(settings, fresh ? bump.add || [] : []);
+    return;
+  }
   renderModules(settings);
 });
 

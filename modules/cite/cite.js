@@ -1,5 +1,6 @@
 // 출처 만들기 (과제 참고문헌용). 지금 보고 있는 페이지의 제목·주소를 가져와 APA / MLA / 한국식으로 만들어 준다.
 import { saveMemo, flashDone } from '../link.js';
+import { activeTab } from '../ui.js';
 
 let box = null;
 let editing = false;
@@ -27,7 +28,7 @@ function build() {
 }
 
 async function grab() {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const tab = await activeTab();
   if (!tab?.url || !/^https?:/.test(tab.url)) return false;
   Object.assign(state, { title: tab.title || '', url: tab.url, site: '', author: '', date: '' });
   return true;

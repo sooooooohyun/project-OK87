@@ -2,7 +2,7 @@
 // 누르면 명령 버튼이 화면 안쪽으로 펼쳐진다.
 // 명령은 'shimejiCmd' = { mode: 'free'|'stay'|'follow', hiddenUntil } 에 저장하고, 시메지(shimeji.js)가 읽어서 따른다.
 // 버튼을 숨기면 사이드패널 설정 → 캐릭터에서 다시 켤 수 있다.
-// 메뉴 첫 줄은 웹페이지 빠른 기능 3개: 글을 골라 두면 [메모 · 뜻/번역 · 글자 수], 아니면 [스크린샷 · 요약 · 나중에 읽기].
+// 메뉴 첫 줄은 웹페이지 빠른 기능: 글을 골라 두면 [메모 · 형광펜 · 뜻/번역 · 글자 수], 아니면 [스크린샷 · 색 추출 · 요약 · 나중에 읽기 · 드래그 프리].
 (async () => {
   if (window.top !== window) return;
   if (document.getElementById('ok87-fab-host')) return;
@@ -67,7 +67,7 @@
       .toast { position:absolute; width:max-content; max-width:220px; padding:8px 11px;
                background:#ffffff; color:#172238; border:1px solid #e4e9f3; border-radius:10px;
                box-shadow:0 1px 2px rgba(23, 34, 56,.06), 0 8px 24px rgba(23, 34, 56,.10);
-               white-space:pre-wrap; word-break:break-word; animation: in .14s ease-out; }
+               white-space:pre-wrap; word-break:keep-all; overflow-wrap:anywhere; animation: in .14s ease-out; }
       /* 결과 카드 (요약·번역처럼 긴 답): 바깥을 누르면 닫힘 */
       .toast.card { max-width:300px; max-height:300px; overflow:auto; padding:12px 14px; border-radius:12px; line-height:1.55; cursor:text; user-select:text; }
       .toast.card b { display:block; color:#172238; margin-bottom:6px; font-size:13.5px; font-weight:600; }
@@ -75,6 +75,11 @@
       .toast.card li { margin:3px 0; }
       .toast.card li::marker { color:#7b90bb; }
       .toast .meta { display:block; margin-top:8px; font-size:11.5px; color:#5a73a6; }
+      /* 색 추출 결과: 색 칩 + HEX */
+      .toast.color { display:flex; align-items:center; gap:9px; padding:7px 11px 7px 7px; }
+      .toast.color i { width:22px; height:22px; border-radius:6px; background:var(--c); box-shadow: inset 0 0 0 1px rgba(23, 34, 56,.12); flex:none; }
+      .toast.color b { font: 600 13px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing:0; }
+      .toast.color span { color:#5a73a6; font-size:12px; }
     </style>
     <button class="main" title="시메지에게 명령하기 (끌어서 옮기기)"><svg viewBox="0 0 24 24"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1"/></svg></button>
     <div class="menu" hidden>
@@ -286,10 +291,13 @@
     later: '<path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4-6 4V4a1 1 0 0 1 1-1z"/>',
     memo: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
     trans: '<path d="M4 5h9M8.5 3v2M11 5c-.5 4-3 7-7 9M6.5 9c1 2 2.8 3.6 5 4.5"/><path d="M13 21l4-9 4 9M14.4 18h5.2"/>',
-    count: '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>'
+    count: '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>',
+    pick: '<path d="m13.5 6.5 4 4"/><path d="M16.2 3.8a2.3 2.3 0 0 1 3.3 0l.7.7a2.3 2.3 0 0 1 0 3.3l-2.6 2.6-4-4z"/><path d="M13.8 8.2 5.5 16.5 4.5 19.5l3-1 8.3-8.3"/>',
+    hl: '<path d="m9 11-5 5v3.5h3.5l5-5"/><path d="m9 11 6.5-6.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L13 15z"/><path d="M14 20.5h6"/>',
+    free: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"/><path d="M12 15v2"/>'
   };
-  const PAGE_ACTS = [['shot', '스크린샷 메모: 화면 일부를 잘라 메모에 담기'], ['sum', 'AI로 이 페이지 요약'], ['later', '나중에 읽기에 넣기']];
-  const SEL_ACTS = [['memo', '고른 글을 메모에 저장'], ['trans', '뜻 찾기 / 번역'], ['count', '글자 수 세기']];
+  const PAGE_ACTS = [['shot', '스크린샷 메모: 화면 일부를 잘라 메모에 담기'], ['pick', '색 추출: 화면에서 색을 찍으면 HEX 복사'], ['sum', 'AI로 이 페이지 요약'], ['later', '나중에 읽기에 넣기'], ['free', '드래그 프리: 이 사이트의 드래그·복사·우클릭 막힘 풀기 (다음에도 기억)']];
+  const SEL_ACTS = [['memo', '고른 글을 메모에 저장'], ['hl', '형광펜 칠하기 (다시 와도 남아요)'], ['trans', '뜻 찾기 / 번역'], ['count', '글자 수 세기']];
   let selText = '';
   let quickMode = '';
   const pageSelection = () => String(window.getSelection?.() || '').trim();
@@ -300,6 +308,28 @@
     quickMode = mode;
     quick.innerHTML = (mode === 'sel' ? SEL_ACTS : PAGE_ACTS).map(([k, t], i) =>
       `<button data-q="${k}" title="${t}" aria-label="${t}" style="--i:${i}"><svg viewBox="0 0 24 24">${ICON[k]}</svg></button>`).join('');
+    markFree();
+  }
+  // ---- 드래그 프리 (content/dragfree.js 가 'dragFree' 를 보고 실제로 푼다) ----
+  const siteHost = location.hostname.replace(/^www\./, '');
+  let freeOn = false;
+  function markFree() {
+    const b = quick.querySelector('[data-q="free"]');
+    if (b) { b.classList.toggle('on', freeOn); b.setAttribute('aria-pressed', String(freeOn)); }
+  }
+  async function loadFree() {
+    const { dragFree } = await chrome.storage.local.get('dragFree');
+    freeOn = (dragFree?.sites || []).includes(siteHost);
+    markFree();
+  }
+  async function toggleFree() {
+    const { dragFree } = await chrome.storage.local.get('dragFree');
+    const sites = new Set(dragFree?.sites || []);
+    const on = !sites.has(siteHost);
+    if (on) sites.add(siteHost); else sites.delete(siteHost);
+    await chrome.storage.local.set({ dragFree: { ...(dragFree || {}), sites: [...sites] } });
+    freeOn = on; markFree();
+    return on;
   }
   // 메뉴가 열려 있는 동안 글을 새로 고르면 첫 줄이 바뀐다
   let selRaf = 0;
@@ -325,6 +355,33 @@
     const bytes = new TextEncoder().encode(t).length;
     return `공백 포함 ${all.toLocaleString()}자 · 공백 빼고 ${noSpace.toLocaleString()}자\n단어 ${words.toLocaleString()}개 · ${bytes.toLocaleString()}바이트`;
   }
+  // 색 추출: 스포이드로 찍으면 HEX를 복사하고 최근 색에 저장
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch {}
+    const ta = Object.assign(document.createElement('textarea'), { value: t });
+    ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;';
+    root.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    return ok;
+  }
+  function pickColor() {
+    if (!window.EyeDropper) { say('이 크롬 버전에서는 스포이드를 쓸 수 없어요.', 3000); return; }
+    setMenu(false); toast.hidden = true;
+    new window.EyeDropper().open().then(async ({ sRGBHex }) => {
+      const hex = sRGBHex.toLowerCase();
+      const copied = await copyText(hex);
+      send({ type: 'COLOR_SAVE', hex });
+      clearTimeout(toastTimer);
+      toast.className = 'toast color';
+      toast.style.setProperty('--c', hex);
+      toast.innerHTML = '<i></i><b></b><span></span>';
+      toast.querySelector('b').textContent = hex;
+      toast.querySelector('span').textContent = copied ? '복사했어요' : '복사는 못 했어요';
+      toast.hidden = false;
+      toastTimer = setTimeout(() => { toast.hidden = true; }, 2800);
+    }).catch(() => {}); // Esc로 취소
+  }
   let qBusy = false;
   quick.addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-q]');
@@ -332,6 +389,18 @@
     const q = b.dataset.q;
     const text = selText || pageSelection();
     if (q === 'count') { card('글자 수', countText(text)); return; }
+    if (q === 'free') {
+      const on = await toggleFree();
+      say(on ? '이 사이트의 드래그·복사·우클릭을 풀었어요. 다음에 와도 풀려 있어요.' : '이 사이트를 원래대로 돌렸어요.', 3200);
+      return;
+    }
+    if (q === 'pick') { pickColor(); return; } // 스포이드는 누른 그 순간에 열어야 해서 기다리지 않고 바로
+    if (q === 'hl') {
+      const r = await window.__ok87pt?.highlight?.();
+      setMenu(false);
+      say(r?.reply || '페이지를 새로고침(F5)한 뒤 다시 해 주세요.', 2600);
+      return;
+    }
     qBusy = true; b.classList.add('busy');
     try {
       if (q === 'shot') {
@@ -429,6 +498,7 @@
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.settings || changes.panelOpen) updateVisibility();
     if (changes.shimejiCmd) updateButtons();
+    if (changes.dragFree) loadFree();
     // 다른 탭에서 옮긴 위치만 따라간다 (이 탭에서 방금 저장한 건 무시해야 안착 모션이 끊기지 않음)
     if (changes.fabPos?.newValue && JSON.stringify(changes.fabPos.newValue) !== saving) {
       pos = normalize(changes.fabPos.newValue); place(pos, true);
@@ -436,4 +506,5 @@
   });
   updateVisibility();
   updateButtons();
+  loadFree();
 })().catch((err) => console.warn('[Ok87] 시메지 버튼 오류:', err));

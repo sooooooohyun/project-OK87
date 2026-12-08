@@ -134,7 +134,7 @@
       showOurs(hidden);
       busy = false;
       const r = { x: innerWidth / 2 - 150, y: 70, w: 300, h: 0 };
-      if (res?.attached) toast('메모에 스크린샷을 붙였어요!');
+      if (res?.attached) toast(res.toast || '메모에 스크린샷을 붙였어요!');
       else if (res?.ok) askNote(r, res);
       else toast(res?.reason || '캡처하지 못했어요. 페이지를 새로고침하고 다시 해 주세요.');
     }
@@ -150,7 +150,7 @@
       } catch { res = null; }
       showOurs(hidden);
       busy = false;
-      if (res?.attached) toast('메모에 스크린샷을 붙였어요!');
+      if (res?.attached) toast(res.toast || '메모에 스크린샷을 붙였어요!');
       else if (res?.ok) askNote(r, res);
       else toast(res?.reason || '캡처하지 못했어요. 확장 프로그램을 새로고침했다면 페이지도 새로고침해 주세요.');
     }

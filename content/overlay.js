@@ -39,12 +39,12 @@ if (window.top === window) {
       </style>
       <div class="wrap">
         <div class="face"><svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="#a3b3d2" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1M2.5 12v2.5M21.5 12v2.5"/></svg></div>
-        <div class="say">일하자!</div>
+        <div class="say">……</div>
         <div class="info"></div>
         <button class="release">오늘만 해제</button>
       </div>`;
     root.querySelector('.info').textContent =
-      `오늘 ${limit.site} 시간(${store.todayLimit(limit)}분)을 다 썼어요.`;
+      `[경고] 허용 시간 초과. 금일 ${limit.site} 허용 ${store.todayLimit(limit)}분을 모두 사용했습니다.`;
     root.querySelector('.release').onclick = async () => {
       const released = await store.loadReleased();
       released[limit.site] = todayStr();
@@ -93,11 +93,14 @@ if (window.top === window) {
           <div class="face"><svg viewBox="0 0 24 24" width="72" height="72" fill="none" stroke="#a3b3d2" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1M2.5 12v2.5M21.5 12v2.5"/></svg></div>
           <div class="say"></div>
           <div class="info"></div>
-          <button class="need">이 사이트는 공부·일에 필요해요 (이번 집중만 열기)</button>
+          <button class="need">업무에 필요한 사이트입니다 (이번 집중만 열기)</button>
           <button class="pause">${FOCUS_PAUSE_MINUTES}분만 풀기</button>
         </div>`;
       root.querySelector('.say').textContent = FOCUS_LINES.block;
       root.querySelector('.need').onclick = async () => {
+        // 긴 글 집중 모드의 "다른 페이지 막기"면 이 사이트만 열어 둔다
+        const { strictFocus } = await chrome.storage.local.get('strictFocus');
+        if (focusBox?.strict && strictFocus) { await chrome.storage.local.set({ strictFocus: { ...strictFocus, allow: [...(strictFocus.allow || []), host] } }); return; }
         const r = await chrome.runtime.sendMessage({ type: 'FOCUS_ALLOW', host }).catch(() => null);
         if (r?.reply) root.querySelector('.info').textContent = r.reply;
       };
@@ -108,7 +111,7 @@ if (window.top === window) {
       document.querySelectorAll('video, audio').forEach((m) => { try { m.pause(); } catch {} });
     }
     const left = Math.max(1, Math.ceil((pomodoro.endsAt - Date.now()) / 60000));
-    focusBox.info.textContent = `${pomodoro.task ? `"${pomodoro.task}" ` : ''}집중 시간이 ${left}분 남았어요.`;
+    focusBox.info.textContent = `${pomodoro.task ? `"${pomodoro.task}" ` : ''}집중 모드 진행 중. 잔여 ${left}분.`;
   }
 
   function hideFocus() {
@@ -118,18 +121,23 @@ if (window.top === window) {
 
   async function checkFocus() {
     clearTimeout(focusTimer);
-    const { pomodoro, settings, focusPause } = await chrome.storage.local.get(['pomodoro', 'settings', 'focusPause']);
+    const { pomodoro, settings, focusPause, strictFocus, timer } = await chrome.storage.local.get(['pomodoro', 'settings', 'focusPause', 'strictFocus', 'timer']);
     const on = settings?.focusBlock !== false;
     const working = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
     const paused = focusPause?.until > Date.now();
     const allowed = (pomodoro?.allow || []).some((s) => store.matchSite(host, s)); // 이번 집중 동안만 열어 둔 사이트
-    if (on && working && !paused && !allowed && FOCUS_BLOCK_SITES.some((s) => store.matchSite(host, s))) {
-      showFocus(pomodoro);
+    // 긴 글 집중 모드에서 "다른 웹페이지 막기"를 골랐으면: 딴짓 사이트만이 아니라 모든 웹페이지를 덮는다
+    const strictRun = strictFocus?.until > Date.now() && (strictFocus.kind === 'timer' ? timer?.endsAt > Date.now() : working);
+    const strict = strictRun && !paused && !(strictFocus.allow || []).some((s) => store.matchSite(host, s));
+    if (strict || (on && working && !paused && !allowed && FOCUS_BLOCK_SITES.some((s) => store.matchSite(host, s)))) {
+      if (focusBox && focusBox.strict !== strict) hideFocus();
+      showFocus(strict ? { endsAt: strictFocus.kind === 'timer' ? timer.endsAt : pomodoro.endsAt, task: strictFocus.task } : pomodoro);
+      focusBox.strict = strict;
       focusTimer = setTimeout(() => checkFocus().catch(() => {}), 30000); // 남은 시간 표시 갱신
     } else {
       hideFocus();
       // 잠깐 풀기가 끝나면 다시 덮기
-      if (on && working && paused) focusTimer = setTimeout(() => checkFocus().catch(() => {}), focusPause.until - Date.now() + 500);
+      if ((on && working && paused) || (strictRun && paused)) focusTimer = setTimeout(() => checkFocus().catch(() => {}), focusPause.until - Date.now() + 500);
     }
   }
 
@@ -146,7 +154,7 @@ if (window.top === window) {
 
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.limits || changes.released || (changes.usage && hasLimits)) check().catch(() => {});
-    if (changes.pomodoro || changes.settings || changes.focusPause) checkFocus().catch(() => {});
+    if (changes.pomodoro || changes.settings || changes.focusPause || changes.strictFocus || (changes.timer && !changes.timer.newValue)) checkFocus().catch(() => {});
   });
   checkFocus().catch(() => {});
   check();

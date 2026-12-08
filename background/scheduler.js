@@ -3,9 +3,11 @@
 // 상태(오늘 이미 보낸 알림 등)는 전부 chrome.storage.local에 둔다.
 import { initTracker, update as updateTracker } from '../modules/limiter/tracker.js';
 import { getSettings } from '../config/settings.js';
-import { TRIGGER_LINES, FEED_LINES, TIMER_LINES, POMODORO_LINES } from '../config/fallback-lines.js';
+import { userNameOf } from '../config/user-name.js';
+import { TRIGGER_LINES, FEED_LINES, TIMER_LINES, POMODORO_LINES, NOTIFY_LINES } from '../config/fallback-lines.js';
+import { notify } from './notify.js';
 import { PET_HUNGRY_ALERT } from '../config/defaults.js';
-import { shouldAlertHungry, dropSnack } from '../modules/pet/store.js';
+import { shouldAlertHungry, dropSnack, loadPet, levelOf, dailyVisit } from '../modules/pet/store.js';
 import { loadHabits } from '../modules/habits/store.js';
 import { PACKING_TEMPLATES, weatherItems } from '../config/templates.js';
 import { forecastFor } from '../modules/weather/service.js';
@@ -34,7 +36,7 @@ const MORNING_UNTIL = '12:00'; // 아침 인사는 이 시각 전까지만
 export async function speak(text, choices = []) {
   await chrome.storage.local.set({ pendingMessage: { text, choices, at: Date.now() } });
   chrome.action.setBadgeText({ text: '!' }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ color: '#e05a5a' }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: '#3b5287' }).catch(() => {});
 }
 
 export async function clearSpeech() {
@@ -61,11 +63,17 @@ function nowMin() {
 export async function checkTriggers() {
   // 자리에 없으면 말 걸지 않는다
   const state = await chrome.idle.queryState(60).catch(() => 'active');
-  if (state !== 'active') return;
-
   const { triggers: t } = await getSettings();
   const now = nowMin();
   const today = todayStr();
+  // 오늘 처음 자리에 있으면: 접속 기록 (호감도는 조용히 오른다)
+  if (state === 'active') dailyVisit().catch(() => {});
+  // 자리를 비웠어도 일정 시작 전 알림은 크롬 알림으로만 보낸다 (돌아오면 윈도우 알림 센터에 남아 있음)
+  if (state !== 'active') {
+    const item = t.scheduleBefore.on && await nextSoon(t, now, today);
+    if (item) await notifyBefore(item, now);
+    return;
+  }
   // 포모도로 집중 중에는 조용히 (일정 시작 전 알림만 한다)
   const { pomodoro } = await chrome.storage.local.get('pomodoro');
   const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
@@ -81,12 +89,18 @@ export async function checkTriggers() {
       // 마감이 오늘이거나 내일인 일 (남은 날 계산은 코드)
       for (const td of todos.filter((x) => x.deadline && !x.done)) {
         const n = daysBetween(today, td.date);
-        if (n === 0 || n === 1) extra.push(`"${td.text}" 마감이 ${n === 0 ? '오늘' : '내일'}이에요.`);
+        if (n === 0 || n === 1) extra.push(`[알림] "${td.text}" 마감 ${n === 0 ? '금일' : '내일'}입니다.`);
       }
       // 오늘 챙길 준비물
       const packs = todos.filter((x) => x.date === today && !x.done && x.text.startsWith('🎒'));
-      if (packs.length) extra.push(`오늘 챙길 준비물이 ${packs.length}개 있어요.`);
-      return speak([TRIGGER_LINES.morning, ...extra, TRIGGER_LINES.condition].join('\n'), [
+      if (packs.length) extra.push(`금일 준비물 ${packs.length}건 확인 필요.`);
+      const morning = TRIGGER_LINES.morning(await stageNow(), {
+        ...(await morningSeen(today, now)),
+        schedules: schedulesOn(await loadSchedules(), today).length,
+        todos: todos.filter((x) => x.date === today && !x.done).length,
+        name: await userNameOf(await getSettings())
+      });
+      return speak([morning, ...extra, TRIGGER_LINES.condition].join('\n'), [
         { label: '좋아요', action: 'mood:good' },
         { label: '보통', action: 'mood:ok' },
         { label: '피곤해요', action: 'mood:tired' }
@@ -96,23 +110,10 @@ export async function checkTriggers() {
 
   // 2) 일정·시간 있는 할 일 시작 전
   if (t.scheduleBefore.on) {
-    const soon = [];
-    {
-      for (const s of schedulesOn(await loadSchedules(), today)) {
-        if (s.start) soon.push({ key: `sch:${s.id}`, title: s.title, start: s.start });
-      }
-    }
-    {
-      const { todos = [] } = await chrome.storage.local.get('todos');
-      for (const td of todos) {
-        if (td.date === today && td.time && !td.done) soon.push({ key: `todo:${td.id}`, title: td.text, start: td.time });
-      }
-    }
-    for (const item of soon) {
-      const left = timeToMin(item.start) - now;
-      if (left > 0 && left <= t.scheduleBefore.minutes && await firedOnce(`before:${item.key}`)) {
-        return speak(TRIGGER_LINES.before(item.title, item.start, left));
-      }
+    const item = await nextSoon(t, now, today);
+    if (item) {
+      await notifyBefore(item, now);
+      return speak(TRIGGER_LINES.before(item.title, item.start, timeToMin(item.start) - now));
     }
   }
 
@@ -123,14 +124,16 @@ export async function checkTriggers() {
       const ratio = usedSeconds(usage, l.site) / (todayLimit(l) * 60);
       if (ratio * 100 >= t.limitWarn.percent && ratio < 1 && await firedOnce(`limit:${l.site}`)) {
         const left = Math.max(1, Math.round(todayLimit(l) * (1 - ratio)));
-        return speak(TRIGGER_LINES.limitWarn(l.site, left));
+        return speak(TRIGGER_LINES.limitWarn(l.site, left, usedSeconds(usage, l.site) / 60));
       }
     }
   }
 
   // 4) 배고픔: 많이 배고프면 밥 달라고 하기 (포모도로 집중 중에는 조용히)
   if (!focusing && await shouldAlertHungry(PET_HUNGRY_ALERT)) {
-    return speak(FEED_LINES.hungry, [{ label: '간식 놓아 주기', action: 'pet:feed' }]);
+    const pet = await loadPet();
+    const hours = (Date.now() - (pet.lastFedAt || Date.now())) / 3600000;
+    return speak(FEED_LINES.hungry(levelOf(pet.affection).index, hours), [{ label: '간식 놓아 주기', action: 'pet:feed' }]);
   }
 
   // 5) 저녁: 하루 마무리 리포트 + 이월 제안 + 내일 준비 묻기
@@ -145,6 +148,43 @@ export async function checkTriggers() {
   }
 }
 
+// 곧 시작하는 일정·시간 있는 할 일 하나 (보낸 적 없는 것만. 고르면 보냄으로 기록)
+async function nextSoon(t, now, today) {
+  const soon = [];
+  for (const s of schedulesOn(await loadSchedules(), today)) {
+    if (s.start) soon.push({ key: `sch:${s.id}`, title: s.title, start: s.start });
+  }
+  const { todos = [] } = await chrome.storage.local.get('todos');
+  for (const td of todos) {
+    if (td.date === today && td.time && !td.done) soon.push({ key: `todo:${td.id}`, title: td.text, start: td.time });
+  }
+  for (const item of soon) {
+    const left = timeToMin(item.start) - now;
+    if (left > 0 && left <= t.scheduleBefore.minutes && await firedOnce(`before:${item.key}`)) return item;
+  }
+  return null;
+}
+
+async function notifyBefore(item, now) {
+  const n = NOTIFY_LINES.before(item.title, item.start, timeToMin(item.start) - now);
+  await notify('schedule', n.title, n.message).catch(() => {});
+}
+
+// 지금 호감도 단계 0~3
+async function stageNow() {
+  return loadPet().then((p) => levelOf(p.affection).index).catch(() => 0);
+}
+
+// 아침 인사 때 접속 시각 기록 + 어제와 비교 (분 단위, 어제 기록 없으면 diff = null)
+async function morningSeen(today, nowMin) {
+  const { morningSeen: prev } = await chrome.storage.local.get('morningSeen');
+  const yesterday = addDays(today, -1);
+  const diff = prev?.date === yesterday && typeof prev.min === 'number' ? nowMin - prev.min : null;
+  await chrome.storage.local.set({ morningSeen: { date: today, min: nowMin } });
+  const time = `${String(Math.floor(nowMin / 60)).padStart(2, '0')}:${String(nowMin % 60).padStart(2, '0')}`;
+  return { time, diff };
+}
+
 // 하루 마무리 리포트 (숫자는 전부 코드가 센다)
 export async function buildDailyReport() {
   const today = todayStr();
@@ -152,11 +192,11 @@ export async function buildDailyReport() {
   const mine = todos.filter((x) => x.date === today);
   const done = mine.filter((x) => x.done).length;
   const left = mine.filter((x) => !x.done && !x.deadline);
-  const lines = [`오늘 마무리: 할 일 ${mine.length}개 중 ${done}개 끝냈어요.`];
+  const lines = [`금일 마무리: 할 일 ${mine.length}건 중 ${done}건 처리.${mine.length ? ` 처리율 ${Math.round((done / mine.length) * 100)}%입니다.` : ''}`];
   if (usage?.date === today) {
     const top = Object.entries(usage.domains || {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
       .filter(([, sec]) => sec >= 60);
-    if (top.length) lines.push('많이 본 사이트: ' + top.map(([h, sec]) => `${h} ${Math.round(sec / 60)}분`).join(', '));
+    if (top.length) lines.push('사용 시간 상위: ' + top.map(([h, sec]) => `${h} ${Math.round(sec / 60)}분`).join(', '));
   }
   // 습관 체크 (켜져 있을 때만)
   {
@@ -164,11 +204,11 @@ export async function buildDailyReport() {
     const notYet = habits.filter((h) => !h.days.includes(today));
     if (habits.length) {
       lines.push(notYet.length
-        ? `습관 ${habits.length}개 중 ${notYet.length}개가 남았어요 (${notYet.slice(0, 3).map((h) => h.text).join(', ')}).`
-        : `오늘 습관 ${habits.length}개 다 했어요!`);
+        ? `습관 ${habits.length}건 중 ${notYet.length}건 미기록 (${notYet.slice(0, 3).map((h) => h.text).join(', ')}).`
+        : `습관 ${habits.length}건 전부 기록되었습니다.`);
     }
   }
-  if (left.length) lines.push(`못 끝낸 ${left.length}개(${left.slice(0, 3).map((x) => x.text).join(', ')})는 내일로 옮길까요?`);
+  if (left.length) lines.push(`미처리 ${left.length}건(${left.slice(0, 3).map((x) => x.text).join(', ')}). 내일로 이월하시겠습니까?`);
   lines.push(TRIGGER_LINES.evening);
   return { text: lines.join('\n'), leftCount: left.length };
 }
@@ -183,7 +223,7 @@ async function tickVocab() {
   const n = (await dueWords()).length;
   if (!n) return;
   await chrome.storage.local.set({ vocabRemind: today });
-  await speak(`오늘 복습할 단어가 ${n}개 있어요. 5분만 해 볼까요?`, [
+  await speak(`[알림] 금일 복습 단어 ${n}개. 5분이면 처리됩니다.`, [
     { label: '복습하기', action: 'vocab:review' }, { label: '단어 퀴즈', action: 'quiz:vocab' }, { label: '나중에', action: 'none' }
   ]);
 }
@@ -217,7 +257,7 @@ export async function handleChoice(action) {
       const real = await startTimer(sec);
       return { reply: TIMER_LINES.started('', formatDuration(real)) };
     }
-    return { reply: '알겠어요! 필요하면 또 불러 주세요.' };
+    return { reply: '확인. 필요하시면 부르십시오.' };
   }
   if (action.startsWith('mood:')) {
     const mood = action.slice(5);
@@ -231,7 +271,7 @@ export async function handleChoice(action) {
     const moved = todos.map((x) => (x.date === today && !x.done && !x.deadline ? { ...x, date: tomorrow } : x));
     const n = moved.filter((x, i) => x.date !== todos[i].date).length;
     await chrome.storage.local.set({ todos: moved });
-    return { reply: `${n}개를 내일로 옮겼어요. 푹 쉬어요!` };
+    return { reply: `${n}건 내일로 이월했습니다. …충분히 쉬십시오.` };
   }
   // 지난 할 일·일정 정리 (패널을 열 때 물어봄)
   if (action === 'past:delete' || action === 'past:carry') {

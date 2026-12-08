@@ -5,9 +5,9 @@
 //  saveMemo(text, extra)          → 메모로 저장
 import { loadMemos, addMemo } from './memo/store.js';
 import { icon } from '../ui/icons.js';
+import { esc } from './ui.js';
 
 const inbox = new Map();
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function sendTo(id, data = null) {
   if (data) inbox.set(id, data);

@@ -1,7 +1,7 @@
 // AI를 부르지 않고 코드로 바로 답하는 기본 대화 (AI 사용량 줄이기)
 // 여기서 못 알아들으면 null을 돌려주고, 그때만 Gemini를 부른다.
 // 답의 모양은 AI 응답과 같다: { intent, reply, todos, schedules, limits, actions }
-import { todayStr, addDays, formatKo, validTime } from '../modules/date-utils.js';
+import { todayStr, addDays, formatKo, validTime, daysBetween, timeToMin } from '../modules/date-utils.js';
 import { schedulesOn } from '../modules/schedule/store.js';
 import { describeWeather } from '../modules/weather/codes.js';
 import { normalizeSite } from '../modules/limiter/store.js';
@@ -24,18 +24,52 @@ import { ddayLabel } from '../modules/dday/store.js';
 const NO_BODY = ['포모', '그만', '오늘', '날씨', '나중에', '밥', '도움', '타이머', '단어장', '디데이', '계산', '단위', '퀴즈',
   '투두', '일정', '메모', '습관', '준비물', '오늘의단어', '복습', '오답노트', '공부기록', '글자수', '출처', '요약',
   '볼륨', '음소거', '시간제한', '다크', '라이트', '자동테마', '페이지다크', '탭정리', '북마크', '세션', '다운로드', '시메지',
-  '환율', '사전', '번역', '열기', '켜기', '끄기', '스크린샷'];
+  '환율', '사전', '번역', '열기', '켜기', '끄기', '스크린샷', '즐찾', '색', '읽기모드', '드래그프리', '형광펜', '클립보드', '리포트', '패턴',
+  '마인드맵', '표', '그림', '긴글', '메일', '메일정리'];
 // /열기 처럼 카드만 여는 명령어 → 모듈과 안내 말
 const OPEN_ONLY = {
-  준비물: ['packing', '준비물 체크를 열었어요.'], 오답노트: ['wrongnote', '오답노트예요. 틀린 문제를 적어 두면 퀴즈로 다시 풀 수 있어요.'],
-  출처: ['cite', '출처 만들기를 열었어요. "지금 페이지로"를 누르면 바로 만들어져요.'], 탭정리: ['tabs', '탭 정리예요. 어떻게 정리할지 골라 주세요.'],
-  북마크: ['bookmarks', '북마크 정리예요. 중복 찾기, 폴더 정리 중에 골라 주세요.'], 세션: ['sessions', '지금 열린 탭을 이름 붙여 저장할 수 있어요.'],
-  다운로드: ['downloads', '"살펴보기"를 누르면 정리할 만한 파일을 찾아 드려요.'], 환율: ['exchange', '환율 계산기를 열었어요.'],
-  사전: ['dictionary', '찾을 단어를 넣어 주세요.'], 번역: ['dictionary', '번역할 문장을 넣어 주세요.'],
-  투두: ['todo', '할 일 카드를 열었어요.'], 일정: ['schedule', '일정 카드를 열었어요.'], 메모: ['memo', '메모 카드를 열었어요.'],
-  습관: ['habits', '습관 체크를 열었어요.'], 시간제한: ['limiter', '사이트 시간 제한이에요. "/시간제한 유튜브 30분"처럼 써도 돼요.']
+  준비물: ['packing', '준비물 체크를 열었습니다.'], 오답노트: ['wrongnote', '오답노트입니다. 틀린 문제를 적어 두면 퀴즈로 다시 풀 수 있습니다.'],
+  출처: ['cite', '출처 만들기를 열었습니다. "지금 페이지로"를 누르면 바로 만들어집니다.'], 탭정리: ['tabs', '탭 정리입니다. 어떻게 정리할지 고르십시오.'],
+  북마크: ['bookmarks', '북마크 정리입니다. 중복 찾기, 폴더 정리 중에 고르십시오.'], 세션: ['sessions', '지금 열린 탭을 이름 붙여 저장할 수 있습니다.'],
+  다운로드: ['downloads', '"살펴보기"를 누르면 정리할 만한 파일을 찾아 드립니다.'], 환율: ['exchange', '환율 계산기를 열었습니다.'],
+  사전: ['dictionary', '찾을 단어를 넣으십시오.'], 번역: ['dictionary', '번역할 문장을 넣으십시오.'],
+  투두: ['todo', '할 일 카드를 열었습니다.'], 일정: ['schedule', '일정 카드를 열었습니다.'], 메모: ['memo', '메모 카드를 열었습니다.'],
+  습관: ['habits', '습관 체크를 열었습니다.'], 시간제한: ['limiter', '사이트 시간 제한입니다. "/시간제한 유튜브 30분"처럼 쓰셔도 됩니다.']
 };
 const featureName = (id) => FEATURE_WORDS[id]?.[0] || id;
+
+// ---- 즐겨찾기 (기능 판의 별 탭) : AI 없이 넣고 빼기 ----
+// "메모 즐찾 추가", "타이머랑 계산기 즐겨찾기에 넣어 줘", "메모 즐찾 빼", "/즐찾 메모", "/즐찾" (목록)
+const FAV_WORD = /즐찾|즐겨\s*찾기|별표/;
+const FAV_OFF = /(빼|삭제|지워|지우|해제|취소|제거|없애)/;
+const FAV_LIST = /^(목록|리스트|보여\s*줘|보기|뭐|뭐야|뭐\s*있어)?\??$/;
+const FAV_EXTRA = { summary: ['요약', '페이지요약', 'summary'] };
+function favFeatures(body) {
+  const words = { ...FEATURE_WORDS, ...FAV_EXTRA };
+  const found = [];
+  const rest = body.replace(FAV_WORD, ' ').replace(/[,，·/]|그리고|이랑|랑|하고|및/g, ' ');
+  const toks = rest.split(/\s+/).filter(Boolean);
+  const cands = [...toks, ...toks.slice(1).map((x, i) => toks[i] + x)]; // "할 일"처럼 띄어 쓴 이름도
+  for (let tok of cands) {
+    tok = tok.replace(/(을|를|은|는|이|가|도|좀|에서|에|으로|로|해줘|해\s*줘|해둬|해놔|하기|해)$/, '').replace(/(을|를|은|는|도|에)$/, '').toLowerCase();
+    for (const [id, ws] of Object.entries(words)) {
+      if (ws.some((w) => w.replace(/\s+/g, '').toLowerCase() === tok) && !found.includes(id)) found.push(id);
+    }
+  }
+  return found;
+}
+function favIntent(body, { slash = false } = {}) {
+  const b = body.trim();
+  if (slash && FAV_LIST.test(b)) return answer('chat', '', { actions: ['set:fav:list'] });
+  const ids = favFeatures(b);
+  if (!ids.length) {
+    if (!slash && !/즐찾/.test(b)) return null; // "즐겨찾기 정리" 같은 건 브라우저 북마크 쪽으로
+    if (!slash && /^(즐찾|즐찾\s*(목록|보여\s*줘|뭐\s*있어)\??)$/.test(b)) return answer('chat', '', { actions: ['set:fav:list'] });
+    return slash ? answer('chat', '어떤 기능인지 몰라요. 예: /즐찾 메모, /즐찾 빼기 타이머') : null;
+  }
+  const mode = FAV_OFF.test(b) ? 'off' : 'on';
+  return answer('chat', '', { actions: [`set:fav:${ids.join(',')}:${mode}`] });
+}
 
 // 시간 범위를 나타내는 말 ("9시~4시40분", "9시부터 4시까지", "9시-11시")
 const RANGE = /~|∼|-|부터|에서/;
@@ -134,10 +168,10 @@ function parseDatedItems(body) {
       if (t2.time) {
         end = t2.time;
         // 끝이 시작보다 이르면 오후로 본다 ("9시~4시40분" → 16:40)
-        if (timeToMinutes(end) <= timeToMinutes(t1.time) && timeToMinutes(end) < 12 * 60) {
+        if (timeToMin(end) <= timeToMin(t1.time) && timeToMin(end) < 12 * 60) {
           end = `${String(Number(end.slice(0, 2)) + 12).padStart(2, '0')}${end.slice(2)}`;
         }
-        if (timeToMinutes(end) <= timeToMinutes(t1.time)) end = '';
+        if (timeToMin(end) <= timeToMin(t1.time)) end = '';
         rest = t2.rest;
       }
     }
@@ -147,11 +181,6 @@ function parseDatedItems(body) {
     items.push({ date, endDate, time: t1.time, end, title });
   }
   return { items, unsure };
-}
-
-function timeToMinutes(hhmm) {
-  const [h, m] = String(hhmm).split(':').map(Number);
-  return h * 60 + m;
 }
 
 // 여행·시험·면접 같은 말이 있으면 준비물 목록을 만들어 줄지 묻는다
@@ -193,12 +222,12 @@ async function slashCommand(t, ctx) {
   if (!cmd) {
     // 짧게 한마디 + 비슷한 명령어 칩 + "명령어 참조 ›" (누르면 패널에서 명령어 목록이 옆으로 밀려 들어옴)
     const near = nearCommands(m[1]).slice(0, 2);
-    return answer('chat', '모르는 명령어예요.', {
+    return answer('chat', '모르는 명령어입니다.', {
       choices: [...near.map((n) => ({ label: '/' + n, action: `panel:fill:${n}` })), { label: '명령어 참조 ›', action: 'panel:cmdref' }]
     });
   }
   const id = cmd.names[0];
-  if (!NO_BODY.includes(id) && !body) return answer('chat', `이렇게 써 주세요: ${cmd.hint}`);
+  if (!NO_BODY.includes(id) && !body) return answer('chat', `이렇게 쓰십시오: ${cmd.hint}`);
   if (!body && OPEN_ONLY[id]) return answer(OPEN_ONLY[id][0], OPEN_ONLY[id][1]);
   if (id === '다크') return answer('chat', '', { actions: ['theme:dark'] });
   if (id === '라이트') return answer('chat', '', { actions: ['theme:light'] });
@@ -208,11 +237,11 @@ async function slashCommand(t, ctx) {
     return answer('chat', '', { actions: [/(전부|모든|전체|다)/.test(body) ? `pagedark:all:${off ? 'off' : 'on'}` : `pagedark:site:${off ? 'off' : 'on'}`] });
   }
   if (id === '볼륨') {
-    if (!body) return answer('volume', '탭 볼륨 카드를 열었어요. 막대를 밀어서 세세하게 맞춰 보세요!');
+    if (!body) return answer('volume', '탭 볼륨 카드를 열었습니다. 막대를 밀어서 세세하게 맞추십시오.');
     const d = /^([+-])\s*(\d{1,3})\s*%?$/.exec(body);
     if (d) return answer('volume', '', { actions: [`vol:delta:${d[1] === '-' ? -Number(d[2]) : Number(d[2])}|`] });
     if (/^\d{1,3}\s*%?$/.test(body)) return answer('volume', '', { actions: [`vol:set:${parseInt(body, 10)}|`] });
-    return volumeIntent(`볼륨 ${body}`) || answer('volume', '이렇게 써 주세요: /볼륨 30, /볼륨 +10, /볼륨 원래대로');
+    return volumeIntent(`볼륨 ${body}`) || answer('volume', '이렇게 쓰십시오: /볼륨 30, /볼륨 +10, /볼륨 원래대로');
   }
   if (id === '음소거') return answer('volume', '', { actions: [/(풀|해제|끄|꺼|취소)/.test(body) ? 'vol:unmute:0|' : 'vol:mute:0|'] });
   if (id === '요약') return answer('chat', '', { panel: 'summarize' });
@@ -220,7 +249,7 @@ async function slashCommand(t, ctx) {
   if (id === '복습') return answer('vocab', '', { actions: ['vocab:review'] });
   if (id === '공부기록') return answer('studylog', '', { actions: ['study:report'] });
   if (id === '글자수') {
-    if (!body) return answer('charcount', '글자 수 세기를 열었어요. 글을 붙여 넣거나 "/글자수 내용"처럼 써 주세요.');
+    if (!body) return answer('charcount', '글자 수 세기를 열었습니다. 글을 붙여 넣거나 "/글자수 내용"처럼 쓰십시오.');
     const all = [...body].length;
     const noSpace = [...body.replace(/\s/g, '')].length;
     const words = body.trim().split(/\s+/).filter(Boolean).length;
@@ -229,7 +258,7 @@ async function slashCommand(t, ctx) {
   }
   if (id === '시간제한') {
     const r = await localAnswer(`${body} 제한`, { ...ctx, activeModules: ['limiter'] });
-    return r || answer('limiter', '이렇게 써 주세요: /시간제한 유튜브 30분');
+    return r || answer('limiter', '이렇게 쓰십시오: /시간제한 유튜브 30분');
   }
   if (id === '탭정리' || id === '북마크' || id === '세션' || id === '다운로드' || id === '준비물' || id === '오답노트' || id === '출처') {
     return answer(OPEN_ONLY[id][0], OPEN_ONLY[id][1]);
@@ -237,22 +266,32 @@ async function slashCommand(t, ctx) {
   if (id === '시메지') {
     const show = /(켜|보이|나와|불러|다시)/.test(body);
     const hide = /(숨|끄|꺼|치워|없애|가)/.test(body);
-    if (!show && !hide) return answer('chat', '이렇게 써 주세요: /시메지 숨기기, /시메지 보이기');
+    if (!show && !hide) return answer('chat', '이렇게 쓰십시오: /시메지 숨기기, /시메지 보이기');
     return answer('chat', '', { actions: [`set:shimeji:${show && !hide ? 'on' : 'off'}`] });
   }
+  if (id === '메일') return answer('mail', '메일 카드를 열었습니다.');
+  if (id === '메일정리') return answer('mail', '받은편지함을 확인하겠습니다.', { actions: ['mail:sort'] });
+  if (id === '즐찾') return favIntent(body, { slash: true });
+  if (id === '색') return colorAnswer();
+  if (id === '읽기모드') return answer('chat', '', { actions: ['reader:toggle'] });
+  if (id === '드래그프리') return answer('chat', '', { actions: [`dragfree:site:${/(끄|꺼|해제|원래|되돌|그만)/.test(body) ? 'off' : body ? 'on' : 'toggle'}`] });
+  if (id === '형광펜') return /(모아|모으|메모|합쳐)/.test(body) ? answer('highlights', '', { actions: ['hl:memo'] }) : answer('highlights', '칠한 문장 모음입니다.');
+  if (id === '클립보드') return answer('clipboard', '최근에 복사한 글입니다. 누르면 다시 복사됩니다.');
+  if (id === '리포트') return answer('report', '', { actions: ['report:today'] });
+  if (id === '패턴') return answer('report', '', { actions: ['pattern:line'] });
   if (id === '열기' || id === '켜기' || id === '끄기') {
     const f = featureFromWord(body);
     if (!f) return answer('chat', `어떤 기능인지 몰라요. 예: ${cmd.hint}\n기능: ${Object.values(FEATURE_WORDS).map((w) => w[0]).join(', ')}`);
-    if (id === '열기') return answer(f, `${featureName(f)} 카드를 열었어요.`);
+    if (id === '열기') return answer(f, `${featureName(f)} 카드를 열었습니다.`);
     return answer('chat', '', { actions: [`set:pin:${f}:${id === '켜기' ? 'on' : 'off'}`] });
   }
   if (id === '도움') {
     const groups = [...new Set(SLASH_COMMANDS.map((c) => c.g))];
-    return answer('chat', '명령어 목록이에요. (영어 이름도 돼요)\n' + groups.map((g) => `[${g}] ` + SLASH_COMMANDS.filter((c) => c.g === g).map((c) => '/' + c.names[0]).join(' ')).join('\n'));
+    return answer('chat', '명령어 목록입니다. (영어 이름도 됩니다)\n' + groups.map((g) => `[${g}] ` + SLASH_COMMANDS.filter((c) => c.g === g).map((c) => '/' + c.names[0]).join(' ')).join('\n'));
   }
   if (id === '투두') {
     const items = body.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 10);
-    return answer('todo', `할 일 ${items.length}개 넣었어요! 틀렸으면 ✕로 지워 주세요.`, {
+    return answer('todo', `할 일 ${items.length}개 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
       todos: items.map((text) => ({ date: todayStr(), time: '', text }))
     });
   }
@@ -260,10 +299,10 @@ async function slashCommand(t, ctx) {
     // 반복 일정(매주, 2주마다 등)은 AI가 고정 일정으로 넣는다. 키가 없으면 직접 추가를 안내
     if (/매주|마다|격주|매일|평일마다/.test(body)) {
       if (ctx.hasKey) return null;
-      return answer('schedule', '반복 일정은 일정 카드의 "직접 추가"에서 요일을 골라 넣어 주세요. (키를 넣으면 대화로도 돼요)');
+      return answer('schedule', '반복 일정은 일정 카드의 "직접 추가"에서 요일을 골라 넣으십시오. (키를 넣으면 대화로도 됩니다)');
     }
     const { items, unsure } = parseDatedItems(body);
-    if (!items.length) return answer('chat', `이렇게 써 주세요: ${cmd.hint}`);
+    if (!items.length) return answer('chat', `이렇게 쓰십시오: ${cmd.hint}`);
     // 코드가 확신하지 못하면 키가 있을 때 AI에게 넘긴다 (키가 없으면 읽은 대로 넣는다)
     if (unsure && ctx.hasKey) return null;
     const multi = items.filter((s) => s.endDate);
@@ -277,11 +316,11 @@ async function slashCommand(t, ctx) {
     for (const s of items) {
       const p = packingChoice(s);
       if (!p) continue;
-      ask = `\n\n"${s.title}" 챙길 목록 만들어 줄까요?`;
+      ask = `\n\n"${s.title}" 준비물 목록을 만드시겠습니까?`;
       choices.push({ label: '응, 만들어 줘', action: `pack:${p.tpl}|${s.date}|${p.place}` }, { label: '괜찮아', action: 'none' });
       break;
     }
-    return answer(multi.length ? 'schedule' : 'todo', `일정 ${items.length}개 넣었어요! 틀렸으면 ✕로 지워 주세요.\n${lines}${ask}`, {
+    return answer(multi.length ? 'schedule' : 'todo', `일정 ${items.length}개 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.\n${lines}${ask}`, {
       // 하루짜리는 그날 할 일(시간 포함)로, 여러 날짜는 일정(기간)으로
       todos: single.slice(0, 10).map((s) => ({ date: s.date, time: s.time, text: s.end ? `${s.title} (~${s.end})` : s.title })),
       schedules: multi.slice(0, 10).map((s) => ({ title: s.title, type: 'date', date: s.date, endDate: s.endDate, start: s.time, end: s.end })),
@@ -289,23 +328,27 @@ async function slashCommand(t, ctx) {
     });
   }
   if (id === '스크린샷') return answer('memo', '', { actions: ['memo:shot'] });
+  if (id === '표') return answer('memo', '', { actions: ['table:pick'] });
+  if (id === '그림') return answer('memo', '그림을 메모 카드에 끌어다 놓거나, 웹페이지 그림을 우클릭 → "Ok87 그림 저장"을 누르십시오. 받을 때 JPG·PNG로 바꿀 수 있습니다.');
+  if (id === '긴글') return body ? answer('memo', '', { actions: [`writing:new:${body.slice(0, 120)}`] }) : answer('memo', '긴 글 목록입니다. 새 글을 만들면 넓은 새 탭에서 열립니다.', { actions: ['writing:list'] });
+  if (id === '마인드맵') return body ? answer('mindmap', '', { actions: [`mindmap:new:${body.slice(0, 60)}`] }) : answer('mindmap', '마인드맵 목록입니다. 주제를 적으면 넓은 새 탭에서 열립니다.');
   if (id === '메모') {
     await addMemo({ text: body });
-    return answer('memo', '메모에 적어 뒀어요!');
+    return answer('memo', '메모에 기록했습니다.');
   }
   if (id === '습관') {
     const h = await addHabit(body);
-    return answer('habits', h ? `습관에 "${h.text}" 넣었어요!` : '이미 있는 습관이거나 더 넣을 수 없어요.');
+    return answer('habits', h ? `습관에 "${h.text}" 기록했습니다.` : '이미 있는 습관이거나 더 넣을 수 없습니다.');
   }
   if (id === '포모') return pomodoroAnswer(body);
   if (id === '타이머') return timerAnswer(body, true);
   if (id === '계산') {
-    if (!body) return answer('calc', '계산기를 열었어요. "/계산 3*12+5"처럼 써도 돼요.');
+    if (!body) return answer('calc', '계산기를 열었습니다. "/계산 3*12+5"처럼 쓰셔도 됩니다.');
     const c = calcFromChat(body);
     return c ? calcReply(c) : answer('calc', '식을 못 읽었어요. 예: /계산 (3+4)*2');
   }
   if (id === '단위') {
-    if (!body) return answer('units', '단위 변환을 열었어요. "5마일 몇 km"처럼 말해도 돼요.');
+    if (!body) return answer('units', '단위 변환을 열었습니다. "5마일 몇 km"처럼 말씀하셔도 됩니다.');
     const u = unitFromChat(body);
     return u ? unitReply(u) : answer('units', '못 읽었어요. 예: /단위 5마일 km');
   }
@@ -316,7 +359,7 @@ async function slashCommand(t, ctx) {
   }
   if (id === '디데이') return ddayAnswer(body);
   if (id === '퀴즈') return quizAnswer(body);
-  if (id === '그만') return answer('pomodoro', '포모도로를 멈췄어요. 수고했어요!', { actions: ['pomodoro:stop'] });
+  if (id === '그만') return answer('pomodoro', '포모도로를 정지했습니다. …수고하셨습니다.', { actions: ['pomodoro:stop'] });
   if (id === '나중에') return answer('readlater', '', { actions: ['readlater:current'] });
   if (id === '밥') return answer('chat', '', { actions: ['pet:feed'] });
   if (id === '오늘') {
@@ -324,18 +367,18 @@ async function slashCommand(t, ctx) {
     const list = (ctx.todos || []).filter((x) => x.date === date && !x.done)
       .sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
     const day = dayLabel(date);
-    if (!list.length) return answer('todo', `${josa(day, '은', '는')} 남은 할 일이 없어요!`);
-    return answer('todo', `${day} 남은 할 일 ${list.length}개예요.\n` + list.map((x) => `· ${x.time ? x.time + ' ' : ''}${x.text}`).join('\n'));
+    if (!list.length) return answer('todo', `${josa(day, '은', '는')} 남은 할 일이 없습니다.`);
+    return answer('todo', `${day} 남은 할 일 ${list.length}개입니다.\n` + list.map((x) => `· ${x.time ? x.time + ' ' : ''}${x.text}`).join('\n'));
   }
   if (id === '날씨') {
     const w = ctx.weather;
-    if (!w) return answer('weather', '아직 날씨 정보를 못 받았어요. 잠시 후에 다시 해 주세요.');
+    if (!w) return answer('weather', '아직 날씨 정보를 수신하지 못했습니다. 잠시 후에 다시 하십시오.');
     const d = describeWeather(w.current.code);
-    return answer('weather', `지금 ${josa(w.city, '은', '는')} ${w.current.temp}°C, ${d.text}이에요. 최고 ${w.today.max}°, 최저 ${w.today.min}°${w.today.rain !== null ? `, 비 올 확률 ${w.today.rain}%` : ''}.`);
+    return answer('weather', `지금 ${josa(w.city, '은', '는')} ${w.current.temp}°C, ${d.text}입니다. 최고 ${w.today.max}°, 최저 ${w.today.min}°${w.today.rain !== null ? `, 비 올 확률 ${w.today.rain}%` : ''}.`);
   }
   if (id === '환율') {
     const r = await localAnswer(`${body} 환율`, { ...ctx, activeModules: ['exchange'] });
-    return r || answer('exchange', '이렇게 써 주세요: /환율 100달러, /환율 5만원 엔화로');
+    return r || answer('exchange', '이렇게 쓰십시오: /환율 100달러, /환율 5만원 엔화로');
   }
   if (id === '사전') {
     const r = await lookupWord(body);
@@ -346,18 +389,42 @@ async function slashCommand(t, ctx) {
     const r = await translate(body);
     return answer('dictionary', r.ok ? `번역: ${r.text}` : r.reason);
   }
-  return answer('chat', '알 수 없는 명령어예요.');
+  return answer('chat', '알 수 없는 명령어입니다.');
+}
+
+// 색 추출: 패널 쪽에서 스포이드를 연다 (안 열리면 카드의 스포이드 버튼)
+const colorAnswer = () => answer('color', '화면에서 색을 찍으면 HEX가 바로 복사됩니다.', { actions: ['color:pick'] });
+
+// 판에 없는 기능(비서가 꺼내 주는 것)을 부르는 말. config/features.js 의 ASSISTANT_ONLY 와 짝
+function pageToolIntent(t) {
+  if (t.length > 30) return null;
+  if (/(색|컬러)\s*(추출|뽑|따|찍|코드)|스포이드|hex\s*(값|코드)/i.test(t)) return colorAnswer();
+  if (/읽기\s*모드|본문만|광고\s*없이\s*읽/.test(t)) return answer('chat', '', { actions: ['reader:toggle'] });
+  // 드래그 프리: "드래그 풀어 줘", "복사 막힌 거 풀어", "우클릭 되게 해 줘", "드래그 프리 꺼"
+  if (/드래그\s*프리|(드래그|복사|우클릭|오른쪽\s*클릭|긁기)\s*(이|가|도|좀)?\s*(막|안\s*돼|안\s*되|안돼|안되|풀|되게|허용|금지)/.test(t)) {
+    const off = /(끄|꺼|해제|원래|되돌|그만)/.test(t) && !/막/.test(t);
+    return answer('chat', '', { actions: [`dragfree:site:${off ? 'off' : 'on'}`] });
+  }
+  if (/형광펜|하이라이트/.test(t)) {
+    if (/(모아|모으|메모|합쳐|정리)/.test(t)) return answer('highlights', '', { actions: ['hl:memo'] });
+    return answer('highlights', '칠한 문장 모음입니다. 페이지에서 글을 고르고 동그라미 버튼의 형광펜으로 칠합니다.');
+  }
+  if (/^긴\s*글(\s*쓰기)?\s*(열어|보여|쓸래|쓰자|목록|할래)?\s*(줘|줄래)?\s*$|긴\s*글\s*(쓰기\s*)?(열어|목록)/.test(t)) return answer('memo', '긴 글 목록입니다. 새 글을 만들면 넓은 새 탭에서 열립니다.', { actions: ['writing:list'] });
+  if (/클립보드|복사\s*(기록|한\s*(거|것|글))|(아까|방금|최근에?)\s*복사/.test(t)) return answer('clipboard', '최근에 복사한 글입니다. 누르면 다시 복사됩니다.');
+  if (/(내|나의?)\s*(사용\s*)?패턴|사용\s*패턴|(나|내가)\s*(보통|주로)\s*언제/.test(t)) return answer('report', '', { actions: ['pattern:line'] });
+  if (/오늘의?\s*리포트|오늘\s*(하루\s*)?(어땠|어떻게\s*보냈|뭐\s*했|정리해)|하루\s*(리포트|돌아보|정리)/.test(t)) return answer('report', '', { actions: ['report:today'] });
+  return null;
 }
 
 // 숨은 기능을 부르는 말 → 모듈
 const OPEN_WORDS = [
-  [/탭\s*(정리|묶|닫)/, 'tabs', '네, 탭 정리할 수 있어요! 아래에서 어떻게 정리할지 골라 주세요.'],
-  [/북마크|즐겨\s*찾기/, 'bookmarks', '네, 할 수 있어요! 중복 찾기, 폴더 정리, 이름 정리 중에 골라 주세요.'],
-  [/세션|탭.*저장/, 'sessions', '지금 열린 탭을 이름 붙여 저장할 수 있어요.'],
-  [/나중에\s*읽/, 'readlater', '나중에 읽기 목록이에요. "지금 페이지 추가"를 눌러 주세요.'],
-  [/다운로드/, 'downloads', '"살펴보기"를 누르면 정리할 만한 파일을 찾아 드려요.'],
-  [/환율/, 'exchange', '환율 계산기를 열었어요.'],
-  [/사전|단어\s*뜻/, 'dictionary', '찾을 단어를 넣어 주세요.']
+  [/탭\s*(정리|묶|닫)/, 'tabs', '탭 정리할 수 있습니다. 아래에서 어떻게 정리할지 고르십시오.'],
+  [/북마크|즐겨\s*찾기/, 'bookmarks', '할 수 있습니다. 중복 찾기, 폴더 정리, 이름 정리 중에 고르십시오.'],
+  [/세션|탭.*저장/, 'sessions', '지금 열린 탭을 이름 붙여 저장할 수 있습니다.'],
+  [/나중에\s*읽/, 'readlater', '나중에 읽기 목록입니다. "지금 페이지 추가"를 누르십시오.'],
+  [/다운로드/, 'downloads', '"살펴보기"를 누르면 정리할 만한 파일을 찾아 드립니다.'],
+  [/환율/, 'exchange', '환율 계산기를 열었습니다.'],
+  [/사전|단어\s*뜻/, 'dictionary', '찾을 단어를 넣으십시오.']
 ];
 
 // 사이트 별명 → 주소
@@ -439,13 +506,16 @@ function volumeIntent(t) {
   if (/(원래대로|원상|되돌|리셋|복구|초기화)/.test(t)) return hint || /이\s*탭|여기/.test(t) ? act('reset') : answer('volume', '', { actions: ['vol:restore:0'] });
   if (/(음소거|뮤트|mute)\s*(풀|해제|꺼|끄|취소)|소리\s*(다시\s*)?(켜|나오게)/i.test(t)) return act('unmute');
   if (/(음소거|뮤트|mute)|소리\s*(꺼|끄|없애|죽여)/i.test(t)) return act('mute');
+  if (/(최대치?|맥스|max|100\s*(%|퍼센트|퍼|프로)?)\s*(보다|넘게|이상)/i.test(t)) return act('boost'); // 100% 넘게
   const num = /(\d{1,3})\s*(%|퍼센트|퍼|프로)?/.exec(t);
   if (num && !/(줄여|낮춰|키워|높여|올려|내려)\s*$/.test(t.replace(/\s*(줘|주세요|줄래|봐)\s*[!.~]*$/, ''))) return act('set', Number(num[1]));
+  if (/(부스트|증폭|boost)/i.test(t) && !/\d/.test(t)) return act('boost');
+  if (/(최대|맥스|max|끝까지)/i.test(t)) return act('max');
   const step = /(조금|살짝|약간|쪼금|좀만)/.test(t) ? 10 : /(많이|확|엄청|훨씬)/.test(t) ? 30 : 20;
   const by = num ? Number(num[1]) : step;
   if (/(줄|낮|작게|내려|낮춰|조용)/.test(t)) return act('delta', -by);
   if (/(키|높|크게|올려|키워)/.test(t)) return act('delta', by);
-  if (/(얼마|몇)/.test(t) || /볼륨\s*(조절|창)?$/.test(t)) return answer('volume', '탭 볼륨 카드를 열었어요. 막대를 밀어서 세세하게 맞춰 보세요!');
+  if (/(얼마|몇)/.test(t) || /볼륨\s*(조절|창)?$/.test(t)) return answer('volume', '탭 볼륨 카드를 열었습니다. 막대를 밀어서 세세하게 맞추십시오.');
   return null;
 }
 
@@ -479,9 +549,8 @@ function ddayAnswer(text) {
   const ds = findDateExprs(t);
   if (!ds.length) return answer('dday', '', { actions: ['dday:list'] });
   const title = removeSpans(t, ds).replace(/[?!.~]|까지|에|은|는/g, ' ').replace(/\s+/g, ' ').trim() || '디데이';
-  return answer('dday', `${title} ${ddayLabel(daysBetweenStr(todayStr(), ds[0].date))} (${formatKo(ds[0].date)}) 넣었어요! 틀렸으면 ✕로 지워 주세요.`, { actions: [`dday:add:${ds[0].date}|${title}`] });
+  return answer('dday', `${title} ${ddayLabel(daysBetween(todayStr(), ds[0].date))} (${formatKo(ds[0].date)}) 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, { actions: [`dday:add:${ds[0].date}|${title}`] });
 }
-function daysBetweenStr(a, b) { return Math.round((new Date(b + 'T00:00') - new Date(a + 'T00:00')) / 86400000); }
 // 퀴즈: 단어(AI 없음) / 이 페이지 / 메모 (AI). 무엇으로 할지 안 말하면 되묻기
 function quizAnswer(text) {
   const t = String(text || '');
@@ -490,7 +559,7 @@ function quizAnswer(text) {
   if (/페이지|이\s*글|이거|사이트|기사/.test(t)) return answer('chat', '', { actions: ['quiz:page'] });
   if (/메모/.test(t)) return answer('chat', '', { actions: ['quiz:memo'] });
   if (/오답/.test(t)) return answer('chat', '', { actions: ['quiz:wrong'] });
-  return answer('chat', '무엇으로 퀴즈 낼까요?', { choices: [
+  return answer('chat', '무엇으로 퀴즈 내시겠습니까?', { choices: [
     { label: '단어 퀴즈', action: 'quiz:vocab' },
     { label: '이 페이지로', action: 'quiz:page' },
     { label: '내 메모로', action: 'quiz:memo' },
@@ -504,7 +573,7 @@ function timerAnswer(text, slash = false) {
   if (/^(끝|그만|멈춰|stop|취소|꺼)/i.test(t)) return answer('timer', TIMER_LINES.stopped, { actions: ['timer:stop'] });
   let sec = parseDuration(t);
   if (!sec && slash && /^\d+$/.test(t)) return timerAnswer(`${t}분`); // "/타이머 5" = 5분
-  if (!sec) return answer('timer', slash && !t ? '타이머 카드를 열었어요. 시간을 고르거나 "/타이머 3분"처럼 써 주세요!' : '몇 분 맞출까요? "3분 타이머"처럼 말해 주세요.');
+  if (!sec) return answer('timer', slash && !t ? '타이머 카드를 열었습니다. 시간을 고르거나 "/타이머 3분"처럼 쓰십시오.' : '몇 분 맞추시겠습니까? "3분 타이머"처럼 말씀하십시오.');
   const label = stripDuration(t)
     .replace(/타이머|알람|맞춰\s*줘|맞춰|설정|켜\s*줘|해\s*줘|알려\s*줘|알려|불러\s*줘|깨워\s*줘|말해\s*줘|좀|줘/g, ' ')
     .replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -546,7 +615,7 @@ function pomodoroAnswer(text) {
     .replace(/\s+/g, ' ').trim().slice(0, 100);
   const actions = ['pomodoro:start', `task:${task}`];
   if (minutes) actions.push(`min:${minutes}`);
-  return answer('pomodoro', '집중 시작!', { actions });
+  return answer('pomodoro', '집중 시작.', { actions });
 }
 
 export async function localAnswer(text, { todos = [], schedules = [], limits = [], weather = null, activeModules = [], hasKey = false, focusing = false, pendingAsk = null }) {
@@ -555,7 +624,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
 
   // 방금 "15분 동안 뭐 할 거예요?"라고 물어봤다면 → 이 답으로 이어서 시작
   if (pendingAsk?.seconds && Date.now() - (pendingAsk.at || 0) < 3 * 60000 && !t.startsWith('/') && !parseDuration(t) && t.length <= 30) {
-    if (/^(아니|아냐|됐|괜찮|취소|ㄴㄴ|안\s*해|없어)/.test(t)) return answer('chat', '알겠어요! 필요하면 또 불러 주세요.', { actions: ['ask:clear'] });
+    if (/^(아니|아냐|됐|괜찮|취소|ㄴㄴ|안\s*해|없어)/.test(t)) return answer('chat', '확인. 필요하시면 부르십시오.', { actions: ['ask:clear'] });
     const len = formatDuration(pendingAsk.seconds);
     if (/(타이머|알람|알림|시간만|그냥|라면|요리|빨래|낮잠|휴식|쉬)/.test(t)) {
       const label = t.replace(/타이머|알람|알림|시간만|그냥|맞춰\s*줘|해\s*줘|요|으로|로/g, ' ').replace(/\s+/g, ' ').trim();
@@ -569,6 +638,12 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   if (focusing && !t.startsWith('/')) {
     const site = focusAllowSite(t);
     if (site) return answer('pomodoro', '', { actions: [`focus:allow:${site}`] });
+  }
+
+  // 즐겨찾기: "메모 즐찾 추가", "타이머 즐겨찾기에서 빼 줘" (기능 이름이 같이 있을 때만. "즐겨찾기 정리"는 북마크 쪽)
+  if (!t.startsWith('/') && FAV_WORD.test(t) && t.length <= 40) {
+    const r = favIntent(t);
+    if (r) return r;
   }
 
   // 타이머: "라면 3분 타이머", "10분 뒤에 알려 줘", "타이머 꺼"
@@ -612,10 +687,10 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     if (vw) return answer('vocab', '', { actions: [`vocab:add:${vw[1].trim()}|${vw[2] || ''}`] });
     if (/^(단어장|단어\s*복습)/.test(t)) return answer('vocab', '', { actions: ['vocab:today'] });
     if (/디데이|d-?day/i.test(t)) return ddayAnswer(t.replace(/디데이|d-?day/ig, ' ').replace(/(로|으로)?\s*(만들어|추가|등록|저장|넣어|설정|해)\s*(줘|주라)?/g, ' '));
-    if (/글자\s*수|글자수|몇\s*자/.test(t) && t.length < 25) return answer('charcount', '글자 수 세기를 열었어요. 글을 붙여 넣으면 바로 세어 줘요!');
-    if (/(출처|참고\s*문헌|인용)\s*(만들|써|달|정리)/.test(t)) return answer('cite', '출처 만들기를 열었어요. 지금 보고 있는 페이지로 APA·MLA·한국식을 만들어 뒀어요.');
-    if (/^오답\s*노트/.test(t)) return answer('wrongnote', '오답노트를 열었어요. "＋ 오답 적기"로 틀린 문제를 적어 두세요.');
-    if (/단위\s*(변환|바꾸)/.test(t)) return answer('units', '단위 변환을 열었어요. "5마일 몇 km"처럼 말해도 돼요.');
+    if (/글자\s*수|글자수|몇\s*자/.test(t) && t.length < 25) return answer('charcount', '글자 수 세기를 열었습니다. 글을 붙여 넣으면 바로 셉니다.');
+    if (/(출처|참고\s*문헌|인용)\s*(만들|써|달|정리)/.test(t)) return answer('cite', '출처 만들기를 열었습니다. 지금 보고 있는 페이지로 APA·MLA·한국식을 만들어 두었습니다.');
+    if (/^오답\s*노트/.test(t)) return answer('wrongnote', '오답노트를 열었습니다. "＋ 오답 적기"로 틀린 문제를 적어 두십시오.');
+    if (/단위\s*(변환|바꾸)/.test(t)) return answer('units', '단위 변환을 열었습니다. "5마일 몇 km"처럼 말씀하셔도 됩니다.');
     if (/(오늘|이번\s*주)?\s*(공부|집중)\s*(얼마나|몇\s*(분|시간))|공부\s*기록/.test(t)) return answer('studylog', '', { actions: ['study:report'] });
   }
 
@@ -632,7 +707,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
       const to = toName ? CURRENCY_NAMES[toName] : (from === 'KRW' ? 'USD' : 'KRW');
       const r = await convert(amount, from, to);
       if (r.ok) {
-        return answer('exchange', `${r.amount.toLocaleString('ko-KR')} ${r.from}는 약 ${r.value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${r.to}예요. (${r.date} 환율${r.stale ? ', 오프라인이라 옛 값' : ''})`);
+        return answer('exchange', `${r.amount.toLocaleString('ko-KR')} ${r.from}는 약 ${r.value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${r.to}입니다. (${r.date} 환율${r.stale ? ', 오프라인이라 옛 값' : ''})`);
       }
       return answer('exchange', `환율을 못 가져왔어요. ${r.reason}`);
     }
@@ -655,20 +730,31 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   }
 
 
+  // 판에 없는 웹페이지 도구 · 리포트
+  const pt = pageToolIntent(t);
+  if (pt) return pt;
+
   // 숨은 기능 열기
   for (const [re, id, reply] of OPEN_WORDS) {
     if (has(id) && re.test(t) && t.length <= 30) return answer(id, reply);
   }
 
+  // 호감도: 수치는 비공개, 올려 달라는 요청은 무시 (AI에도 보내지 않는다)
+  if (/호감도|친밀도|애정도|우정도|단짝\s*(으로|되게|만들)|친해지게\s*(해|만들)/.test(t)) {
+    return answer('chat', /(올려|높여|올리|높이|채워|최대|맥스|max|만들|해\s*줘|되게)/i.test(t)
+      ? '해당 요청은 처리하지 않습니다.'
+      : '해당 정보는 비공개입니다.');
+  }
+
   // 인사·감사
   if (t.length <= 12 && /^(안녕|하이|hi|hello|ㅎㅇ|반가)/i.test(t)) {
-    return answer('chat', '안녕하세요! 오늘 할 일을 같이 챙겨 볼까요?');
+    return answer('chat', '기동 확인. 용건을 말씀하십시오. 할 일이나 일정은 바로 기록합니다.');
   }
-  if (t.length <= 15 && /(고마워|고맙|감사|ㄱㅅ|땡큐)/.test(t)) return answer('chat', '천만에요! 또 불러 주세요.');
+  if (t.length <= 15 && /(고마워|고맙|감사|ㄱㅅ|땡큐)/.test(t)) return answer('chat', '평가 수신. …업무입니다. 필요하시면 부르십시오.');
 
   // 도움말
   if (/(뭐\s*할\s*수\s*있|도움말|기능\s*(알려|뭐))/.test(t)) {
-    return answer('chat', '할 일, 고정 일정, 사이트 시간 제한, 날씨를 도와드려요. "오늘 4시 상담 가야 해"처럼 말해 보세요.');
+    return answer('chat', '할 일, 일정, 집중, 메모, 단어장, 색 추출은 위 기능 판에 있습니다. 읽기 모드, 형광펜, 클립보드 기록, 오늘의 리포트처럼 가끔 쓰는 건 말만 하면 꺼내 드려요. 전체는 /도움 으로 볼 수 있습니다.');
   }
 
   // 포모도로 시작 (데이터를 바꾸지 않는 동작이라 바로 시작)
@@ -685,12 +771,12 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
 
   // 날씨 묻기
   if (has('weather') && /(날씨|기온|몇\s*도|추워|더워|우산|비\s*(와|오|올))/.test(t) && t.length <= 25 && !COMPLEX.test(t)) {
-    if (!weather) return answer('weather', '아직 날씨 정보를 못 받았어요. 잠시 후에 다시 물어봐 주세요.');
+    if (!weather) return answer('weather', '아직 날씨 정보를 수신하지 못했습니다. 잠시 후에 다시 물어보십시오.');
     const w = describeWeather(weather.current.code);
     let tip = '';
-    if (weather.today.rain >= 50) tip = ' 비 올 수 있으니 우산 챙기세요!';
-    else if (weather.today.min <= 0) tip = ' 많이 추우니 따뜻하게 입으세요!';
-    return answer('weather', `지금 ${josa(weather.city, '은', '는')} ${weather.current.temp}°C, ${w.text}이에요. 최고 ${weather.today.max}°, 최저 ${weather.today.min}°예요.${tip}`);
+    if (weather.today.rain >= 50) tip = ' 비 올 수 있으니 우산 챙기십시오.';
+    else if (weather.today.min <= 0) tip = ' 많이 추우니 따뜻하게 입으십시오.';
+    return answer('weather', `지금 ${josa(weather.city, '은', '는')} ${weather.current.temp}°C, ${w.text}입니다. 최고 ${weather.today.max}°, 최저 ${weather.today.min}°입니다.${tip}`);
   }
 
   // 할 일 묻기 ("오늘 할 일 뭐야", "내일 뭐 해야 돼?")
@@ -699,8 +785,8 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     const list = todos.filter((x) => x.date === date && !x.done)
       .sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
     const day = dayLabel(date);
-    if (!list.length) return answer('todo', `${josa(day, '은', '는')} 남은 할 일이 없어요!`);
-    return answer('todo', `${day} 남은 할 일은 ${list.length}개예요.\n` + list.map((x) => `· ${x.time ? x.time + ' ' : ''}${x.text}`).join('\n'));
+    if (!list.length) return answer('todo', `${josa(day, '은', '는')} 남은 할 일이 없습니다.`);
+    return answer('todo', `${day} 남은 할 일은 ${list.length}개입니다.\n` + list.map((x) => `· ${x.time ? x.time + ' ' : ''}${x.text}`).join('\n'));
   }
 
   // 일정 묻기
@@ -708,8 +794,8 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     const { date } = findDate(t);
     const list = schedulesOn(schedules, date);
     const day = dayLabel(date);
-    if (!list.length) return answer('schedule', `${josa(day, '은', '는')} 고정 일정이 없어요.`);
-    return answer('schedule', `${day} 일정이에요.\n` + list.map((s) => `· ${s.start ? s.start + (s.end ? '~' + s.end : '') : '종일'} ${s.title}`).join('\n'));
+    if (!list.length) return answer('schedule', `${josa(day, '은', '는')} 고정 일정이 없습니다.`);
+    return answer('schedule', `${day} 일정입니다.\n` + list.map((s) => `· ${s.start ? s.start + (s.end ? '~' + s.end : '') : '종일'} ${s.title}`).join('\n'));
   }
 
   // 사이트 시간 제한 ("오늘 유튜브 1시간만", "인스타 30분")
@@ -720,7 +806,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
       const minutes = dur[2] === '시간' ? Number(dur[1]) * 60 + Number(dur[4] || 0) : Number(dur[1]);
       const site = normalizeSite(SITE_NAMES[name]);
       if (site && minutes >= 1 && minutes <= 1440) {
-        return answer('limiter', `${site}을 ${/오늘/.test(t) ? '오늘은 ' : '하루 '}${minutes}분으로 제한했어요. 바꾸려면 아래 목록에서 고쳐 주세요.`, {
+        return answer('limiter', `${site}을 ${/오늘/.test(t) ? '오늘은 ' : '하루 '}${minutes}분으로 제한했습니다. 변경은 아래 목록에서 하십시오.`, {
           limits: [{ site, minutes, todayOnly: /오늘/.test(t) }]
         });
       }
@@ -735,7 +821,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     const body = m && (m[1] || m[2] || '').trim();
     if (body && body.length >= 2) {
       await addMemo({ text: body });
-      return answer('memo', `메모에 적어 뒀어요! 틀렸으면 ✕로 지워 주세요.`);
+      return answer('memo', `메모에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`);
     }
   }
 
@@ -749,7 +835,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
       const body = toTodoText(tm.rest.replace(/^\s*(에는|에|쯤|부터)\s*/, '').replace(/\s+(에는|에)\s+/, ' ')
         .replace(/(할\s*일에?\s*)?(추가해\s*줘?|넣어\s*줘?)/, ''));
       if (body && body.length >= 2) {
-        return answer('todo', `${dayLabel(d.date)} ${tm.time}에 "${body}" 넣었어요! 틀렸으면 ✕로 지워 주세요.`, {
+        return answer('todo', `${dayLabel(d.date)} ${tm.time}에 "${body}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
           todos: [{ date: d.date, time: tm.time, text: body }]
         });
       }
@@ -762,7 +848,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     const tm = findTime(d.rest);
     const body = toTodoText(tm.rest.replace(/(할\s*일에?\s*)?(추가해\s*줘?|넣어\s*줘?)/, ''));
     if (body && body.length >= 2) {
-      return answer('todo', `할 일에 넣었어요! 틀렸으면 ✕로 지워 주세요.`, {
+      return answer('todo', `할 일에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
         todos: [{ date: d.date, time: tm.time, text: body }]
       });
     }
@@ -772,7 +858,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   const bare = t.replace(/[\s.,!?~^;:'"…ㅡ\-()]/g, '');
   if (!bare || /^[ㄱ-ㅎㅏ-ㅣ]+$/.test(bare) || /^\p{Extended_Pictographic}+$/u.test(bare)
       || /^(응|웅|어|오|와|헐|대박|좋아|좋네|그래|알겠어|알았어|오키|오케이|ok|okay|넵|네|예|아하|음|흠|굿|nice|good)$/i.test(bare)) {
-    const lines = ['네! 필요한 거 있으면 말해 주세요.', '좋아요!', '저 여기 있어요. 할 일이나 일정 말해 주면 챙겨 둘게요!'];
+    const lines = ['확인. 용건이 있으면 말씀하십시오.', '수신했습니다.', '대기 중입니다. 할 일이나 일정을 말씀하시면 기록하겠습니다.'];
     return answer('chat', lines[bare.length % lines.length]);
   }
 

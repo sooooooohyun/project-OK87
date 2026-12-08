@@ -2,8 +2,11 @@
 import { getSettings, saveSettings, maskKey as mask } from '../config/settings.js';
 import { MODULES } from '../modules/index.js';
 import { setTheme } from '../ui/theme.js';
+import { okConfirm } from '../modules/ui.js';
 import { usageView } from '../background/ai-usage.js';
 import { AI_DAILY_LIMIT, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from '../config/defaults.js';
+import { loadPatterns, clearPatterns } from '../modules/patterns/store.js';
+import { chromeUserName } from '../config/user-name.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,6 +26,9 @@ if (params.has('embed')) {
   }
   if (open) document.getElementById(open)?.scrollIntoView();
 }
+
+// 크롬 알림 종류 (설정 notify의 키)
+const NOTIFY_KINDS = ['schedule', 'timer', 'pomodoro'];
 
 // 트리거 입력칸 ↔ 설정값
 const TRIGGER_FIELDS = [
@@ -46,6 +52,22 @@ async function renderLocation() {
   $('location-status').textContent = location ? `현재 위치: ${location.city} (${how})` : '현재 위치: 아직 없음 (패널을 열면 자동 감지)';
 }
 
+// ---- 기상청 키 ----
+async function renderKma() {
+  const s = await getSettings();
+  const res = await chrome.runtime.sendMessage({ type: 'KMA_STATUS' }).catch(() => null);
+  const pill = $('kma-pill');
+  const st = res?.status;
+  const from = res?.from;
+  pill.className = 'kma-pill';
+  if (!from) { pill.textContent = 'Open-Meteo 사용 중'; }
+  else if (st?.ok) { pill.textContent = '기상청 연결됨'; pill.classList.add('on'); }
+  else if (st && !st.ok) { pill.textContent = '기상청 대기 중'; pill.classList.add('wait'); }
+  else { pill.textContent = '기상청 준비됨'; pill.classList.add('wait'); }
+  const where = s.kmaKey ? `현재 키: ${mask(s.kmaKey)}` : from === 'file' ? '현재 키: 내 PC 파일(config/keys.local.json)에 있는 키' : '현재 키: 없음';
+  $('kma-status').textContent = where + (st && !st.ok && from ? ` · 지금은 Open-Meteo로 대신 보여 줘요 (${st.error})` : '');
+}
+
 async function render() {
   const s = await getSettings();
   for (const [id, key, field, kind] of TRIGGER_FIELDS) {
@@ -56,10 +78,17 @@ async function render() {
   $('consent-tabs').checked = Boolean(s.consent.tabs);
   $('consent-bookmarks').checked = Boolean(s.consent.bookmarks);
   renderLocation();
+  renderKma();
   $('key-status').textContent = `현재 키: ${mask(s.apiKey)}`;
   $('shimeji-enabled').checked = s.shimejiEnabled;
+  if (document.activeElement !== $('user-name')) $('user-name').value = s.userName || '';
+  chromeUserName().then((n) => { $('user-name').placeholder = n ? `비워 두면: ${n}` : '비워 두면: 사용자님'; });
   $('focus-block').checked = s.focusBlock !== false;
+  $('notify-on').checked = s.notify.on;
+  for (const k of NOTIFY_KINDS) $(`notify-${k}`).checked = s.notify[k] !== false;
+  $('notify-kinds').classList.toggle('off', !s.notify.on);
   $('fab-enabled').checked = s.fabEnabled !== false;
+  renderPatterns(s);
 
   const list = $('module-list');
   list.innerHTML = '';
@@ -104,8 +133,26 @@ $('btn-delete-key').addEventListener('click', async () => {
 });
 
 $('shimeji-enabled').addEventListener('change', (e) => saveSettings({ shimejiEnabled: e.target.checked }));
+$('user-name').addEventListener('change', (e) => saveSettings({ userName: e.target.value.trim().slice(0, 20) }));
 $('focus-block').addEventListener('change', (e) => saveSettings({ focusBlock: e.target.checked }));
 $('fab-enabled').addEventListener('change', (e) => saveSettings({ fabEnabled: e.target.checked }));
+
+// ---- 사용 패턴 (끄기·지우기) ----
+async function renderPatterns(s) {
+  $('pattern-learn').checked = s.patternLearn !== false;
+  $('pattern-tips').checked = s.patternTips !== false;
+  $('pattern-tips').disabled = s.patternLearn === false;
+  const n = Object.keys((await loadPatterns()).days).length;
+  $('pattern-status').textContent = n ? `지금 ${n}일치 기록이 있어요. (최근 4주만 남겨요)` : '아직 기록이 없어요.';
+  $('btn-pattern-clear').disabled = !n;
+}
+$('pattern-learn').addEventListener('change', async (e) => { await saveSettings({ patternLearn: e.target.checked }); renderPatterns(await getSettings()); });
+$('pattern-tips').addEventListener('change', (e) => saveSettings({ patternTips: e.target.checked }));
+$('btn-pattern-clear').addEventListener('click', async () => {
+  if (!(await okConfirm('사용 패턴 기록을 모두 지울까요?\n되돌릴 수 없어요.', { ok: '모두 지우기', danger: true }))) return;
+  await clearPatterns();
+  renderPatterns(await getSettings());
+});
 
 render();
 
@@ -164,6 +211,28 @@ $('btn-browser-location').addEventListener('click', () => {
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
 });
 
+$('btn-save-kma').addEventListener('click', async () => {
+  const key = $('kma-key').value.trim();
+  if (!key) return;
+  $('kma-result').textContent = '기상청에 물어보는 중...';
+  const res = await chrome.runtime.sendMessage({ type: 'TEST_KMA_KEY', key }).catch((err) => ({ ok: false, error: err.message }));
+  // 발급 직후엔 1~2시간 동안 안 될 수 있어서, 실패해도 저장해 두고 그동안은 Open-Meteo를 쓴다
+  await saveSettings({ kmaKey: key });
+  $('kma-key').value = '';
+  $('kma-result').textContent = res?.ok
+    ? '저장했어요. 이제 기상청 날씨로 보여 줘요.'
+    : `저장은 했어요. ${res?.error || '기상청 연결 실패'} 그동안은 Open-Meteo로 보여 줘요.`;
+  await chrome.runtime.sendMessage({ type: 'GET_WEATHER', force: true }).catch(() => {});
+  renderKma();
+});
+
+$('btn-delete-kma').addEventListener('click', async () => {
+  await saveSettings({ kmaKey: '' });
+  $('kma-result').textContent = '키를 삭제했어요.';
+  await chrome.runtime.sendMessage({ type: 'GET_WEATHER', force: true }).catch(() => {});
+  renderKma();
+});
+
 $('btn-auto-location').addEventListener('click', async () => {
   $('location-status').textContent = '감지 중...';
   await chrome.runtime.sendMessage({ type: 'SET_LOCATION', location: null }).catch(() => {});
@@ -175,6 +244,24 @@ $('btn-shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'ch
 
 // ---- 말 걸기 테스트 (패널을 닫고 웹페이지를 보면서 누르면 말풍선과 ! 가 보인다) ----
 $('btn-test-speech').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'TEST_SPEECH' }));
+
+// ---- 크롬 알림 ----
+for (const id of ['notify-on', ...NOTIFY_KINDS.map((k) => `notify-${k}`)]) {
+  $(id).addEventListener('change', async () => {
+    const s = await getSettings();
+    const key = id === 'notify-on' ? 'on' : id.slice(7);
+    await saveSettings({ notify: { ...s.notify, [key]: $(id).checked } });
+    $('notify-kinds').classList.toggle('off', !$('notify-on').checked);
+  });
+}
+$('btn-test-notify').addEventListener('click', async () => {
+  const box = $('notify-preview');
+  box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+  const res = await chrome.runtime.sendMessage({ type: 'TEST_NOTIFY' }).catch(() => null);
+  $('notify-status').textContent = !res ? '알림을 보내지 못했어요. 확장 프로그램을 새로고침해 주세요.'
+    : res.level === 'denied' ? '크롬이 알림을 막고 있어요. 크롬 설정 › 개인정보 › 사이트 설정 › 알림을 확인해 주세요.'
+    : '보냈어요. 화면 오른쪽 아래를 확인해 주세요.';
+});
 
 // ---- AI 전송 동의 (철회도 여기서) ----
 $('consent-page').addEventListener('change', async () => {
@@ -195,6 +282,7 @@ chrome.storage.onChanged.addListener(async (changes) => {
   const s = await getSettings();
   $('shimeji-enabled').checked = s.shimejiEnabled;
   $('fab-enabled').checked = s.fabEnabled !== false;
+  renderPatterns(s);
 });
 
 // ---- AI 사용량 게이지 (구글 AI Studio와 같은 기준: 미국 서부 날짜, 실패 요청·생각 토큰 포함) ----
@@ -223,6 +311,7 @@ async function renderUsage() {
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.aiUsage || changes.aiQuota) renderUsage();
 });
+chrome.storage.onChanged.addListener((c) => { if (c.kmaStatus) renderKma(); });
 renderUsage();
 
 // ── 화면 테마 ──

@@ -1,18 +1,26 @@
 // 메모 저장소 (chrome.storage.local)
-//  'memos'       = [{ id, text, html?, url, title, createdAt, updatedAt?, folder?, pinned?, shots? }] (최신이 앞)
+//  'memos'       = [{ id, name?, text, html?, url, title, createdAt, updatedAt?, folder?, pinned?, shots? }] (최신이 앞)
 //                  text = 맨 글자(검색·퀴즈·할 일용), html = 꾸민 글(굵게·목록 등, 패널에서만 씀)
-//                  shots = [{ key, w, h }] 스크린샷 여러 장. (예전 메모의 img: { w, h } 는 'memoImg:<id>' 한 장)
+//                  shots = [{ key, w, h, fmt?, name? }] 스크린샷·그림 여러 장. fmt = 원래 형식(MIME, 끌어다 놓은 그림만), name = 원래 파일 이름 (예전 메모의 img: { w, h } 는 'memoImg:<id>' 한 장)
 //  'memoFolders' = [{ id, name }]
-//  'memoImg:…'   = 스크린샷 (webp dataURL). 목록과 따로 둬서 목록을 읽고 쓸 때 무겁지 않게 한다.
+//  'memoImg:…'   = 스크린샷 (webp dataURL) · 끌어다 놓은 그림 (원본 형식 dataURL). 목록과 따로 둬서 목록을 읽고 쓸 때 무겁지 않게 한다.
 import { MEMO_MAX, MEMO_MAX_LENGTH, MEMO_FOLDER_MAX } from '../../config/defaults.js';
 
 const imgKey = (id) => `memoImg:${id}`;
 const HTML_MAX = 20000;
+const MEMO_NAME_MAX = 60;
 
 // 메모의 스크린샷 목록 (예전 형식 img 도 같이)
 export function shotsOf(m) {
   if (Array.isArray(m?.shots)) return m.shots;
   return m?.img ? [{ key: imgKey(m.id), w: m.img.w, h: m.img.h }] : [];
+}
+// 저장할 사진 정보 (원래 형식·이름은 끌어다 놓은 그림만 있음)
+function shotEntry(key, img) {
+  const e = { key, w: img.w, h: img.h };
+  if (img.fmt) e.fmt = String(img.fmt).slice(0, 40);
+  if (img.name) e.name = String(img.name).slice(0, 60);
+  return e;
 }
 const shotKeys = (list) => list.flatMap((m) => shotsOf(m).map((x) => x.key));
 
@@ -36,9 +44,11 @@ async function saveMemos(memos) {
 }
 
 // img: { data: dataURL, w, h } (스크린샷 메모일 때만). 돌려줌: 새 메모 또는 null
-export async function addMemo({ text, html = '', url = '', title = '', folder = '', img = null }) {
+// name = 메모 제목 (사용자가 붙이는 이름, 없어도 됨). title 은 저장한 웹페이지 제목이라 따로 둔다.
+export async function addMemo({ text, html = '', url = '', title = '', folder = '', img = null, name = '' }) {
   const clean = String(text ?? '').trim().slice(0, MEMO_MAX_LENGTH);
-  if (!clean && !img) return null;
+  const nm = String(name ?? '').trim().slice(0, MEMO_NAME_MAX);
+  if (!clean && !img && !nm) return null;
   const memos = await loadMemos();
   const memo = {
     id: crypto.randomUUID(), text: clean,
@@ -46,7 +56,8 @@ export async function addMemo({ text, html = '', url = '', title = '', folder = 
     createdAt: Date.now(), folder: String(folder || '')
   };
   if (html) memo.html = String(html).slice(0, HTML_MAX);
-  if (img) memo.shots = [{ key: imgKey(memo.id), w: img.w, h: img.h }];
+  if (nm) memo.name = nm;
+  if (img) memo.shots = [shotEntry(imgKey(memo.id), img)];
   memos.unshift(memo);
   // 사진을 먼저 넣어야 목록이 바뀌어 다시 그릴 때 사진이 보인다
   if (img) await chrome.storage.local.set({ [imgKey(memo.id)]: img.data });
@@ -60,7 +71,8 @@ export async function updateMemo(id, patch) {
   if (!m) return;
   if ('text' in patch) {
     const t = String(patch.text ?? '').trim().slice(0, MEMO_MAX_LENGTH);
-    if (!t && !shotsOf(m).length) return deleteMemo(id); // 글을 다 지우면 메모도 지운다
+    const nm = 'name' in patch ? String(patch.name ?? '').trim() : (m.name || '');
+    if (!t && !shotsOf(m).length && !nm) return deleteMemo(id); // 글·제목을 다 지우면 메모도 지운다
     const h = 'html' in patch ? String(patch.html || '').slice(0, HTML_MAX) : m.html;
     if (t !== m.text || (h || '') !== (m.html || '')) {
       if (m.text) m.updatedAt = Date.now(); // 빈 스크린샷 메모에 처음 적는 건 "수정"이 아님
@@ -69,6 +81,10 @@ export async function updateMemo(id, patch) {
     }
   } else if ('html' in patch) {
     m.html = String(patch.html || '').slice(0, HTML_MAX); // 체크 칸만 바꿀 때 (글자는 그대로)
+  }
+  if ('name' in patch) {
+    const nm = String(patch.name ?? '').trim().slice(0, MEMO_NAME_MAX);
+    if (nm !== (m.name || '')) { if (m.text || m.name) m.updatedAt = Date.now(); if (nm) m.name = nm; else delete m.name; }
   }
   if ('folder' in patch) m.folder = String(patch.folder || '');
   if ('pinned' in patch) m.pinned = Boolean(patch.pinned);
@@ -100,7 +116,7 @@ export async function attachShot(id, img) {
   if (!m || !img?.data) return null;
   const key = `memoImg:${id}:${Date.now().toString(36)}`;
   await chrome.storage.local.set({ [key]: img.data });
-  m.shots = [...shotsOf(m), { key, w: img.w, h: img.h }].slice(-12);
+  m.shots = [...shotsOf(m), shotEntry(key, img)].slice(-12);
   delete m.img;
   m.updatedAt = Date.now();
   await saveMemos(memos);

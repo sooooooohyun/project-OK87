@@ -7,6 +7,7 @@ import { translate } from '../modules/dictionary/service.js';
 import { loadMemos } from '../modules/memo/store.js';
 import { addDday, loadDdays, ddayLabel } from '../modules/dday/store.js';
 import { todayStr, daysBetween, formatKo } from '../modules/date-utils.js';
+import { activeTab } from '../modules/ui.js';
 
 const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
 
@@ -32,7 +33,7 @@ async function quizFrom(kind) {
   let text = '';
   if (kind === 'page') {
     if (!settings.consent?.pageText) return { reply: '페이지 퀴즈는 페이지 글을 AI로 보내야 해서, 먼저 요약 버튼에서 한 번 동의해 주세요.' };
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = await activeTab();
     if (!tab?.id || !/^https?:/.test(tab.url || '')) return { reply: '이 페이지는 읽을 수 없어요. 일반 웹페이지에서 해 주세요.' };
     try {
       text = (await chrome.tabs.sendMessage(tab.id, { type: 'GET_PAGE_TEXT' }))?.text || '';

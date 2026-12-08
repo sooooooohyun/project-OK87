@@ -1,7 +1,7 @@
 // 슬래시 명령어 목록 (AI 없이 바로 처리). 패널 입력창에서 / 를 치면 이 목록이 뜬다.
 // 처리는 background/local-intents.js 의 slashCommand()가 한다. names[0]이 대표 이름 (한국어 + 영어 둘 다 됨).
 // ※ 새 기능을 만들면 AI 없이 되는 동작은 꼭 여기에 / 명령어로도 넣는다 (AGENTS.md 디자인 원칙).
-export const SLASH_GROUPS = ['계획', '공부', '도구', '화면', '정리', '캐릭터', '기타'];
+// 묶음(g): 계획 · 공부 · 도구 · 화면 · 정리 · 캐릭터 · 기타
 
 export const SLASH_COMMANDS = [
   // 계획
@@ -10,6 +10,8 @@ export const SLASH_COMMANDS = [
   { g: '계획', icon: '📌', ic: 'schedule', names: ['일정', 'schedule'], hint: '/일정 내일 오후 4시 치과', desc: '시간을 읽어서 일정으로 추가' },
   { g: '계획', icon: '📆', ic: 'dday', names: ['디데이', 'dday'], hint: '/디데이 기말고사 12월 16일', desc: 'D-day 추가 (날짜 없이 쓰면 목록)' },
   { g: '계획', icon: '🔥', ic: 'habits', names: ['습관', 'habit'], hint: '/습관 물 마시기', desc: '습관 체크에 추가 (그냥 /습관 은 카드 열기)' },
+  { g: '계획', icon: '📈', ic: 'report', names: ['리포트', '오늘리포트', '오늘의리포트', 'report'], hint: '/리포트', desc: '오늘 집중 시간 · 끝낸 할 일 · 많이 간 사이트' },
+  { g: '계획', icon: '🕘', ic: 'report', names: ['패턴', '내패턴', '사용패턴', 'pattern'], hint: '/패턴', desc: '요즘 주로 쓰는 시간 · 공부 시간 · 자주 쓰는 기능' },
   { g: '계획', icon: '🎒', ic: 'packing', names: ['준비물', 'pack'], hint: '/준비물', desc: '준비물 체크 열기' },
   // 공부
   { g: '공부', icon: '🍅', ic: 'pomodoro', names: ['포모', '포모도로', '뽀모', '뽀모도로', 'pomodoro'], hint: '/포모 영어 숙제', desc: '25분 집중 시작' },
@@ -26,12 +28,18 @@ export const SLASH_COMMANDS = [
   { g: '공부', icon: '🔗', ic: 'cite', names: ['출처', 'cite'], hint: '/출처', desc: '지금 페이지로 출처 만들기 (APA·MLA·한국식)' },
   { g: '공부', icon: '🔤', ic: 'dictionary', names: ['사전', '뜻', 'dict'], hint: '/사전 serendipity', desc: '영어 단어 뜻' },
   { g: '공부', icon: '🌐', ic: 'globe', names: ['번역', 'translate'], hint: '/번역 오늘 날씨 좋다', desc: '한국어 ↔ 영어 번역' },
+  { g: '공부', icon: '🧠', ic: 'mindmap', names: ['마인드맵', '마맵', 'mindmap', 'map'], hint: '/마인드맵 기말고사 정리', desc: '새 마인드맵 만들어 열기 (그냥 /마인드맵 은 목록)' },
   { g: '공부', icon: '📄', ic: 'summary', names: ['요약', 'summary'], hint: '/요약', desc: '지금 보는 페이지 요약 (위에 요약 카드로)' },
   // 도구
   { g: '도구', icon: '⏱️', ic: 'timer', names: ['타이머', 'timer'], hint: '/타이머 라면 3분', desc: '타이머 시작 (/타이머 끝 으로 멈추기)' },
-  { g: '도구', icon: '🎚️', ic: 'volume', names: ['볼륨', '소리', 'volume', 'vol'], hint: '/볼륨 30', desc: '이 탭 볼륨 (/볼륨 +10, /볼륨 원래대로)' },
+  { g: '도구', icon: '🎚️', ic: 'volume', names: ['볼륨', '소리', 'volume', 'vol'], hint: '/볼륨 30', desc: '이 탭 볼륨 0~600% (/볼륨 200, /볼륨 +10, /볼륨 원래대로)' },
   { g: '도구', icon: '🔇', ic: 'mute', names: ['음소거', 'mute'], hint: '/음소거', desc: '이 탭 음소거 (/음소거 풀기)' },
+  { g: '도구', icon: '🎨', ic: 'color', names: ['색', '색추출', '스포이드', 'hex', 'color'], hint: '/색', desc: '화면에서 색을 찍으면 HEX가 바로 복사돼요' },
+  { g: '도구', icon: '📋', ic: 'clipboard', names: ['클립보드', '복사기록', 'clip'], hint: '/클립보드', desc: '최근에 복사한 글 다시 꺼내기' },
   { g: '도구', icon: '📝', ic: 'memo', names: ['메모', 'memo'], hint: '/메모 우유 사기', desc: '메모에 저장 (그냥 /메모 는 카드 열기)' },
+  { g: '도구', icon: '📄', ic: 'writing', names: ['긴글', '긴글쓰기', '글쓰기', '문서', 'write', 'doc'], hint: '/긴글 독서 감상문', desc: '넓은 새 탭에서 긴 글 쓰기 (Word·PDF로 내보내기, 그냥 /긴글 은 목록)' },
+  { g: '도구', icon: '🖼️', ic: 'image', names: ['그림', '이미지', '그림저장', 'image', 'img'], hint: '/그림', desc: '그림 저장 · JPG·PNG 변환 (메모 카드에 끌어다 놓기)' },
+  { g: '도구', icon: '▦', ic: 'table', names: ['표', '표가져오기', 'table'], hint: '/표', desc: '웹페이지 표를 눌러 메모로 (그림 표는 AI가 읽기)' },
   { g: '도구', icon: '📸', ic: 'camera', names: ['스크린샷', '스샷', '캡처', '캡쳐', 'screenshot', 'shot'], hint: '/스크린샷', desc: '화면 일부를 잘라 메모에 저장 (한 줄 메모도 같이)' },
   { g: '도구', icon: '🌤️', ic: 'weather', names: ['날씨', 'weather'], hint: '/날씨', desc: '지금 날씨' },
   { g: '도구', icon: '💱', ic: 'exchange', names: ['환율', 'exchange'], hint: '/환율 100달러', desc: '환율 계산 (/환율 5만원 엔화로)' },
@@ -41,11 +49,16 @@ export const SLASH_COMMANDS = [
   { g: '화면', icon: '☀️', ic: 'sun', names: ['라이트', '밝게', '일반모드', 'light'], hint: '/라이트', desc: '밝은 모드로 돌아가기' },
   { g: '화면', icon: '🌗', ic: 'contrast', names: ['자동테마', '테마자동', 'auto'], hint: '/자동테마', desc: '컴퓨터 설정 따라 밝기 바꾸기' },
   { g: '화면', icon: '🌚', ic: 'moon', names: ['페이지다크', 'pagedark'], hint: '/페이지다크 끄기', desc: '이 사이트만 어둡게 / 원래대로' },
+  { g: '화면', icon: '🔓', ic: 'dragfree', names: ['드래그프리', '드래그', '복사풀기', '우클릭', 'dragfree', 'free'], hint: '/드래그프리', desc: '이 사이트의 드래그·복사·우클릭 막힘 풀기 (기억, /드래그프리 끄기)' },
+  { g: '화면', icon: '📰', ic: 'reader', names: ['읽기모드', '읽기', '본문', 'reader'], hint: '/읽기모드', desc: '지금 페이지를 본문만 깨끗하게 (한 번 더 쓰면 끄기)' },
   // 정리
   { g: '정리', icon: '🗂️', ic: 'tabs', names: ['탭정리', '탭', 'tabs'], hint: '/탭정리', desc: '탭 정리 열기' },
   { g: '정리', icon: '⭐', ic: 'bookmarks', names: ['북마크', 'bookmark'], hint: '/북마크', desc: '북마크 정리 열기' },
   { g: '정리', icon: '💾', ic: 'sessions', names: ['세션', 'session'], hint: '/세션', desc: '열린 탭 묶음 저장' },
   { g: '정리', icon: '📥', ic: 'downloads', names: ['다운로드', 'downloads'], hint: '/다운로드', desc: '다운로드 정리 열기' },
+  { g: '정리', icon: '🖍️', ic: 'highlights', names: ['형광펜', '하이라이트', 'highlight'], hint: '/형광펜 모으기', desc: '칠한 문장 보기 (/형광펜 모으기 = 이 페이지 것을 메모로)' },
+  { g: '정리', icon: '✉️', ic: 'mail', names: ['메일', '메일묶음', 'mail'], hint: '/메일', desc: '자주 보내는 메일 묶음 (학교·교수님·회사)' },
+  { g: '정리', icon: '📨', ic: 'mail', names: ['메일정리', '메일함정리', 'inbox'], hint: '/메일정리', desc: 'Gmail 받은편지함 정리 미리 보기 (라벨·광고 보관)' },
   { g: '정리', icon: '🔖', ic: 'readlater', names: ['나중에', '나중에읽기', 'later'], hint: '/나중에', desc: '지금 페이지를 나중에 읽기에 저장' },
   // 캐릭터
   { g: '캐릭터', icon: '🍪', ic: 'feed', names: ['밥', '밥주기', 'feed'], hint: '/밥', desc: '화면에 간식 놓아 주기' },
@@ -53,6 +66,7 @@ export const SLASH_COMMANDS = [
   // 기타
   { g: '기타', icon: '📂', ic: 'folder', names: ['열기', 'open'], hint: '/열기 단어장', desc: '기능 카드 열기' },
   { g: '기타', icon: '📍', ic: 'pin', names: ['켜기', '고정', 'pin'], hint: '/켜기 단어장', desc: '기능 카드를 패널에 늘 띄워 두기' },
+  { g: '기타', icon: '⭐', ic: 'star', names: ['즐찾', '즐겨찾기', '별표', 'fav'], hint: '/즐찾 메모', desc: '기능 판 별 탭에 넣기 (/즐찾 빼기 메모, 그냥 /즐찾 은 목록)' },
   { g: '기타', icon: '🧹', ic: 'pinOff', names: ['끄기', '고정해제', 'unpin'], hint: '/끄기 단어장', desc: '늘 띄워 둔 카드 내리기' },
   { g: '기타', icon: '💡', ic: 'help', names: ['도움', '명령어', 'help'], hint: '/도움', desc: '명령어 목록 보기' }
 ];
@@ -66,7 +80,10 @@ export const FEATURE_WORDS = {
   dictionary: ['사전', '번역', 'dict'], downloads: ['다운로드', 'downloads'], habits: ['습관', 'habit'],
   timer: ['타이머', 'timer'], vocab: ['단어장', '단어', 'vocab'], calc: ['계산기', '계산', 'calc'],
   wrongnote: ['오답노트', '오답', 'wrong'], studylog: ['공부기록', 'study'], charcount: ['글자수', 'count'],
-  cite: ['출처', 'cite'], units: ['단위변환', '단위', 'unit'], dday: ['디데이', 'd-day', 'dday'], volume: ['볼륨', '탭볼륨', 'volume']
+  cite: ['출처', 'cite'], units: ['단위변환', '단위', 'unit'], dday: ['디데이', 'd-day', 'dday'], volume: ['볼륨', '탭볼륨', 'volume'],
+  color: ['색추출', '스포이드', '색', 'color'], highlights: ['형광펜', '하이라이트', 'highlight'],
+  clipboard: ['클립보드', '복사기록', 'clipboard'], report: ['리포트', '오늘의리포트', 'report'],
+  mindmap: ['마인드맵', '마맵', 'mindmap'], dragfree: ['드래그프리', '드래그', 'dragfree'], mail: ['메일', '메일묶음', '이메일', 'mail']
 };
 export function featureFromWord(word) {
   const w = String(word || '').replace(/\s+/g, '').toLowerCase();

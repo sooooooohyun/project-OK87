@@ -104,11 +104,13 @@ async function requestOnce(model, apiKey, body) {
 // 대화 호출. JSON으로 받아서 객체로 돌려준다.
 // 실패하면: 기본 모델 → (잠깐 바쁨이면 1초 뒤 한 번 더) → 대신 모델 순서로 시도한다.
 // maxTokens: 답 길이 상한 (config/defaults.js의 AI_MAX_OUTPUT)
-export async function callGemini({ apiKey, systemText, userText, schema, maxTokens }) {
+// images: [{ mime, b64 }] 그림도 같이 보낼 때 (표 그림 읽기 등). 글보다 앞에 둔다.
+export async function callGemini({ apiKey, systemText, userText, schema, maxTokens, images = [] }) {
   recordAsk();
+  const parts = [...images.map((x) => ({ inlineData: { mimeType: x.mime, data: x.b64 } })), { text: userText }];
   const body = {
     systemInstruction: { parts: [{ text: systemText }] },
-    contents: [{ role: 'user', parts: [{ text: userText }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: schema,

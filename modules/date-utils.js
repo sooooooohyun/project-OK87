@@ -67,3 +67,13 @@ export function timeToMin(time) {
   const [h, m] = time.split(':').map(Number);
   return h * 60 + m;
 }
+
+// 지난 시각을 짧게: 방금 · n분 전 · n시간 전 · 12월 3일 (마인드맵·긴 글 목록)
+export function ago(ts) {
+  const m = (Date.now() - ts) / 60000;
+  if (m < 1) return '방금';
+  if (m < 60) return `${Math.floor(m)}분 전`;
+  if (m < 1440) return `${Math.floor(m / 60)}시간 전`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+}

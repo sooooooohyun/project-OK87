@@ -1,12 +1,15 @@
-// 메모 모듈 (패널): 폴더 · 검색 · 고정 · 정렬 · 고치기 · 스크린샷 메모.
+// 메모 모듈 (패널): 폴더 · 검색 · 고정 · 정렬 · 고치기 · 스크린샷 메모 · 그림 저장 · 표.
 // 웹페이지에서 글자 드래그 → 우클릭 "Ok87 메모에 저장", 화면은 📸 스크린샷 버튼(또는 /스크린샷, 우클릭 "Ok87 스크린샷 메모").
+// 그림: 웹페이지 그림·파일을 카드에 끌어다 놓거나 붙여 넣으면 원본 그대로 저장 → PNG·JPG로 바꿔 받기.
+// 표: 편집기의 표 버튼으로 만들기, "표" 버튼(/표)으로 웹페이지 표 가져오기 (그림 표는 AI).
 import { loadMemos, addMemo, updateMemo, deleteMemo, deleteMemos, loadMemoImgs, loadFolders, addFolder, renameFolder, deleteFolder, shotsOf, removeShot } from './store.js';
 import { mountEditor, sanitize, textToHTML, checkHit } from './editor.js';
-import { MEMO_MAX_LENGTH } from '../../config/defaults.js';
 import { serial } from '../serial.js';
-import { emptyHTML, ICON } from '../ui.js';
+import { emptyHTML, ICON, okConfirm, esc, activeTab, hostOf } from '../ui.js';
 import { icon } from '../../ui/icons.js';
 import { sendTo, memoText } from '../link.js';
+import { dragHasImage, imagesFromDrop, imagesFromPaste, ingestImage, downloadAs, forAI, fmtLabel } from './image.js';
+import { renderWritingList, countWritings } from '../writing/panel.js';
 
 // "보내기"로 이어 줄 기능들 (메모 글은 꾸밈을 뺀 맨 글자로 보낸다)
 const SEND_TO = [
@@ -17,13 +20,11 @@ const SEND_TO = [
 ];
 
 const PAGE = 40; // 한 번에 그리는 개수 (더 보기로 늘림)
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 let box = null;
 let listening = false;
 // 화면 상태 (패널을 다시 그려도 유지)
-const view = { folder: '', query: '', sort: 'new', limit: PAGE, open: new Set(), big: new Set(), moving: '', sending: '', editing: '', addingFolder: false, selecting: false, picked: new Set() };
+const view = { mode: 'short', folder: '', query: '', sort: 'new', limit: PAGE, open: new Set(), big: new Set(), moving: '', sending: '', saving: '', editing: '', addingFolder: false, selecting: false, picked: new Set() };
 const imgs = new Map(); // 사진 저장 키 → dataURL (한 번 읽으면 기억)
 let composer = null;
 let deferred = false;
@@ -79,18 +80,27 @@ function buildShell() {
     <div class="mm">
       <div class="mm-head">
         <h2>메모 <span class="mm-n"></span></h2>
-        <button type="button" class="ok-ghost mm-shot" title="화면 일부를 잘라 메모로">${icon('camera', 15)}스크린샷</button>
+        <span class="mm-head-btns">
+          <button type="button" class="ok-ghost mm-table" title="웹페이지 표 가져오기 (그림 표는 AI로 읽기)">${icon('table', 15)}표</button>
+          <button type="button" class="ok-ghost mm-shot" title="화면 일부를 잘라 메모로">${icon('camera', 15)}스크린샷</button>
+        </span>
       </div>
+      <div class="seg mm-mode" role="tablist"><button type="button" data-m="short">짧은 메모</button><button type="button" data-m="long">긴 글 <span class="seg-n mm-long-n"></span></button></div>
+      <div class="mm-drop" aria-hidden="true"><span>${icon('image', 22, 1.8)}<b>여기에 놓으면 그림 저장</b><small>JPG · PNG로 바꿔 받을 수 있어요</small></span></div>
       <p class="mm-msg" hidden></p>
       <label class="mm-search">${icon('search', 15)}<input type="search" placeholder="메모 찾기" maxlength="40"></label>
       <div class="mm-folders"></div>
       <form class="mm-add">
-        <div class="mm-add-ed"></div>
+        <div class="mm-add-col"><input class="mm-name-in" maxlength="60" placeholder="제목 (선택)" aria-label="메모 제목"><div class="mm-add-ed"></div></div>
         <button type="submit" class="ok-go" title="저장 (Ctrl+Enter)">${ICON.plus}</button>
       </form>
       <div class="ok-tools mm-tools"></div>
       <ul class="mm-list"></ul>
+      <div class="mm-long"></div>
     </div>`;
+  // 짧은 메모 / 긴 글 나누기 (긴 글은 넓은 새 탭에서 쓴다)
+  for (const b of box.querySelectorAll('.mm-mode button')) b.onclick = () => setMode(b.dataset.m);
+  setMode(view.mode);
 
   const q = box.querySelector('.mm-search input');
   q.value = view.query;
@@ -103,19 +113,50 @@ function buildShell() {
     onSave: () => form.requestSubmit(),
     onCancel: () => composer.el.blur()
   });
+  form.querySelector('.mm-name-in').onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
+    else if (e.key === 'Enter') { e.preventDefault(); composer.focus(); }
+  };
   form.onsubmit = async (e) => {
     e.preventDefault();
     const text = composer.text();
-    if (!text) return;
+    const nameIn = form.querySelector('.mm-name-in');
+    const name = nameIn.value.trim();
+    if (!text && !name) return;
     const html = composer.html();
     composer.clear();
-    await addMemo({ text, html: plainish(html) ? '' : html, folder: view.folder });
+    nameIn.value = '';
+    await addMemo({ text, name, html: plainish(html) ? '' : html, folder: view.folder });
   };
+
+  box.querySelector('.mm-table').onclick = async () => {
+    const r = await chrome.runtime.sendMessage({ type: 'TABLE_PICK_START', folder: view.folder }).catch(() => null);
+    say(r?.ok ? '페이지에서 가져올 표를 눌러 주세요. 그림으로 된 표는 AI가 칸째 읽어요.' : r?.reason || '표 고르기를 시작하지 못했어요.');
+  };
+  wireDrop(box.querySelector('.mm'));
+  // 메모 칸에 그림을 붙여 넣으면 (Ctrl+V) 그림 메모로
+  form.addEventListener('paste', (e) => {
+    const list = imagesFromPaste(e.clipboardData);
+    if (!list.length) return;
+    e.preventDefault(); e.stopPropagation();
+    saveImages(list);
+  }, true);
 
   box.querySelector('.mm-shot').onclick = async () => {
     const r = await chrome.runtime.sendMessage({ type: 'MEMO_SHOT_START', folder: view.folder }).catch(() => null);
     say(r?.ok ? '페이지에서 드래그로 고르거나, 위 막대에서 화면 전체 · 페이지 전체를 눌러 주세요.' : r?.reason || '캡처를 시작하지 못했어요.');
   };
+}
+
+function setMode(m) {
+  view.mode = m === 'long' ? 'long' : 'short';
+  const mm = box?.querySelector('.mm');
+  if (!mm) return;
+  mm.classList.toggle('long', view.mode === 'long');
+  for (const b of mm.querySelectorAll('.mm-mode button')) b.classList.toggle('on', b.dataset.m === view.mode);
+  if (view.mode === 'long') renderWritingList(mm.querySelector('.mm-long'));
+  countWritings().then((n) => { const el = mm.querySelector('.mm-long-n'); if (el) el.textContent = n || ''; });
 }
 
 let sayTimer = 0;
@@ -125,6 +166,67 @@ function say(text) {
   p.textContent = text; p.hidden = false;
   clearTimeout(sayTimer);
   sayTimer = setTimeout(() => { p.hidden = true; }, 6000);
+}
+
+// ── 그림 끌어다 놓기: 카드 아무 데나 놓으면 저장 ──
+function wireDrop(el) {
+  let depth = 0;
+  const isMemoDrag = (dt) => [...(dt?.types || [])].includes('ok87/memo');
+  el.addEventListener('dragenter', (e) => {
+    if (isMemoDrag(e.dataTransfer) || !dragHasImage(e.dataTransfer)) return;
+    depth++;
+    el.classList.add('dropping');
+  });
+  el.addEventListener('dragover', (e) => {
+    if (isMemoDrag(e.dataTransfer) || !dragHasImage(e.dataTransfer)) return;
+    // 편집기 안에 글을 끌어 넣는 건 막지 않는다 (그림만 가로챔)
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  el.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; el.classList.remove('dropping'); } });
+  el.addEventListener('drop', (e) => {
+    depth = 0;
+    el.classList.remove('dropping');
+    if (isMemoDrag(e.dataTransfer)) return;
+    const list = imagesFromDrop(e.dataTransfer);
+    if (!list.length) return; // 그림이 아니면 원래대로 (편집기에 글 넣기)
+    e.preventDefault(); e.stopPropagation();
+    saveImages(list);
+  }, true);
+}
+
+// 그림 여러 장 저장 (한 장 = 메모 하나). 어느 페이지에서 왔는지는 지금 보고 있는 탭으로 적는다.
+async function saveImages(list) {
+  say(list.length > 1 ? `그림 ${list.length}장 저장하는 중…` : '그림 저장하는 중…');
+  const tab = await activeTab();
+  const page = /^https?:/.test(tab?.url || '') ? { url: tab.url, title: tab.title || '' } : { url: '', title: '' };
+  let ok = 0, err = '';
+  for (const item of list) {
+    try {
+      const img = await ingestImage(item);
+      await addMemo({ text: '', url: item.url && /^https?:/.test(item.url) && !page.url ? item.url : page.url, title: page.title || img.name, folder: view.folder, img });
+      ok++;
+    } catch (e2) { err = e2.message; }
+  }
+  say(ok ? `그림 ${ok}장을 저장했어요. 받기 버튼으로 PNG·JPG로 받을 수 있어요.${err ? ` (${list.length - ok}장은 실패)` : ''}` : err || '그림을 저장하지 못했어요.');
+}
+
+// 그림 → 표 (AI). 처음 한 번은 동의를 받는다.
+async function readTable(m, key) {
+  const { settings } = await chrome.storage.local.get('settings');
+  if (!settings?.apiKey) { say('그림 표 읽기는 설정에서 Gemini 키를 넣으면 쓸 수 있어요.'); return; }
+  if (!settings?.consent?.tableImage) {
+    if (!(await okConfirm('이 그림을 Gemini(구글 AI)로 보내 표로 읽을까요?\n한 번 허락하면 다음부터는 묻지 않아요.', { ok: '동의하고 계속' }))) return;
+    await chrome.storage.local.set({ settings: { ...settings, consent: { ...(settings.consent || {}), tableImage: true } } });
+  }
+  const data = imgs.get(key) || (await loadMemoImgs([key]))[key];
+  if (!data) return;
+  say('그림 속 표를 읽는 중…');
+  try {
+    const img = await forAI(data);
+    const r = await chrome.runtime.sendMessage({ type: 'TABLE_FROM_IMAGE', ...img, url: m.url, title: m.title, folder: m.folder });
+    say(r?.ok ? r.reply : r?.reason || '표를 읽지 못했어요.');
+  } catch { say('표를 읽지 못했어요. 잠시 뒤 다시 해 주세요.'); }
 }
 
 const render = serial(renderNow);
@@ -144,7 +246,7 @@ async function renderNow() {
   // 거르기: 검색어가 있으면 모든 폴더에서 찾는다
   const q = view.query.toLowerCase();
   let list = q
-    ? memos.filter((m) => [m.text, m.title, m.url, fname[m.folder]].some((x) => String(x || '').toLowerCase().includes(q)))
+    ? memos.filter((m) => [m.name, m.text, m.title, m.url, fname[m.folder]].some((x) => String(x || '').toLowerCase().includes(q)))
     : memos.filter((m) => !view.folder || m.folder === view.folder);
   list = [...list].sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) ||
     (view.sort === 'old' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt));
@@ -172,7 +274,7 @@ async function renderNow() {
     tools.querySelector('.mm-selend').onclick = () => { view.selecting = false; view.picked.clear(); render(); };
     tools.querySelector('.mm-seldel').onclick = async () => {
       const n = view.picked.size;
-      if (!n || !window.confirm(`메모 ${n}개를 지울까요? 붙은 스크린샷도 같이 지워져요.`)) return;
+      if (!n || !(await okConfirm(`메모 ${n}개를 지울까요?\n붙은 스크린샷도 같이 지워져요.`, { ok: '지우기', danger: true }))) return;
       const ids = [...view.picked];
       view.picked.clear(); view.selecting = false;
       await deleteMemos(ids);
@@ -191,7 +293,7 @@ async function renderNow() {
   if (inFolder && !view.selecting) {
     tools.querySelector('.mm-fren').onclick = () => folderInput(fname[view.folder], (n) => renameFolder(view.folder, n));
     tools.querySelector('.mm-fdel').onclick = async () => {
-      if (!window.confirm(`"${fname[view.folder]}" 폴더를 지울까요?\n안의 메모는 지우지 않고 폴더 밖으로 빼 둬요.`)) return;
+      if (!(await okConfirm(`"${fname[view.folder]}" 폴더를 지울까요?\n안의 메모는 지우지 않고 폴더 밖으로 빼 둬요.`, { ok: '폴더 지우기', danger: true }))) return;
       const id = view.folder; view.folder = '';
       await deleteFolder(id);
     };
@@ -211,7 +313,7 @@ async function renderNow() {
     (list.length > shown.length ? `<li class="mm-more-li"><button type="button" class="ok-ghost mm-more">${list.length - shown.length}개 더 보기</button></li>` : '');
   ul.querySelector('.mm-more')?.addEventListener('click', () => { view.limit += PAGE; render(); });
   for (const li of ul.querySelectorAll('.mm-item')) wireItem(li, memos.find((m) => m.id === li.dataset.id), folders);
-  if (q) for (const el of ul.querySelectorAll('.mm-text:not(.mm-ph)')) markDom(el, q);
+  if (q) for (const el of ul.querySelectorAll('.mm-text:not(.mm-ph), .mm-name')) markDom(el, q);
 
   // 사진은 따로 읽는다 (처음 한 번만)
   const need = shown.flatMap((m) => shotsOf(m).map((x) => x.key)).filter((k) => !imgs.has(k));
@@ -264,7 +366,7 @@ function itemHTML(m, i, q, fname, folders) {
   const shots = shotsOf(m);
   const shotHTML = shots.length ? `<div class="mm-shots n${Math.min(shots.length, 3)}">${shots.map((x) => {
     const ratio = Math.max(0.2, Math.min(1.2, x.h / x.w));
-    return `<span class="mm-shot-w"><img class="mm-img${view.big.has(x.key) ? ' big' : ''}" data-k="${esc(x.key)}" alt="스크린샷" style="--r:${ratio}" title="눌러서 크게/작게">
+    return `<span class="mm-shot-w"><img class="mm-img${view.big.has(x.key) ? ' big' : ''}" data-k="${esc(x.key)}" alt="${x.fmt ? '그림' : '스크린샷'}" style="--r:${ratio}" title="눌러서 크게 보기">${x.fmt ? `<i class="mm-fmt">${esc(fmtLabel(x.fmt, x.name))}</i>` : ''}
       <button type="button" class="mm-shot-x" data-k="${esc(x.key)}" title="이 스크린샷 빼기">✕</button></span>`;
   }).join('')}</div>` : '';
   const body = m.html ? sanitize(m.html) : esc(m.text);
@@ -272,6 +374,7 @@ function itemHTML(m, i, q, fname, folders) {
     <li class="mm-item${m.pinned ? ' pinned' : ''}${view.open.has(m.id) ? ' open' : ''}${view.picked.has(m.id) ? ' picked' : ''}" data-id="${m.id}" draggable="${!view.selecting}">
       ${view.selecting ? `<span class="mm-pick" aria-hidden="true">${icon('check', 12, 3)}</span>` : ''}
       ${shotHTML}
+      ${m.name ? `<div class="mm-name" title="두 번 눌러서 고치기">${esc(m.name)}</div>` : ''}
       ${m.text ? `<div class="mm-text${m.html ? ' mm-rich' : ''}" title="두 번 눌러서 고치기">${body}</div>` : (shots.length ? '<div class="mm-text mm-ph">두 번 눌러서 한 줄 남기기</div>' : '')}
       <div class="mm-meta">
         ${m.pinned ? `<span class="mm-pin-on">${icon('pin', 11, 2.4)}</span>` : ''}
@@ -283,13 +386,18 @@ function itemHTML(m, i, q, fname, folders) {
         <button type="button" class="mm-ib mm-edit" title="고치기">${icon('edit', 15)}</button>
         ${folders.length ? `<button type="button" class="mm-ib mm-mv" title="폴더 옮기기">${icon('move', 15)}</button>` : ''}
         <button type="button" class="mm-ib mm-addshot" title="스크린샷 붙이기">${icon('camera', 15)}</button>
-        ${shots.length ? `<button type="button" class="mm-ib mm-dl" title="스크린샷 전부 PNG로 저장">${icon('downloads', 15)}</button>` : ''}
+        ${shots.length ? `<button type="button" class="mm-ib mm-dl${view.saving === m.id ? ' on' : ''}" title="그림 받기 (PNG · JPG)">${icon('downloads', 15)}</button>` : ''}
         ${m.text ? `<button type="button" class="mm-ib mm-send${view.sending === m.id ? ' on' : ''}" title="다른 기능으로 보내기 (할 일·글자 수·오답노트·번역)">${icon('send', 15)}</button>` : ''}
         <button type="button" class="mm-ib mm-del" title="지우기">${icon('trash', 15)}</button>
         </span>
       </div>
       ${view.moving === m.id ? `<div class="mm-move">${[{ id: '', name: '폴더 없음' }, ...folders].map((f) =>
         `<button type="button" class="mm-chip${(m.folder || '') === f.id ? ' on' : ''}" data-to="${f.id}">${f.id ? icon('folder', 12) : ''}${esc(f.name)}</button>`).join('')}</div>` : ''}
+      ${view.saving === m.id ? `<div class="mm-move mm-saveas">
+        <button type="button" class="mm-chip" data-as="png">${icon('image', 12)}PNG로 받기</button>
+        <button type="button" class="mm-chip" data-as="jpeg">${icon('image', 12)}JPG로 받기</button>
+        <button type="button" class="mm-chip" data-as="table" title="그림 속 표를 AI가 칸째 읽어 새 메모로">${icon('table', 12)}표로 읽기</button>
+      </div>` : ''}
       ${view.sending === m.id ? `<div class="mm-move mm-sendto">${SEND_TO.map((x, i) =>
         `<button type="button" class="mm-chip" data-send="${x.id}" style="--i:${i}">${icon(x.id, 12)}${x.label}</button>`).join('')}</div>` : ''}
     </li>`;
@@ -308,7 +416,13 @@ function wireItem(li, m, folders) {
   }
   const a = li.querySelector('.mm-src');
   if (a) a.href = m.url;
-  li.ondragstart = (e) => { e.dataTransfer.setData('ok87/memo', m.id); e.dataTransfer.effectAllowed = 'move'; };
+  // 끌기: 폴더 칩으로 옮기기 + 열려 있는 긴 글 탭 본문에 놓으면 그 자리에 들어감 (ok87/memo = 메모 id)
+  li.ondragstart = (e) => {
+    e.dataTransfer.setData('ok87/memo', m.id);
+    e.dataTransfer.setData('text/plain', m.text || '');
+    if (m.html) e.dataTransfer.setData('text/html', m.html);
+    e.dataTransfer.effectAllowed = 'copyMove';
+  };
   const text = li.querySelector('.mm-text');
   let clickT = 0;
   if (text) {
@@ -326,55 +440,66 @@ function wireItem(li, m, folders) {
     };
     text.ondblclick = (e) => { e.preventDefault(); clearTimeout(clickT); getSelection().removeAllRanges(); startEdit(li, m); };
   }
+  const nameEl = li.querySelector('.mm-name');
+  if (nameEl) nameEl.ondblclick = (e) => { e.preventDefault(); getSelection().removeAllRanges(); startEdit(li, m); };
   for (const img of li.querySelectorAll('.mm-img')) img.onclick = () => openViewer(m, img.dataset.k);
   for (const x of li.querySelectorAll('.mm-shot-x')) x.onclick = () => { imgs.delete(x.dataset.k); x.closest('.mm-shot-w').remove(); removeShot(m.id, x.dataset.k); };
   li.querySelector('.mm-addshot').onclick = () => attachShotTo(m.id);
   li.querySelector('.mm-pin').onclick = () => updateMemo(m.id, { pinned: !m.pinned });
   li.querySelector('.mm-del').onclick = () => { for (const x of shotsOf(m)) imgs.delete(x.key); deleteMemo(m.id); };
-  li.querySelector('.mm-send')?.addEventListener('click', () => { view.sending = view.sending === m.id ? '' : m.id; view.moving = ''; render(); });
+  li.querySelector('.mm-send')?.addEventListener('click', () => { view.sending = view.sending === m.id ? '' : m.id; view.moving = ''; view.saving = ''; render(); });
   for (const b of li.querySelectorAll('[data-send]')) b.onclick = () => {
     const to = b.dataset.send;
     const t = memoText(m);
     view.sending = '';
     if (to === 'todo') {
       // 여러 줄이면 줄마다 할 일 하나 (최대 8개)
-      const lines = t.split('\n').map((x) => x.replace(/^\s*(?:[•\-*☐☑✓]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 8);
+      // 표가 있으면 머리줄(첫 줄)은 할 일이 아니니 뺀다
+      const heads = new Set();
+      if (/<table/i.test(m.html || '')) {
+        const d = new DOMParser().parseFromString(m.html, 'text/html');
+        for (const tb of d.querySelectorAll('table')) {
+          const rows = tb.querySelectorAll('tr');
+          if (rows.length > 1) heads.add([...rows[0].children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
+        }
+      }
+      const lines = t.split('\n').filter((x) => !heads.has(x.trim())).map((x) => x.replace(/^\s*(?:[•\-*☐☑✓]|\d+[.)])\s*/, '').trim()).filter(Boolean).slice(0, 8);
       sendTo('todo', { todos: lines.map((x) => ({ text: x.slice(0, 100) })) });
     } else if (to === 'wrongnote') sendTo('wrongnote', { q: t.slice(0, 500) });
     else if (to === 'dictionary') sendTo('dictionary', { text: t.replace(/\s+/g, ' ').slice(0, 450) });
     else sendTo(to, { text: t });
     render();
   };
-  li.querySelector('.mm-dl')?.addEventListener('click', () => downloadPng(m));
-  li.querySelector('.mm-mv')?.addEventListener('click', () => { view.moving = view.moving === m.id ? '' : m.id; view.sending = ''; render(); });
+  li.querySelector('.mm-dl')?.addEventListener('click', () => { view.saving = view.saving === m.id ? '' : m.id; view.sending = ''; view.moving = ''; render(); });
+  for (const b of li.querySelectorAll('[data-as]')) b.onclick = async () => {
+    const as = b.dataset.as;
+    view.saving = '';
+    render();
+    if (as === 'table') return readTable(m, shotsOf(m)[0].key);
+    const n = await downloadAll(m, as);
+    say(n ? `${n}장을 ${as === 'png' ? 'PNG' : 'JPG'}로 받았어요.` : '받지 못했어요.');
+  };
+  li.querySelector('.mm-mv')?.addEventListener('click', () => { view.moving = view.moving === m.id ? '' : m.id; view.sending = ''; view.saving = ''; render(); });
   for (const b of li.querySelectorAll('.mm-move [data-to]')) b.onclick = () => { view.moving = ''; updateMemo(m.id, { folder: b.dataset.to }); };
   li.querySelector('.mm-edit').onclick = () => startEdit(li, m);
 }
 
-// 스크린샷을 PNG 파일로 내려받기 (저장은 webp라서 받을 때 PNG로 바꿈)
-async function downloadPng(m) {
+// 그림 받기: 저장된 원본(webp·gif·avif·svg …)을 PNG 또는 JPG로 바꿔서 내려받는다
+async function downloadAll(m, type) {
   const shots = shotsOf(m);
   const got = await loadMemoImgs(shots.map((x) => x.key).filter((k) => !imgs.has(k)));
+  let n = 0;
   for (const [i, x] of shots.entries()) {
     const data = imgs.get(x.key) || got[x.key];
-    if (data) await downloadOne(m, data, shots.length > 1 ? ` (${i + 1})` : '');
+    if (data) { await downloadOne(m, x, data, type, shots.length > 1 ? ` (${i + 1})` : ''); n++; }
   }
+  return n;
 }
-async function downloadOne(m, data, suffix) {
-  const bmp = await createImageBitmap(await (await fetch(data)).blob());
-  const c = new OffscreenCanvas(bmp.width, bmp.height);
-  c.getContext('2d').drawImage(bmp, 0, 0);
-  const url = URL.createObjectURL(await c.convertToBlob({ type: 'image/png' }));
+async function downloadOne(m, shot, data, type, suffix = '') {
   const d = new Date(m.createdAt);
   const p2 = (n) => String(n).padStart(2, '0');
-  const name = (m.text || 'Ok87 스크린샷').split('\n')[0].replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 30) || 'Ok87 스크린샷';
-  const filename = `${name} ${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${suffix}.png`;
-  try {
-    await chrome.downloads.download({ url, filename, saveAs: false });
-  } catch {
-    Object.assign(document.createElement('a'), { href: url, download: filename }).click();
-  }
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  const base = m.name || shot.name || (m.text || '').split('\n')[0].slice(0, 30) || (shot.fmt ? 'Ok87 그림' : 'Ok87 스크린샷');
+  return downloadAs(data, type, `${base} ${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${suffix}`);
 }
 
 // 스크린샷 크게 보기: 패널 위에 어두운 판, 여러 장이면 ‹ › 로 넘기기, 이 장만 PNG로 저장
@@ -390,7 +515,9 @@ async function openViewer(m, key) {
   v.innerHTML = `
     <div class="mv-top">
       <span class="mv-n"></span>
-      <button type="button" class="mv-save" title="이 스크린샷만 PNG로 저장">${icon('downloads', 15)}PNG 저장</button>
+      <button type="button" class="mv-save" data-as="png" title="이 그림을 PNG로 받기">${icon('downloads', 15)}PNG</button>
+      <button type="button" class="mv-save" data-as="jpeg" title="이 그림을 JPG로 받기">${icon('downloads', 15)}JPG</button>
+      <button type="button" class="mv-save mv-table" title="표로 읽기: 그림 속 표를 AI가 칸째 읽어 새 메모로">${icon('table', 15)}</button>
       <button type="button" class="mv-x" title="닫기 (Esc)">${icon('close', 16, 2.4)}</button>
     </div>
     <div class="mv-stage"><img alt="스크린샷"></div>
@@ -403,7 +530,9 @@ async function openViewer(m, key) {
   // dir: 1 = 다음(오른쪽에서 밀려 옴), -1 = 이전, 0 = 처음 열 때
   const show = (dir = 0) => {
     img.src = imgs.get(shots[i].key) || '';
-    v.querySelector('.mv-n').textContent = shots.length > 1 ? `${i + 1} / ${shots.length}` : '스크린샷';
+    const nEl = v.querySelector('.mv-n');
+    nEl.textContent = shots.length > 1 ? `${i + 1} / ${shots.length}` : (shots[i].fmt ? '그림' : '스크린샷');
+    nEl.appendChild(Object.assign(document.createElement('small'), { textContent: `${shots[i].fmt ? `원본 ${fmtLabel(shots[i].fmt, shots[i].name)} · ` : ''}${shots[i].w}×${shots[i].h}` }));
     for (const [j, d] of [...v.querySelectorAll('.mv-dots button')].entries()) d.classList.toggle('on', j === i);
     img.style.transform = '';
     img.className = '';
@@ -439,11 +568,11 @@ async function openViewer(m, key) {
   v.querySelector('.mv-stage').onclick = (e) => { if (e.target !== img) close(); };
   v.querySelector('.prev')?.addEventListener('click', () => go(-1));
   v.querySelector('.next')?.addEventListener('click', () => go(1));
-  v.querySelector('.mv-save').onclick = async (e) => {
-    const b = e.currentTarget;
-    await downloadOne(m, imgs.get(shots[i].key), shots.length > 1 ? ` (${i + 1})` : '');
+  for (const b of v.querySelectorAll('.mv-save[data-as]')) b.onclick = async () => {
+    await downloadOne(m, shots[i], imgs.get(shots[i].key), b.dataset.as, shots.length > 1 ? ` (${i + 1})` : '');
     b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1200);
   };
+  v.querySelector('.mv-table').onclick = () => { close(); readTable(m, shots[i].key); };
   show();
 }
 
@@ -456,7 +585,7 @@ async function attachShotTo(id) {
 }
 
 // 꾸밈이 하나도 없는 글인지 (그럼 html 은 안 남김)
-function plainish(html) { return !/<(b|i|u|s|ul|ol|blockquote|font)\b/i.test(html); }
+function plainish(html) { return !/<(b|i|u|s|ul|ol|blockquote|font|table)\b/i.test(html); }
 
 function startEdit(li, m) {
   if (view.editing) return;
@@ -466,7 +595,7 @@ function startEdit(li, m) {
   const old = li.querySelector('.mm-text');
   const f = document.createElement('div');
   f.className = 'mm-editbox';
-  f.innerHTML = `<div class="mm-ed-host"></div>
+  f.innerHTML = `<input class="mm-name-in mm-name-edit" maxlength="60" placeholder="제목 (선택)" aria-label="메모 제목"><div class="mm-ed-host"></div>
     <div class="mm-edit-btns"><span class="ok-count">Ctrl+Enter 저장 · Esc 취소</span>
       <button type="button" class="ok-ghost mm-cancel">취소</button><button type="button" class="ok-ghost mm-save on">저장</button></div>`;
   if (old) old.replaceWith(f); else li.querySelector('.mm-meta').before(f);
@@ -477,7 +606,7 @@ function startEdit(li, m) {
     view.editing = '';
     if (save) {
       const html = ed.html();
-      await updateMemo(m.id, { text: ed.text(), html: plainish(html) ? '' : html });
+      await updateMemo(m.id, { text: ed.text(), name: f.querySelector('.mm-name-in').value, html: plainish(html) ? '' : html });
     }
     deferred = false;
     render();
@@ -489,6 +618,15 @@ function startEdit(li, m) {
     onCancel: () => end(false),
     onShot: () => { end(true).then(() => attachShotTo(m.id)); }
   });
+  const nameIn = f.querySelector('.mm-name-in');
+  nameIn.value = m.name || '';
+  li.querySelector('.mm-name')?.remove();
+  nameIn.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); end(false); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); end(true); }
+    else if (e.key === 'Enter') { e.preventDefault(); ed.focus(); }
+  };
   ed.focus();
   f.querySelector('.mm-cancel').onclick = () => end(false);
   f.querySelector('.mm-save').onclick = () => end(true);
@@ -521,7 +659,11 @@ export default {
       listening = true;
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName === 'local' && (changes.memos || changes.memoFolders)) render();
+        if (areaName === 'local' && changes.writings) countWritings().then((n) => { const el = box?.querySelector('.mm-long-n'); if (el) el.textContent = n || ''; });
+        // /긴글 → 긴 글 쪽으로 열기
+        if (areaName === 'local' && changes.memoTab?.newValue) { setMode(changes.memoTab.newValue); chrome.storage.local.remove('memoTab'); }
       });
+      chrome.storage.local.get('memoTab').then(({ memoTab }) => { if (memoTab) { view.mode = memoTab; setMode(memoTab); chrome.storage.local.remove('memoTab'); } });
     }
     render();
   },

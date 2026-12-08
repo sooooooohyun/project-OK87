@@ -1,7 +1,7 @@
 // 단어장 카드 (패널): 오늘의 단어 5개 · 내 단어장 · 복습(플래시카드)
 // 웹페이지에서 영어 단어를 드래그 → 우클릭 "Ok87 단어장에 저장"도 된다.
 import { serial } from '../serial.js';
-import { barHTML, toggleHTML, emptyHTML, ICON } from '../ui.js';
+import { barHTML, toggleHTML, emptyHTML, ICON, esc } from '../ui.js';
 import { todayStr, formatKo } from '../date-utils.js';
 import { loadVocab, addWord, deleteWord, reviewWord, dailyWords, isDue } from './store.js';
 import { sendTo } from '../link.js';
@@ -14,7 +14,6 @@ let hideMeaning = false;
 let card = { id: null, flipped: false };
 
 const render = serial(renderNow);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function renderNow() {
   if (!box?.isConnected) return;

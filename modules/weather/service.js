@@ -1,11 +1,15 @@
 // 날씨 가져오기 (서비스 워커에서만 호출)
+// 날씨 출처: 한국 안이고 기상청 서비스키가 있으면 기상청 단기예보, 아니면(또는 기상청이 실패하면) Open-Meteo
 // 위치: 사용자가 고른 도시·내 컴퓨터 위치 → 없으면 IP로 자동 감지(하루 1번) → 실패하면 서울
 // IP 감지는 통신사 위치가 잡혀서 실제와 다를 수 있다. 그래서 설정에서 직접 고를 수 있게 한다.
 // 저장: 'location' = { city, latitude, longitude, source: 'manual'|'browser'|'auto'|'default', updatedAt }
-//       'weather'  = { fetchedAt, city, current: { temp, code }, today: { max, min, rain } }
+//       'weather'  = { fetchedAt, city, source: 'kma'|'open-meteo', current: { temp, code }, today: { max, min, rain } }
+//       'kmaStatus' = { ok, error, at }  (설정 화면에 기상청 연결 상태를 보여 줄 때)
 import {
   WEATHER_CACHE_MINUTES, LOCATION_REFRESH_HOURS, DEFAULT_LOCATION
 } from '../../config/defaults.js';
+import { getSettings } from '../../config/settings.js';
+import { kmaWeather, inKorea } from './kma.js';
 
 const TIMEOUT_MS = 8000;
 
@@ -89,28 +93,57 @@ export async function setManualLocation(loc) {
   if (!location) await getLocation({ force: true }); // 자동 감지로 돌아가기
 }
 
+// 기상청 서비스키: 설정에 넣은 키가 먼저, 없으면 config/keys.local.json (깃허브에 안 올라가는 내 PC 전용 파일)
+export async function getKmaKey() {
+  const { kmaKey } = await getSettings();
+  if (kmaKey) return { key: kmaKey, from: 'settings' };
+  try {
+    const res = await fetch(chrome.runtime.getURL('config/keys.local.json'));
+    if (res.ok) {
+      const j = await res.json();
+      if (j?.kmaKey) return { key: String(j.kmaKey).trim(), from: 'file' };
+    }
+  } catch { /* 파일이 없으면 그냥 넘어간다 */ }
+  return { key: '', from: '' };
+}
+
+async function openMeteo(loc) {
+  const url = 'https://api.open-meteo.com/v1/forecast'
+    + `?latitude=${loc.latitude}&longitude=${loc.longitude}`
+    + '&current=temperature_2m,weather_code'
+    + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+    + '&timezone=auto&forecast_days=1';
+  const d = await getJSON(url);
+  return {
+    current: { temp: Math.round(d.current.temperature_2m), code: d.current.weather_code },
+    today: {
+      max: Math.round(d.daily.temperature_2m_max[0]),
+      min: Math.round(d.daily.temperature_2m_min[0]),
+      rain: d.daily.precipitation_probability_max?.[0] ?? null
+    }
+  };
+}
+
 // 날씨 (캐시가 새것이면 그대로, 오래됐으면 새로 받기. 실패하면 옛 캐시라도 돌려줌)
 export async function getWeather({ force = false } = {}) {
   const { weather } = await chrome.storage.local.get('weather');
   if (!force && weather && Date.now() - weather.fetchedAt < WEATHER_CACHE_MINUTES * 60000) return weather;
   try {
     const loc = await getLocation();
-    const url = 'https://api.open-meteo.com/v1/forecast'
-      + `?latitude=${loc.latitude}&longitude=${loc.longitude}`
-      + '&current=temperature_2m,weather_code'
-      + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
-      + '&timezone=auto&forecast_days=1';
-    const d = await getJSON(url);
-    const next = {
-      fetchedAt: Date.now(),
-      city: loc.city,
-      current: { temp: Math.round(d.current.temperature_2m), code: d.current.weather_code },
-      today: {
-        max: Math.round(d.daily.temperature_2m_max[0]),
-        min: Math.round(d.daily.temperature_2m_min[0]),
-        rain: d.daily.precipitation_probability_max?.[0] ?? null
+    let data = null; let source = 'open-meteo';
+    const { key } = await getKmaKey();
+    if (key && inKorea(loc.latitude, loc.longitude)) {
+      try {
+        data = await kmaWeather(key, loc.latitude, loc.longitude);
+        source = 'kma';
+        await chrome.storage.local.set({ kmaStatus: { ok: true, error: '', at: Date.now() } });
+      } catch (err) {
+        console.warn('[Ok87] 기상청 실패, Open-Meteo로 대신:', err.message);
+        await chrome.storage.local.set({ kmaStatus: { ok: false, error: err.message, at: Date.now() } });
       }
-    };
+    }
+    if (!data) data = await openMeteo(loc);
+    const next = { fetchedAt: Date.now(), city: loc.city, source, current: data.current, today: data.today };
     await chrome.storage.local.set({ weather: next });
     return next;
   } catch (err) {

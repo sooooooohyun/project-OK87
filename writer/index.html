@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>긴 글 · Ok87</title>
+  <link rel="stylesheet" href="../ui/ok87-ui.css">
+  <link rel="stylesheet" href="../ui/system.css">
+  <link rel="stylesheet" href="writer.css">
+  <link rel="stylesheet" href="../content/shimeji.css">
+</head>
+<body>
+  <!-- 맨 위 줄: 글 목록 · 저장 상태 · 되돌리기 · AI 보완 · 맞춤법 · 내보내기 -->
+  <header id="bar">
+    <button type="button" id="b-docs" class="tb" title="내 긴 글"></button>
+    <span id="crumb"></span>
+    <span id="saved" aria-live="polite"></span>
+    <span class="grow"></span>
+    <button type="button" id="b-undo" class="tb" title="되돌리기 (Ctrl+Z)"></button>
+    <button type="button" id="b-redo" class="tb" title="다시 하기 (Ctrl+Shift+Z)"></button>
+    <i class="sep"></i>
+    <button type="button" id="b-focus" class="tb wide" title="집중 모드 (포모도로 · 타이머)"></button>
+    <button type="button" id="b-ai" class="tb wide" title="AI로 글 보완 (고른 부분만 고를 수도 있어요)"></button>
+    <button type="button" id="b-spell" class="tb wide" title="맞춤법 검사"></button>
+    <button type="button" id="b-export" class="tb wide primary" title="Word · PDF · 마크다운으로 내보내기"></button>
+    <button type="button" id="b-view" class="tb" title="보기 설정 (메뉴 자동 숨김 · 목차)"></button>
+  </header>
+  <!-- 메뉴 자동 숨김일 때: 위쪽 가운데 작은 손잡이 -->
+  <div id="peek" aria-hidden="true"></div>
+  <div id="busy" hidden></div>
+
+  <!-- 글 종이 -->
+  <main id="scroll">
+    <article id="page">
+      <textarea id="title" rows="1" maxlength="120" placeholder="제목 없음" spellcheck="false" aria-label="글 제목"></textarea>
+      <div id="doc" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="본문" data-ph="글을 쓰세요. / 를 누르면 제목·목록·표·그림을 넣을 수 있어요."></div>
+    </article>
+  </main>
+
+  <!-- 글자를 고르면 뜨는 서식 막대 -->
+  <div id="fmt" role="toolbar" aria-label="서식" hidden></div>
+  <!-- / 메뉴 -->
+  <div id="slash" class="pop" role="listbox" hidden></div>
+  <!-- 위 막대 버튼이 여는 작은 메뉴 (내보내기 · 맞춤법 · AI 보완) -->
+  <div id="menu" class="pop" hidden></div>
+
+  <!-- 왼쪽: 내 긴 글 목록 -->
+  <aside id="docs" class="sheet left" aria-label="내 긴 글" hidden></aside>
+  <!-- 오른쪽: AI가 고친 곳 검토 -->
+  <aside id="review" class="sheet right" aria-label="고친 곳 검토" hidden></aside>
+
+  <!-- 왼쪽 여백: 제목 목록(목차) -->
+  <nav id="outline" aria-label="목차" hidden></nav>
+  <div id="dropline" aria-hidden="true" hidden><span>메모 넣기</span></div>
+  <div id="stat" aria-live="off"></div>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="file" accept="image/*" multiple hidden>
+
+  <script type="module" src="writer.js"></script>
+  <!-- 확장 자체 탭에서도 시메지가 돌아다니게 (콘텐츠 스크립트가 못 들어오는 페이지라 직접 넣음) -->
+  <script src="../content/shimeji.js"></script>
+</body>
+</html>

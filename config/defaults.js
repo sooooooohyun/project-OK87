@@ -9,17 +9,21 @@ export const GEMINI_MODEL = 'gemini-flash-lite-latest';
 export const GEMINI_FALLBACK_MODEL = 'gemini-flash-latest';
 
 // 답 길이 상한 (토큰). 생각 단계 토큰도 여기 들어간다. 너무 길게 새는 답을 막아 비용을 묶는다.
-export const AI_MAX_OUTPUT = { chat: 2048, summary: 1536, quiz: 3072, group: 2048 };
+export const AI_MAX_OUTPUT = { chat: 2048, summary: 1536, quiz: 3072, group: 2048, table: 4096 };
 
 // 같은 요청 다시 쓰기(캐시): 같은 페이지 요약, 같은 탭·북마크 분류는 이 시간(분) 동안 AI를 다시 부르지 않는다
-export const AI_CACHE_MINUTES = { summary: 360, group: 30 };
+export const AI_CACHE_MINUTES = { summary: 360, group: 30, table: 1440 };
 
 // 모든 기능 이름 (AI가 쓸 수 있는 기능 = 전부)
 export const FEATURES = [
   'todo', 'schedule', 'limiter', 'weather', 'pomodoro', 'memo', 'packing', 'tabs', 'bookmarks',
   'sessions', 'readlater', 'exchange', 'dictionary', 'downloads', 'habits', 'timer',
-  'vocab', 'calc', 'wrongnote', 'studylog', 'charcount', 'cite', 'units', 'dday', 'volume'
+  'vocab', 'calc', 'wrongnote', 'studylog', 'charcount', 'cite', 'units', 'dday', 'volume',
+  'color', 'highlights', 'clipboard', 'report', 'mindmap', 'mail'
 ];
+
+// Gmail 정리: 최근 며칠 받은편지함을 몇 통까지 볼지, AI에 넘길 최대 개수, 자동 정리 간격(분), 광고 라벨 이름
+export const MAIL_SORT = { days: 14, max: 60, aiMax: 25, everyMinutes: 60, promoLabel: '광고' };
 
 // 사용자 입력 최대 글자 수
 export const MAX_INPUT_LENGTH = 300;
@@ -27,14 +31,20 @@ export const MAX_INPUT_LENGTH = 300;
 // chrome.storage.local에 처음 저장되는 설정
 export const DEFAULT_SETTINGS = {
   apiKey: '',            // Gemini 키 (사용자가 입력)
+  kmaKey: '',            // 기상청 단기예보 서비스키 (설정 → 위치에서 입력. 비우면 config/keys.local.json → 그것도 없으면 Open-Meteo)
   keySkipped: false,     // "키 없이 시작"을 눌렀는지
+  userName: '',          // OK87이 부를 이름 (비우면 크롬 계정 이름, 그것도 없으면 "사용자님")
   shimejiEnabled: true,  // 페이지 위 캐릭터 표시
   // 패널에 카드를 늘 띄워 둘 기능 (기본은 전부 꺼짐 → 패널엔 대화만 보임).
   // 꺼져 있어도 기능과 AI는 모두 쓸 수 있고, 대화에서 쓰면 그때 대화 아래에 카드가 나타난다.
   pinned: {},
   focusBlock: true,      // 포모도로 집중 중에 딴짓 사이트 막기
   fabEnabled: true,      // 페이지 위 시메지 명령 버튼 표시
+  patternLearn: true,    // 사용 패턴 기억하기 (내 컴퓨터에만 저장)
+  patternTips: true,     // 패턴에 맞춰 가끔 먼저 제안하기
   triggers: null,        // null이면 아래 DEFAULT_TRIGGERS를 쓴다
+  // 크롬 알림 (윈도우 오른쪽 아래 앱 알림). on을 끄면 전부 꺼진다.
+  notify: { on: true, schedule: true, timer: true, pomodoro: true },
   consent: {             // AI로 민감할 수 있는 정보를 보내는 데 동의했는지
     pageText: false,     // 현재 페이지 글 (페이지 요약)
     tabs: false,         // 탭 제목·주소 (탭 주제별 묶기)
@@ -85,12 +95,14 @@ export const DEFAULT_TRIGGERS = {
   water: { on: true, minutes: 60 }           // 컴퓨터를 이만큼(분) 쓸 때마다 물 마시기 알림
 };
 
+// 사용 패턴: 며칠치를 남길지, 며칠 모여야 비서가 쓰는지, 몇 분마다 모은 걸 저장할지
+export const PATTERN_KEEP_DAYS = 28;
+export const PATTERN_MIN_DAYS = 3;
+export const PATTERN_FLUSH_MIN = 10;
+
 // 포모도로 (분)
 export const POMODORO_WORK_MINUTES = 25;
 export const POMODORO_BREAK_MINUTES = 5;
-
-// 휴식 알림: 이만큼(분) 쉬지 않고 쓰면 스트레칭 권유
-export const REST_AFTER_MINUTES = 50;
 
 // 메모 최대 개수와 한 메모 최대 글자 수
 export const MEMO_MAX = 300;
@@ -103,6 +115,19 @@ export const MEMO_SHOT_QUALITY = 0.72;
 export const MEMO_PAGE_MAX_SCREENS = 15;
 export const MEMO_PAGE_MAX_HEIGHT = 12000;
 export const MEMO_SHOT_MAX_BYTES = 1500000;
+// 끌어다 놓아 저장하는 그림: 이 크기까지는 원본 그대로, 넘으면 WebP로 줄여서 저장
+export const IMG_SAVE_MAX_BYTES = 8000000;
+export const IMG_SAVE_MAX_SIDE = 4096;
+// 웹페이지 표 가져오기: 최대 줄·칸 수, 한 칸 글자 수
+export const TABLE_MAX_ROWS = 80;
+export const TABLE_MAX_COLS = 20;
+export const TABLE_CELL_MAX = 300;
+// 마인드맵: 개수 · 가지 수 · 가지 글자 수 · 가지에 붙이는 그림 수
+export const MINDMAP_MAX = 50;
+export const MINDMAP_NODE_MAX = 400;
+export const MINDMAP_TEXT_MAX = 120;
+export const MINDMAP_NOTE_MAX = 4000;
+export const MINDMAP_NODE_IMG_MAX = 8;
 
 // 페이지 요약 때 AI에 보내는 최대 글자 수
 export const PAGE_TEXT_MAX = 4000; // 앞부분 4000자면 요약·퀴즈에 충분하고 토큰은 약 1/3 줄어든다
@@ -154,16 +179,40 @@ export const COIN = { todo: 2, habit: 1 };  // 행동별 모이는 간식 돈
 export const SNACK_PRICE = 2;          // 간식 하나 값
 export const SNACK_MAX_ON_SCREEN = 5;  // 화면에 한꺼번에 놓을 수 있는 간식 수
 export const SNACK_EMOJIS = ['🍙', '🍪', '🍩', '🍓', '🍰'];  // 놓을 때마다 이 중 하나
-export const PET_DAILY_PET_MAX = 5;    // 쓰다듬기로 오르는 호감도: 하루 최대 횟수
-export const AFFECTION = { todo: 2, habit: 1, pet: 1, feed: 3 };  // 행동별 오르는 호감도
-// 호감도 단계 (min 이상이면 그 단계)
+export const PET_DAILY_PET_MAX = 1;    // 쓰다듬기로 오르는 호감도: 하루 최대 횟수
+// 호감도: 상호작용의 질로 아주 천천히 오른다 (OK87은 딱딱한 캐릭터라)
+// 행동별 기본값. 같은 날 같은 행동을 반복하면 매번 AFFECTION_REPEAT배로 줄어든다 (몰아서 올리기 불가, 대화를 많이 해도 크게 안 오름)
+export const AFFECTION = {
+  visit: 1,     // 하루 첫 접속
+  streak: 0.02, // 연속 접속 하루당 보너스 (최대 30일 = 0.6)
+  todo: 0.5,    // 할 일 끝냄
+  habit: 0.5,   // 습관 체크
+  pet: 0.3,     // 쓰다듬기
+  feed: 0.4,    // 밥(간식) 먹음
+  chat: 0.4     // 친절한 대화 (친절도 0~1을 곱함)
+};
+export const AFFECTION_REPEAT = 0.6;
+export const AFFECTION_RUDE = -20;  // 욕설·비속어: 한 번에 크게 깎임 (꾸준히 써도 약 1주일 치)
+// 호감도 단계 (min 이상이면 그 단계). tier = 말투 단계 0~3 (PERSONA.md의 4단계)
+// 꾸준히 쓰는 사람(하루 약 3)이면: 2주 / 4주 / 7주 / 3달 / 5달 / 7달 / 11달쯤
 export const AFFECTION_LEVELS = [
-  { min: 0, name: '처음 만난 사이' },
-  { min: 30, name: '친해지는 중' },
-  { min: 80, name: '친한 친구' },
-  { min: 150, name: '단짝' }
+  { min: 0,   tier: 0, name: '처음 만난 사이' },
+  { min: 40,  tier: 0, name: '낯가림 해제' },
+  { min: 90,  tier: 1, name: '친해지는 중' },
+  { min: 150, tier: 1, name: '익숙한 사이' },
+  { min: 260, tier: 2, name: '친한 친구' },
+  { min: 400, tier: 2, name: '믿는 친구' },
+  { min: 600, tier: 3, name: '단짝' },
+  { min: 1000, tier: 3, name: '둘도 없는 단짝' }
 ];
 
 // 습관: 최대 개수, 한 줄 최대 글자 수
 export const HABIT_MAX = 20;
 export const HABIT_MAX_LENGTH = 50;
+
+// 긴 글쓰기 (메모 카드의 "긴 글" → 넓은 새 탭)
+export const WRITING_MAX = 200;              // 글 개수
+export const WRITING_HTML_MAX = 4000000;     // 글 하나 크기 (붙인 그림 포함, 약 4MB)
+export const WRITING_AI_CHARS = 12000;       // AI 보완·맞춤법에 한 번에 보내는 글자 수 (넘으면 앞부분 또는 고른 부분만)
+export const WRITING_AI_MAX_OUTPUT = 6144;   // AI 답 길이 상한 (바뀐 문단만 돌려받아 짧게)
+export const WRITING_AI_CACHE_MINUTES = 120; // 같은 글·같은 요청은 다시 부르지 않음

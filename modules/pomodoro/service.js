@@ -1,7 +1,9 @@
 // 포모도로 타이머 (서비스 워커). 시간은 chrome.alarms로 잰다.
 // 저장: 'pomodoro' = { phase: 'work' | 'break', task, endsAt } 또는 null
 import { POMODORO_WORK_MINUTES, POMODORO_BREAK_MINUTES } from '../../config/defaults.js';
-import { POMODORO_LINES } from '../../config/fallback-lines.js';
+import { POMODORO_LINES, NOTIFY_LINES } from '../../config/fallback-lines.js';
+import { notify } from '../../background/notify.js';
+import { loadPet, levelOf } from '../pet/store.js';
 import { recordStudy } from '../studylog/store.js';
 import { loadHabits, toggleToday } from '../habits/store.js';
 import { todayStr } from '../date-utils.js';
@@ -56,10 +58,15 @@ export function initPomodoro(speak) {
     if (pomodoro.phase === 'work') {
       await recordStudy(pomodoro.minutes || (pomodoro.endsAt - (pomodoro.startedAt || pomodoro.endsAt)) / 60000, pomodoro.task);
       await checkHabitFor(pomodoro.task).catch(() => {});
-      await speak(POMODORO_LINES.workDone(pomodoro.task, POMODORO_BREAK_MINUTES));
+      const stage = await loadPet().then((p) => levelOf(p.affection).index).catch(() => 0);
+      await speak(POMODORO_LINES.workDone(pomodoro.task, POMODORO_BREAK_MINUTES, stage, pomodoro.minutes));
+      const n = NOTIFY_LINES.workDone(pomodoro.task, pomodoro.minutes, POMODORO_BREAK_MINUTES);
+      await notify('pomodoro', n.title, n.message);
       await startPhase('break', pomodoro.task, 0, pomodoro.allow || []);
     } else {
       await speak(POMODORO_LINES.breakDone);
+      const n = NOTIFY_LINES.breakDone;
+      await notify('pomodoro', n.title, n.message, { label: '집중 개시', action: `focus:${encodeURIComponent(pomodoro.task || '')}` });
       await chrome.storage.local.set({ pomodoro: null });
     }
   });

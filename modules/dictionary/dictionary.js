@@ -1,11 +1,10 @@
 // 단어 뜻 · 번역. 웹페이지에서 글자를 드래그하고 우클릭 → "Ok87로 뜻 찾기/번역"도 된다.
-import { ICON } from '../ui.js';
+import { ICON, esc } from '../ui.js';
 import { takeFor, saveMemo, flashDone } from '../link.js';
 import { icon } from '../../ui/icons.js';
 
 let box = null;
 let last = { text: '', html: '', memo: '' }; // memo: 메모로 저장할 맨 글자
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
 
 function render() {

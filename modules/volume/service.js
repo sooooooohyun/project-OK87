@@ -1,5 +1,6 @@
-// 탭 볼륨 (서비스 워커). 'tabVolumes' = { 탭번호: 0~100 } (브라우저를 끄면 사라지는 session 저장소)
-// 소리 크기: 페이지 안 동영상·소리 요소 볼륨을 낮춘다(content/volume.js). 음소거: 크롬 탭 음소거.
+// 탭 볼륨 (서비스 워커). 'tabVolumes' = { 탭번호: 0~600 } (브라우저를 끄면 사라지는 session 저장소)
+// 소리 크기: 페이지 안 동영상·소리 요소 볼륨을 낮추거나, 100% 넘게 키운다(content/volume.js). 음소거: 크롬 탭 음소거.
+export const MAX_VOLUME = 600;
 const area = chrome.storage.session || chrome.storage.local;
 
 // 볼륨을 바꾼 탭이 하나라도 있는지 local에 표시해 둔다. 페이지(프레임)는 이 값이 true일 때만
@@ -21,7 +22,7 @@ export async function getVolume(tabId) {
 }
 
 export async function setVolume(tabId, pct) {
-  const v = Math.max(0, Math.min(100, Math.round(Number(pct))));
+  const v = Math.max(0, Math.min(MAX_VOLUME, Math.round(Number(pct) || 0)));
   const all = await loadVolumes();
   if (v === 100) delete all[tabId]; else all[tabId] = v;
   await saveVolumes(all);
