@@ -5,7 +5,7 @@
 import { getSettings } from '../config/settings.js';
 
 const ICON = 'assets/icons/icon128.png';
-const ICON_FALLBACK = 'assets/idle.1.png';
+const ICON_FALLBACK = 'assets/notify.png'; // 알림은 PNG만 받는다
 
 // 페르소나 규칙: 이모지 금지 (할 일 제목에 붙은 🎒 같은 것도 뺀다)
 function clean(text) {

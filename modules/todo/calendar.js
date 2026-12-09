@@ -1,13 +1,21 @@
 // 할 일 + 고정 일정 달력 (한 달 보기)
 import { WEEKDAY_KO, toDateStr, parseDateStr, todayStr } from '../date-utils.js';
 import { schedulesOn } from '../schedule/store.js';
+import { holidayName } from '../holidays/holidays.js';
+import { nextOccurrence, nameOf } from '../../background/named-dates.js';
 
 // month: 그 달 1일 "YYYY-MM-01"
-export function renderCalendar(container, { month, selectedDate, todos, schedules, onPick, onMonth }) {
+export function renderCalendar(container, { month, selectedDate, todos, schedules, namedDates = [], onPick, onMonth }) {
   const first = parseDateStr(month);
   const year = first.getFullYear();
   const m = first.getMonth();
   const today = todayStr();
+  // 이 달의 기억해 둘 날 (생일·기념일, 음력은 그 해 양력으로)
+  const nd = new Map();
+  for (const e of namedDates) {
+    const d = nextOccurrence(e, month);
+    if (d && d.slice(0, 7) === month.slice(0, 7)) nd.set(d, [...(nd.get(d) || []), { full: nameOf(e), short: e.kind === '생일' && e.who !== '나' ? e.who : nameOf(e) }]);
+  }
 
   container.innerHTML = `
     <div class="cal-head">
@@ -22,7 +30,7 @@ export function renderCalendar(container, { month, selectedDate, todos, schedule
   const grid = container.querySelector('.cal-grid');
   for (const w of WEEKDAY_KO) {
     const head = document.createElement('div');
-    head.className = 'cal-weekday';
+    head.className = `cal-weekday${w === '일' ? ' off' : w === '토' ? ' sat' : ''}`;
     head.textContent = w;
     grid.appendChild(head);
   }
@@ -37,10 +45,27 @@ export function renderCalendar(container, { month, selectedDate, todos, schedule
     cell.className = 'cal-cell';
     if (date === today) cell.classList.add('today');
     if (date === selectedDate) cell.classList.add('selected');
+    const wd = new Date(year, m, day).getDay();
+    const holi = holidayName(date);
+    if (wd === 0 || holi) cell.classList.add('off');
+    else if (wd === 6) cell.classList.add('sat');
 
     const daySchedules = schedulesOn(schedules, date);
     const left = todos.filter((t) => t.date === date && !t.done).length;
     cell.innerHTML = `<span class="cal-day">${day}</span>`;
+    if (holi) {
+      const h = document.createElement('span');
+      h.className = 'cal-holi';
+      h.textContent = holi.split('·')[0].replace('대체공휴일', '대체휴일').replace('부처님오신날', '석가탄신');
+      cell.appendChild(h);
+    }
+    for (const n of nd.get(date) || []) {
+      const t = document.createElement('span');
+      t.className = 'cal-nd';
+      t.textContent = n.short;
+      t.title = n.full;
+      cell.appendChild(t);
+    }
     // 일정 이름 (최대 2개) + 남은 할 일 수
     for (const s of daySchedules.slice(0, 2)) {
       const tag = document.createElement('span');
@@ -60,7 +85,7 @@ export function renderCalendar(container, { month, selectedDate, todos, schedule
       dot.textContent = `할 일 ${left}`;
       cell.appendChild(dot);
     }
-    cell.title = [...daySchedules.map((s) => `📌 ${s.title}`), left ? `할 일 ${left}개` : ''].filter(Boolean).join('\n');
+    cell.title = [holi, ...(nd.get(date) || []).map((n) => n.full), ...daySchedules.map((s) => s.title), left ? `할 일 ${left}개` : ''].filter(Boolean).join('\n');
     cell.onclick = () => onPick(date);
     grid.appendChild(cell);
   }

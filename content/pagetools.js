@@ -284,6 +284,7 @@
     r.shadow.querySelector('.rd').classList.add('out');
     setTimeout(() => r.remove(), 180);
     document.removeEventListener('keydown', onKey, true);
+    if (r.shadow.querySelector('article')?.contains(window.__ok87raNode?.())) window.__ok87ra?.close?.(); // 읽기 모드 글을 읽던 중이면 같이 멈춤
   }
   function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeReader(); } }
   function openReader() {
@@ -346,6 +347,7 @@
       <div class="bar"><span class="site"></span>
         <button class="dn" title="글자 작게">가<sup style="font-size:9px">−</sup></button>
         <button class="up" title="글자 크게" style="font-size:16px">가<sup style="font-size:9px">+</sup></button>
+        <button class="ra" title="소리 내어 읽어 주기"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
         <span class="sep"></span>
         <button class="x" title="읽기 모드 끄기 (Esc)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
       <article><p class="meta"></p><h1 class="t"></h1></article>
@@ -360,6 +362,7 @@
     root.querySelector('.dn').onclick = () => setSize(size - 1);
     root.querySelector('.up').onclick = () => setSize(size + 1);
     root.querySelector('.x').onclick = closeReader;
+    root.querySelector('.ra').onclick = () => send({ type: 'FAB_READ', cmd: 'start' }); // 읽어 주기 (content/readaloud.js)
     savedOverflow = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     document.documentElement.appendChild(host);

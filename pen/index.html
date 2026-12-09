@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>펜툴 · Ok87</title>
+  <link rel="stylesheet" href="../ui/ok87-ui.css">
+  <link rel="stylesheet" href="../ui/system.css">
+  <link rel="stylesheet" href="pen.css">
+</head>
+<body>
+  <!-- 맨 위 줄: 제목 · 저장 상태 · 되돌리기 · SVG 내보내기 -->
+  <header id="bar">
+    <span id="logo"></span>
+    <input id="title" maxlength="80" spellcheck="false" aria-label="그림 이름" value="새 드로잉">
+    <span id="saved" aria-live="polite"></span>
+    <span class="grow"></span>
+    <button type="button" id="b-undo" class="tb" title="되돌리기 (Ctrl+Z)"></button>
+    <button type="button" id="b-redo" class="tb" title="다시 하기 (Ctrl+Shift+Z)"></button>
+    <i class="sep"></i>
+    <button type="button" id="b-clear" class="tb wide" title="전부 지우기"></button>
+    <button type="button" id="b-copy" class="tb wide" title="SVG 코드 복사"></button>
+    <button type="button" id="b-export" class="tb primary" title="SVG 파일로 저장 (Ctrl+S)"></button>
+  </header>
+
+  <main id="stage">
+    <svg id="cv" xmlns="http://www.w3.org/2000/svg">
+      <rect id="board" x="0" y="0"></rect>
+      <g id="art"></g>
+      <g id="ui"></g>
+    </svg>
+
+    <!-- 왼쪽 도구 -->
+    <nav id="tools" aria-label="도구">
+      <button type="button" class="tool" data-tool="pen" title="펜 (P)"></button>
+      <button type="button" class="tool" data-tool="select" title="직접 선택 (A)"></button>
+    </nav>
+
+    <!-- 오른쪽 속성 -->
+    <aside id="inspector">
+      <h3>선</h3>
+      <div class="row">
+        <label class="swatch"><input type="color" id="i-stroke" value="#3b5287"><span></span></label>
+        <input type="range" id="i-sw" min="0" max="40" step="0.5" value="3">
+        <output id="o-sw">3</output>
+      </div>
+      <h3>채우기</h3>
+      <div class="row">
+        <label class="swatch"><input type="color" id="i-fill" value="#a3b3d2"><span></span></label>
+        <button type="button" id="i-nofill" class="chip">없음</button>
+      </div>
+      <h3>모서리</h3>
+      <div class="row seg" id="i-join">
+        <button type="button" data-v="round">둥글게</button>
+        <button type="button" data-v="miter">뾰족</button>
+      </div>
+      <p id="sel-info"></p>
+    </aside>
+
+    <!-- 아래 안내 -->
+    <div id="hint" aria-live="polite"></div>
+  </main>
+  <script type="module" src="pen.js"></script>
+</body>
+</html>

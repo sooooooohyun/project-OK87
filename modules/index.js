@@ -31,6 +31,7 @@ import report from './report/report.js';
 import mindmap from './mindmap/mindmap.js';
 import mail from './mail/mail.js';
 import ledger from './ledger/ledger.js';
+import tarot from './tarot/tarot.js';
 
 // 패널에 그려지는 순서. alwaysVisible: false인 모듈은 평소 숨겨져 있다가
 // 대화(intent)나 패널의 🧰 버튼으로 열 때만 나타난다.
@@ -38,5 +39,5 @@ export const MODULES = [
   weather, pomodoro, timer, volume, dday, todo, habits, schedule, packing, limiter, memo,
   vocab, calc, dictionary, wrongnote, studylog, charcount, cite, units,
   tabs, bookmarks, sessions, readlater, exchange, downloads,
-  color, clipboard, highlights, report, mindmap, mail, ledger
+  color, clipboard, highlights, report, mindmap, mail, ledger, tarot
 ];

@@ -2,13 +2,19 @@
 // 콘텐츠 스크립트는 모듈이 아니라서 이미지 매핑을 import()로 불러온다.
 (async () => {
   if (window.top !== window) return; // iframe 안에서는 안 띄움
-  if (document.getElementById('ok87-shimeji-host')) return;
+  // 같은 확장이 두 번 넣으면 무시. 확장을 새로고침하기 전의 옛 시메지·밥이 페이지에 남아 있으면 지우고 새로 만든다
+  if (window.__ok87Shimeji) return;
+  window.__ok87Shimeji = true;
+  document.getElementById('ok87-shimeji-host')?.remove();
+  document.getElementById('ok87-snack-host')?.remove();
 
   const { SHIMEJI, FALLBACK_EMOJI } = await import(chrome.runtime.getURL('config/images.js'));
-  const { PET_HUNGRY_ALERT, PET_EAT_HUNGER } = await import(chrome.runtime.getURL('config/defaults.js'));
+  const { PET_HUNGRY_ALERT, PET_EAT_HUNGER, SHIMEJI_SIT_CHANCE, SHIMEJI_SIT_MS } = await import(chrome.runtime.getURL('config/defaults.js'));
   const { hungerOf } = await import(chrome.runtime.getURL('modules/pet/store.js'));
   const { FOCUS_LINES } = await import(chrome.runtime.getURL('config/fallback-lines.js'));
-  const SIZE = SHIMEJI.size;
+  // 크기: 설정값(96~192px). 그림은 512px라 크게 해도 선명하다
+  const { settings: startSettings } = await chrome.storage.local.get('settings');
+  const SIZE = [96, 128, 160, 192].includes(startSettings?.shimejiSize) ? startSettings.shimejiSize : SHIMEJI.size;
   const SPEED = 60;       // 걷는 속도 (px/초)
   const GRAVITY = 2000;   // 떨어지는 가속도 (px/초²)
   const DRAG_START = 5;   // 이만큼(px) 움직여야 '들기'로 본다. 그보다 적으면 클릭.
@@ -16,10 +22,14 @@
   // ---- 화면 요소 만들기 (Shadow DOM) ----
   const host = document.createElement('div');
   host.id = 'ok87-shimeji-host';
+  host.style.width = host.style.height = `${SIZE}px`; // shimeji.css의 기본 128px 대신 설정 크기
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = `
     <style>
-      .sprite { width:${SIZE}px; height:${SIZE}px; background-repeat:no-repeat; background-size:auto ${SIZE}px; }
+      .sprite { position:relative; width:${SIZE}px; height:${SIZE}px; background-repeat:no-repeat; background-size:auto ${SIZE}px; }
+      /* 프레임 그림을 겹쳐 두고 보이는 것만 바꾼다 (그림을 갈아 끼우면 큰 그림을 다시 그리느라 깜빡임) */
+      .sprite img.fr { position:absolute; inset:0; width:100%; height:100%; visibility:hidden; pointer-events:none; user-select:none; -webkit-user-drag:none; }
+      .sprite img.fr.on { visibility:visible; }
       .flip { transform: scaleX(-1); }
       .fallback { display:flex; align-items:center; justify-content:center; font-size:64px;
                   background:#e4e9f3; border-radius:16px; }
@@ -87,6 +97,13 @@
       @keyframes ok87-land { 30% { transform: scale(1.25, .8); } 60% { transform: translateY(-6px); } }
     </style>`;
   document.documentElement.appendChild(snackHost);
+  // 확장을 새로고침하거나 끄면 이 페이지의 시메지·밥은 연결이 끊긴다 → 화면에서 바로 치운다
+  const orphanCheck = setInterval(() => {
+    if (chrome.runtime?.id) return;
+    clearInterval(orphanCheck);
+    host.remove();
+    snackHost.remove();
+  }, 2000);
 
   // ---- 이미지 미리 불러오기 (없는 상태는 사용 안 함) ----
   function loadImage(file) {
@@ -100,12 +117,22 @@
 
   // states[이름] = { frames:[{url, ms}], total } 또는 { sheet, count, ms }
   const states = {};
+  const frameEls = new Map(); // 그림 주소 → 겹쳐 둔 <img>
   for (const [name, cfg] of Object.entries(SHIMEJI.states)) {
     if (cfg.frames) {
       const frames = [];
       for (const [file, ms] of cfg.frames) {
         const img = await loadImage(file);
         if (img) frames.push({ url: img.src, ms });
+        if (img && !frameEls.has(img.src)) {
+          const el = document.createElement('img');
+          el.className = 'fr';
+          el.alt = '';
+          el.src = img.src;
+          await el.decode().catch(() => {});
+          sprite.appendChild(el);
+          frameEls.set(img.src, el);
+        }
       }
       const total = frames.reduce((sum, f) => sum + f.ms, 0);
       if (frames.length) states[name] = { frames, total };
@@ -125,9 +152,10 @@
   let y = 0;            // 바닥에서 높이 (0 = 화면 맨 아래)
   let vy = 0;           // 떨어지는 속도
   let dir = 1;          // 1 = 오른쪽으로 감, -1 = 왼쪽으로 감
-  let mode = 'idle';    // idle, walk, drag, fall
+  let mode = 'idle';    // idle, walk, sit, drag, fall
   let modeUntil = 0;    // 이 시각까지 현재 상태 유지 (idle/walk)
   let lastTime = 0;
+  let listening = false; // 읽어 주기 중이면 앉아서 듣기
   let studying = false; // 포모도로 집중 중이면 같이 공부 (돌아다니지 않음)
   let cmd = { mode: 'free', hiddenUntil: 0 }; // 명령 버튼(fab.js)으로 받은 명령
   let mouse = null;     // 마우스에 매달리기: 마지막 커서 위치
@@ -139,6 +167,12 @@
   function pickNextMode(now) {
     // 걷기 그림이 없으면 계속 서 있기
     const canWalk = !hasImages || states.walk;
+    // 가끔 앉아서 쉰다 (앉은 그림이 있을 때만, 앉았다가는 일어서기)
+    if (states.sit && mode !== 'sit' && Math.random() < SHIMEJI_SIT_CHANCE) {
+      mode = 'sit';
+      modeUntil = now + SHIMEJI_SIT_MS[0] + Math.random() * (SHIMEJI_SIT_MS[1] - SHIMEJI_SIT_MS[0]);
+      return;
+    }
     mode = canWalk && Math.random() < 0.5 ? 'walk' : 'idle';
     if (mode === 'walk' && Math.random() < 0.5) dir *= -1;
     modeUntil = now + 2000 + Math.random() * 4000;
@@ -155,6 +189,14 @@
     badge.textContent = emoji;
   }
   let lastBg = ''; let lastPos = '';
+  let shownEl = null;
+  function showFrame(url) {
+    const el = frameEls.get(url);
+    if (!el || el === shownEl) return;
+    el.classList.add('on');
+    shownEl?.classList.remove('on');
+    shownEl = el;
+  }
   function setSprite(bg, pos) {
     if (bg !== lastBg) { sprite.style.backgroundImage = bg; lastBg = bg; }
     if (pos !== lastPos) { sprite.style.backgroundPosition = pos; lastPos = pos; }
@@ -172,7 +214,7 @@
         if (t < f.ms) { frame = f; break; }
         t -= f.ms;
       }
-      setSprite(`url("${frame.url}")`, '0 0');
+      showFrame(frame.url);
     } else {
       const i = Math.floor(now / st.ms) % st.count;
       setSprite(`url("${st.sheet}")`, `${-i * SIZE}px 0`);
@@ -216,7 +258,8 @@
     } else if (mode !== 'drag' && mode !== 'fall') {
       if (now < eatUntil) mode = 'eat';
       else if (studying) mode = 'study';
-      else if (mode === 'eat' || mode === 'study') { mode = 'idle'; modeUntil = now + 1500; }
+      else if (listening) mode = 'listen';
+      else if (mode === 'eat' || mode === 'study' || mode === 'listen') { mode = 'idle'; modeUntil = now + 1500; }
       else if (cmd.mode === 'stay') { mode = 'idle'; modeUntil = now + 1000; } // 가만히 있기
     } else if (mode === 'drag' && !press) {
       mode = 'fall'; vy = 0; // 매달리기를 그만두면 떨어진다
@@ -225,7 +268,7 @@
     // 배고프고 자유롭게 다니는 중이면 가장 가까운 간식으로 걸어가서 먹는다
     let chasing = false;
     if (hungry && drops.length && cmd.mode === 'free' && !studying && !eating && y === 0
-        && (mode === 'idle' || mode === 'walk')) {
+        && (mode === 'idle' || mode === 'walk' || mode === 'sit')) {
       const center = x + SIZE / 2;
       let target = null;
       for (const d of drops) {
@@ -250,7 +293,7 @@
 
     if (chasing) {
       // 위에서 움직였음
-    } else if (mode === 'idle' || mode === 'walk') {
+    } else if (mode === 'idle' || mode === 'walk' || mode === 'sit') {
       if (now > modeUntil) pickNextMode(now);
       if (mode === 'walk') {
         x += dir * SPEED * dt;
@@ -315,7 +358,7 @@
     const { pendingMessage } = await chrome.storage.local.get('pendingMessage');
     const hungerMsg = !pendingMessage?.text || pendingMessage.choices?.some((c) => c.action === 'pet:feed');
     const think = thinkHungry && hungerMsg; // 배고픈 생각: 생각 말풍선으로 떴다 사라졌다
-    const text = pendingMessage?.text || (thinkHungry ? '배고프다…' : '');
+    const text = pendingMessage?.short || pendingMessage?.text || (thinkHungry ? '배고프다…' : ''); // short: 패널이 닫혀 있을 때 온 AI 답의 한 줄 알림
     bubble.hidden = !text;
     if (think && text) {
       // 혼잣말 한 줄만
@@ -429,6 +472,12 @@
     if (studying && !was && started) sayShort(FOCUS_LINES.start);
   }
   let started = false; // 페이지를 막 열었을 때는 인사하지 않기
+  // ---- 읽어 주기(content/readaloud.js) 중이면 앉아서 같이 듣는다 ----
+  document.addEventListener('ok87-tts', (e) => {
+    const on = Boolean(e.detail?.on);
+    if (on && !listening) sayShort('낭독 시작. 조용히 듣겠습니다.');
+    listening = on;
+  });
 
   bubble.addEventListener('pointerdown', (e) => e.stopPropagation());
   bubble.addEventListener('click', (e) => {
@@ -442,8 +491,9 @@
     const { settings, panelOpen } = await chrome.storage.local.get(['settings', 'panelOpen']);
     const enabled = settings?.shimejiEnabled !== false;
     const resting = cmd.hiddenUntil > Date.now(); // "잠깐 숨기기" 중
-    host.style.display = enabled && !panelOpen && !resting ? '' : 'none';
-    snackHost.style.display = enabled ? '' : 'none';
+    const shown = enabled && !panelOpen && !resting;
+    host.style.display = shown ? '' : 'none';
+    snackHost.style.display = shown ? '' : 'none'; // 시메지를 끄거나 숨기면 화면에 놓인 밥도 같이 숨긴다
     startLoop(); // 다시 보이면 움직임 다시 시작
   }
   chrome.storage.onChanged.addListener((changes) => {

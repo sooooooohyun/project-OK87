@@ -83,6 +83,7 @@ async function render() {
   $('key-status').textContent = `현재 키: ${mask(s.apiKey)}`;
   $('shimeji-enabled').checked = s.shimejiEnabled;
   if (document.activeElement !== $('user-name')) $('user-name').value = s.userName || '';
+  document.querySelectorAll('.size-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.size) === (s.shimejiSize || 128)));
   chromeUserName().then((n) => { $('user-name').placeholder = n ? `비워 두면: ${n}` : '비워 두면: 사용자님'; });
   $('focus-block').checked = s.focusBlock !== false;
   $('notify-on').checked = s.notify.on;
@@ -134,6 +135,12 @@ $('btn-delete-key').addEventListener('click', async () => {
 });
 
 $('shimeji-enabled').addEventListener('change', (e) => saveSettings({ shimejiEnabled: e.target.checked }));
+document.querySelectorAll('.size-seg button').forEach((b) => {
+  b.onclick = async () => {
+    await saveSettings({ shimejiSize: Number(b.dataset.size) });
+    document.querySelectorAll('.size-seg button').forEach((x) => x.classList.toggle('on', x === b));
+  };
+});
 $('user-name').addEventListener('change', (e) => saveSettings({ userName: e.target.value.trim().slice(0, 20) }));
 $('focus-block').addEventListener('change', (e) => saveSettings({ focusBlock: e.target.checked }));
 $('fab-enabled').addEventListener('change', (e) => saveSettings({ fabEnabled: e.target.checked }));

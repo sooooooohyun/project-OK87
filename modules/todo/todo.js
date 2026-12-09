@@ -8,6 +8,7 @@ import {
 } from '../date-utils.js';
 import { loadSchedules, schedulesOn, conflictAt } from '../schedule/store.js';
 import { renderCalendar } from './calendar.js';
+import { holidayName } from '../holidays/holidays.js';
 import { daysBetween } from '../date-utils.js';
 import { serial } from '../serial.js';
 import { icon } from '../../ui/icons.js';
@@ -18,7 +19,8 @@ let box = null;          // 그려 넣을 상자
 let candidates = [];     // AI가 제안한 후보 [{ date, time, text }] (아직 저장 안 됨)
 let listening = false;
 let selectedDate = todayStr(); // 지금 보고 있는 날짜
-let showCalendar = false;
+let showCalendar = true;       // 기본은 달력이 보이게 (달력 버튼으로 접기, 고른 값은 기억)
+let calPrefLoaded = false;
 let calendarMonth = null;      // 달력에서 보고 있는 달 (그 달 1일)
 
 // ---- 시간 다루기 (시간 계산은 코드가 한다) ----
@@ -107,6 +109,8 @@ async function renderNow() {
   if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const allTodos = await loadTodos();
   const schedules = await loadSchedules();
+  const { namedDates = [], todoShowCal } = await chrome.storage.local.get(['namedDates', 'todoShowCal']);
+  if (!calPrefLoaded) { calPrefLoaded = true; if (todoShowCal === false) showCalendar = false; }
   const todos = allTodos.filter((t) => t.date === selectedDate).sort(byTime);
   const isToday = selectedDate === todayStr();
   box.innerHTML = `
@@ -129,13 +133,13 @@ async function renderNow() {
     <form class="todo-add"></form>`;
 
   // 날짜 이동
-  box.querySelector('.todo-date').textContent = `${formatKo(selectedDate)}${isToday ? ' · 오늘' : ''}`;
+  box.querySelector('.todo-date').textContent = `${formatKo(selectedDate)}${isToday ? ' · 오늘' : ''}${holidayName(selectedDate) ? ' · ' + holidayName(selectedDate).split('·')[0] : ''}`;
   box.querySelector('.todo-prev').onclick = () => { selectedDate = addDays(selectedDate, -1); render(); };
   box.querySelector('.todo-next').onclick = () => { selectedDate = addDays(selectedDate, 1); render(); };
   box.querySelector('.todo-today').onclick = () => { selectedDate = todayStr(); render(); };
 
   // 달력 (📅 누르면 열고 닫기, 날짜 누르면 그 날로 이동)
-  box.querySelector('.todo-cal-btn').onclick = () => { showCalendar = !showCalendar; render(); };
+  box.querySelector('.todo-cal-btn').onclick = () => { showCalendar = !showCalendar; chrome.storage.local.set({ todoShowCal: showCalendar }); render(); };
   if (showCalendar) {
     if (!calendarMonth) calendarMonth = selectedDate.slice(0, 8) + '01';
     renderCalendar(box.querySelector('.todo-calendar'), {
@@ -143,6 +147,7 @@ async function renderNow() {
       selectedDate,
       todos: allTodos,
       schedules,
+      namedDates,
       onPick: (date) => { selectedDate = date; render(); },
       onMonth: (month) => { calendarMonth = month; render(); }
     });
@@ -339,7 +344,7 @@ export default {
         this.handlers.onAIResponse({ todos: e.detail });
       });
       chrome.storage.onChanged.addListener((changes) => {
-        if (changes.todos || changes.schedules) render();
+        if (changes.todos || changes.schedules || changes.namedDates) render();
       });
     }
     // 다른 기능(메모 "보내기")이 넘긴 할 일

@@ -77,6 +77,11 @@
       .toast.card ul { margin:0; padding-left:16px; }
       .toast.card li { margin:3px 0; }
       .toast.card li::marker { color:#7b90bb; }
+      .tablist { display:flex; flex-direction:column; gap:1px; margin:0 -8px -6px; }
+      .tablist button { display:flex; align-items:center; gap:8px; width:100%; height:32px; padding:0 8px; border:0; border-radius:8px; background:transparent; color:#243556; font:inherit; font-size:12.5px; text-align:left; cursor:pointer; transition:background .12s; }
+      .tablist button:hover { background:#f0f3f9; } .tablist button.cur { background:#e4e9f3; font-weight:600; cursor:default; }
+      .tablist span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .tablist img, .tablist .fv { width:16px; height:16px; border-radius:4px; flex:none; background:#e4e9f3; }
       .toast .meta { display:block; margin-top:8px; font-size:11.5px; color:#5a73a6; }
       /* 색 추출 결과: 색 칩 + HEX */
       .toast.color { display:flex; align-items:center; gap:9px; padding:7px 11px 7px 7px; }
@@ -232,6 +237,22 @@
     if (meta) { const m = document.createElement('span'); m.className = 'meta'; m.textContent = meta; toast.append(m); }
     toast.hidden = false;
   }
+  // 탭 이동 카드: 누르면 그 탭으로
+  async function tabCard() {
+    const r = await send({ type: 'FAB_TABS' });
+    if (!r?.ok) { say(r?.reply || '탭 목록을 못 가져왔어요.', 3000); return; }
+    card('탭 이동', []);
+    const list = document.createElement('div'); list.className = 'tablist';
+    for (const t of r.tabs) {
+      const b = document.createElement('button'); b.className = t.active ? 'cur' : ''; b.disabled = t.active;
+      const fv = t.icon && /^(https?:|data:image)/.test(t.icon) ? Object.assign(document.createElement('img'), { src: t.icon }) : Object.assign(document.createElement('i'), { className: 'fv' });
+      fv.onerror = () => fv.replaceWith(Object.assign(document.createElement('i'), { className: 'fv' }));
+      b.append(fv, Object.assign(document.createElement('span'), { textContent: t.title || t.url }));
+      b.onclick = () => { toast.hidden = true; send({ type: 'FAB_TAB_GO', id: t.id }); };
+      list.append(b);
+    }
+    toast.querySelector('ul')?.replaceWith(list);
+  }
   window.addEventListener('pointerdown', (e) => {
     if (!e.composedPath().includes(host)) {
       if (toast.classList.contains('card')) toast.hidden = true;
@@ -297,11 +318,14 @@
     count: '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>',
     pick: '<path d="m13.5 6.5 4 4"/><path d="M16.2 3.8a2.3 2.3 0 0 1 3.3 0l.7.7a2.3 2.3 0 0 1 0 3.3l-2.6 2.6-4-4z"/><path d="M13.8 8.2 5.5 16.5 4.5 19.5l3-1 8.3-8.3"/>',
     hl: '<path d="m9 11-5 5v3.5h3.5l5-5"/><path d="m9 11 6.5-6.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L13 15z"/><path d="M14 20.5h6"/>',
+    pen: '<path d="M12 3.5 6.5 9l1.8 8.2h7.4L17.5 9z"/><path d="M12 3.5v7.2"/><circle cx="12" cy="12" r="1.3"/><path d="M8.3 20.5h7.4"/>',
+    tabs: '<rect x="3.5" y="7" width="17" height="12.5" rx="2.5"/><path d="M3.5 10.5h17M7 7V5.2a.7.7 0 0 1 .7-.7h4.6a.7.7 0 0 1 .7.7V7"/>',
     blue: '<path d="M12 2.8v2.4M4.9 6.4l1.6 1.6M19.1 6.4l-1.6 1.6M2.8 15h18.4"/><path d="M7 15a5 5 0 0 1 10 0"/><path d="M6.5 19h11M9.5 22h5"/>',
+    read: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
     free: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"/><path d="M12 15v2"/>'
   };
-  const PAGE_ACTS = [['shot', '스크린샷 메모: 화면 일부를 잘라 메모에 담기'], ['pick', '색 추출: 화면에서 색을 찍으면 HEX 복사'], ['sum', 'AI로 이 페이지 요약'], ['later', '나중에 읽기에 넣기'], ['free', '드래그 프리: 이 사이트의 드래그·복사·우클릭 막힘 풀기 (다음에도 기억)'], ['blue', '블루라이트 차단: 화면을 따뜻한 색으로 (모든 사이트)']];
-  const SEL_ACTS = [['memo', '고른 글을 메모에 저장'], ['hl', '형광펜 칠하기 (다시 와도 남아요)'], ['trans', '뜻 찾기 / 번역'], ['count', '글자 수 세기']];
+  const PAGE_ACTS = [['pen', '펜툴: 이 페이지 위에서 이미지 따라 그리기 (다시 누르면 숨기기)'], ['tabs', '탭 이동: 이 창의 탭 목록에서 골라 가기'], ['shot', '스크린샷 메모: 화면 일부를 잘라 메모에 담기'], ['pick', '색 추출: 화면에서 색을 찍으면 HEX 복사'], ['sum', 'AI로 이 페이지 요약'], ['read', '읽어 주기: 본문을 소리 내어 읽기 (크롬 내장 음성)'], ['later', '나중에 읽기에 넣기'], ['free', '드래그 프리: 이 사이트의 드래그·복사·우클릭 막힘 풀기 (다음에도 기억)'], ['blue', '블루라이트 차단: 화면을 따뜻한 색으로 (모든 사이트)']];
+  const SEL_ACTS = [['memo', '고른 글을 메모에 저장'], ['hl', '형광펜 칠하기 (다시 와도 남아요)'], ['trans', '뜻 찾기 / 번역'], ['read', '고른 글 소리 내어 읽기'], ['count', '글자 수 세기']];
   let selText = '';
   let quickMode = '';
   const pageSelection = () => String(window.getSelection?.() || '').trim();
@@ -405,6 +429,19 @@
     if (q === 'blue') {
       const r = await send({ type: 'CHOICE', action: 'bluelight:toggle' });
       say(r?.reply ? r.reply.split(/(?<=요\.)\s/)[0] : '바꾸지 못했어요.', 2600);
+      return;
+    }
+    if (q === 'pen') {
+      setMenu(false);
+      const r = await send({ type: 'FAB_PEN' });
+      if (!r?.ok) say(r?.reply || '펜툴을 띄우지 못했어요.', 3000);
+      return;
+    }
+    if (q === 'tabs') { tabCard(); return; }
+    if (q === 'read') {
+      setMenu(false);
+      const r = await send({ type: 'FAB_READ', cmd: !text && window.__ok87ra?.isOn?.() ? 'toggle' : 'start' });
+      say(r?.reply || '읽기를 시작하지 못했어요.', 2600);
       return;
     }
     if (q === 'pick') { pickColor(); return; } // 스포이드는 누른 그 순간에 열어야 해서 기다리지 않고 바로

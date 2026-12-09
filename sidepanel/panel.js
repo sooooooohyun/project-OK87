@@ -137,7 +137,7 @@ function setThinking(on) {
   box.classList.toggle('thinking', on);
   if (logOpen) showTyping(on);
   if (on) {
-    $('speech').innerHTML = '<span class="think-dots"><i></i><i></i><i></i></span><span class="think-text">생각 중…</span>';
+    $('speech').innerHTML = '<span class="think-dots"><i></i><i></i><i></i></span><span class="think-text">음…</span>';
     $('speech-choices').innerHTML = '';
     $('speech-reason').hidden = true;
   }
@@ -1046,7 +1046,7 @@ $('input-area').addEventListener('submit', async (e) => {
   if (res?.ok) {
     // 답이 비어 오면(드물게 AI가 빈 답을 줄 때) 그냥 넘어가지 않고 다시 물어본다
     if (!String(res.data.reply || '').trim()) res.data.reply = '…입력 해석 불가. 조금 더 구체적으로 말씀하십시오.';
-    say(res.data.reply, { note: res.local ? 'AI 없이 바로 답했어요' : '' });
+    say(res.data.reply, { note: res.local ? '이 정도는 간단.' : '' });
     if (Array.isArray(res.data.choices) && res.data.choices.length) showChoices(res.data.choices); // 예: 준비물 만들까요?
     await addLog('bot', res.data.reply);
     // 대화에서 쓴 기능의 카드를 대화 아래에 붙인다 (고정된 카드는 이미 보임)

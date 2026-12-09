@@ -10,6 +10,8 @@ import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addMemo } from '../modules/memo/store.js';
 import { addHabit } from '../modules/habits/store.js';
 import { findDateExprs, removeSpans } from './date-parse.js';
+import { normWho, normKind, nameOf, nextOccurrence } from './named-dates.js';
+import { holidaysOf, upcomingHolidays, nextLongBreak } from '../modules/holidays/holidays.js';
 
 import { SLASH_COMMANDS, featureFromWord, FEATURE_WORDS } from '../config/slash-commands.js';
 import { FOCUS_BLOCK_SITES, FOCUS_SITE_ALIASES } from '../config/defaults.js';
@@ -26,7 +28,7 @@ const NO_BODY = ['포모', '그만', '오늘', '날씨', '나중에', '밥', '�
   '투두', '일정', '메모', '습관', '준비물', '오늘의단어', '복습', '오답노트', '공부기록', '글자수', '출처', '요약',
   '볼륨', '음소거', '시간제한', '다크', '라이트', '자동테마', '페이지다크', '탭정리', '북마크', '세션', '다운로드', '시메지',
   '환율', '사전', '번역', '열기', '켜기', '끄기', '스크린샷', '즐찾', '색', '읽기모드', '드래그프리', '블루라이트', '형광펜', '클립보드', '리포트', '패턴',
-  '마인드맵', '표', '그림', '긴글', '메일', '메일정리', '가계부'];
+  '마인드맵', '펜툴', '표', '그림', '긴글', '메일', '메일정리', '가계부', '읽어줘', '타로'];
 // /열기 처럼 카드만 여는 명령어 → 모듈과 안내 말
 const OPEN_ONLY = {
   준비물: ['packing', '준비물 체크를 열었습니다.'], 오답노트: ['wrongnote', '오답노트입니다. 틀린 문제를 적어 두면 퀴즈로 다시 풀 수 있습니다.'],
@@ -261,6 +263,10 @@ async function slashCommand(t, ctx) {
     const r = await localAnswer(`${body} 제한`, { ...ctx, activeModules: ['limiter'] });
     return r || answer('limiter', '이렇게 쓰십시오: /시간제한 유튜브 30분');
   }
+  if (id === '다운로드' && body) {
+    const r = downloadIntent(body, { slash: true });
+    if (r) return r;
+  }
   if (id === '탭정리' || id === '북마크' || id === '세션' || id === '다운로드' || id === '준비물' || id === '오답노트' || id === '출처') {
     return answer(OPEN_ONLY[id][0], OPEN_ONLY[id][1]);
   }
@@ -275,6 +281,11 @@ async function slashCommand(t, ctx) {
   if (id === '즐찾') return favIntent(body, { slash: true });
   if (id === '색') return colorAnswer();
   if (id === '읽기모드') return answer('chat', '', { actions: ['reader:toggle'] });
+  if (id === '읽어줘') return answer('chat', '', { actions: [/(그만|멈|끄|꺼|stop)/i.test(body) ? 'tts:stop' : 'tts:start'] });
+  if (id === '타로') {
+    if (!body) return answer('tarot', '타로입니다. 카드를 섞어 뽑으십시오.');
+    return answer('tarot', '카드를 섞었습니다. 세 장을 차례로 뒤집으십시오.', { actions: [`tarot:ask:${body.slice(0, 80)}`] });
+  }
   if (id === '블루라이트') return answer('chat', '', { actions: [blueFromText(body, { slash: true })] });
   if (id === '드래그프리') return answer('chat', '', { actions: [`dragfree:site:${/(끄|꺼|해제|원래|되돌|그만)/.test(body) ? 'off' : body ? 'on' : 'toggle'}`] });
   if (id === '형광펜') return /(모아|모으|메모|합쳐)/.test(body) ? answer('highlights', '', { actions: ['hl:memo'] }) : answer('highlights', '칠한 문장 모음입니다.');
@@ -329,6 +340,7 @@ async function slashCommand(t, ctx) {
       choices
     });
   }
+  if (id === '펜툴') return answer('chat', '', { actions: ['pen:open'] });
   if (id === '스크린샷') return answer('memo', '', { actions: ['memo:shot'] });
   if (id === '표') return answer('memo', '', { actions: ['table:pick'] });
   if (id === '그림') return answer('memo', '그림을 메모 카드에 끌어다 놓거나, 웹페이지 그림을 우클릭 → "Ok87 그림 저장"을 누르십시오. 받을 때 JPG·PNG로 바꿀 수 있습니다.');
@@ -408,6 +420,22 @@ function pageToolIntent(t) {
   if (t.length > 30) return null;
   if (/(색|컬러)\s*(추출|뽑|따|찍|코드)|스포이드|hex\s*(값|코드)/i.test(t)) return colorAnswer();
   if (/읽기\s*모드|본문만|광고\s*없이\s*읽/.test(t)) return answer('chat', '', { actions: ['reader:toggle'] });
+  // 읽어 주기 끄기: "읽어주는 거 그만", "읽어주기 꺼"
+  if (/읽어\s*주(는|기)\s*(거|것)?\s*(좀\s*)?(그만|꺼|끄|멈|중지|stop)/i.test(t)) return answer('chat', '', { actions: ['tts:stop'] });
+  // 펜툴: "펜툴 열어 줘", "따라 그리기 할래", "그림 그릴래"
+  if (/펜\s*툴|pen\s*tool|따라\s*그리|그림\s*(좀\s*)?(그릴래|그리자|그릴게|그려\s*볼래)/i.test(t)) return answer('chat', '', { actions: ['pen:open'] });
+  // 페이지 위 캐릭터(시메지): "캐릭터 숨겨 줘", "시메지 다시 나와", "돌아다니는 애 치워"
+  if (/시메지|캐릭터|돌아다니는\s*(애|거|로봇|캐릭터)|ok87/i.test(t) && !/(호감|레벨|이름|말투|성격|귀엽|예뻐|이뻐)/.test(t)) {
+    const hide = /(숨|꺼(?!내)|끄|치워|없애|안\s*보이|사라|들어가|저리)/.test(t);
+    const show = /(켜|보이게|보여|나와|불러|다시|꺼내|돌아와)/.test(t);
+    if (hide || show) return answer('chat', '', { actions: [`set:shimeji:${hide ? 'off' : 'on'}`] });
+  }
+  // 읽어 주기: "이 페이지 읽어 줘", "소리 내서 읽어", "읽어 주는 거 그만"
+  if (/(소리\s*(내|나게)[가-힣]*\s*읽|(페이지|글|이거|기사|본문)\s*(좀\s*)?읽어\s*(줘|주|봐)|낭독)/.test(t)) {
+    return answer('chat', '', { actions: [/(그만|멈춰|멈추|꺼|끄)/.test(t) ? 'tts:stop' : 'tts:start'] });
+  }
+  if (/^(그만\s*읽|읽기\s*그만|읽는\s*거\s*(그만|멈))/.test(t)) return answer('chat', '', { actions: ['tts:stop'] });
+  if (/타로|오늘의\s*카드/.test(t)) return answer('tarot', '타로입니다. 카드를 섞어 뽑으십시오.');
   // 드래그 프리: "드래그 풀어 줘", "복사 막힌 거 풀어", "우클릭 되게 해 줘", "드래그 프리 꺼"
   if (/드래그\s*프리|(드래그|복사|우클릭|오른쪽\s*클릭|긁기)\s*(이|가|도|좀)?\s*(막|안\s*돼|안\s*되|안돼|안되|풀|되게|허용|금지)/.test(t)) {
     const off = /(끄|꺼|해제|원래|되돌|그만)/.test(t) && !/막/.test(t);
@@ -424,13 +452,205 @@ function pageToolIntent(t) {
   return null;
 }
 
+// ── 다운로드 지우기: "아까 다운로드한 거 지워 줘", "방금 받은 pdf 삭제", "어제 다운받은 사진 다 지워" ──
+// 말만 읽어서 { time, types, name, all, dup, big, mode } 조건을 만든다. 실제로 찾는 건 background/download-actions.js,
+// 지우는 건 다운로드 카드에서 사용자가 확인한 뒤에만 한다.
+const DL_WORD = /다운\s*로드|다운\s*(?:받|한|했|된|해)|다운(?=\s|$|거|건|것|파일)|내려\s*받|download/i;
+const DL_GOT = /받(?:은|았던|아\s*(?:둔|놓은|논|놨던)|았|던)|(?:^|\s)깐|깔았던/; // "받은 거" (다운이라는 말 없이)
+const DL_DEL = /지워|지우|지운|삭제|없애|날려|날리|버려|버리|치워|제거|휴지통|del/i;
+const DL_OTHER = /메일|편지|문자|메시지|메세지|카톡|톡|선물|전화|택배|돈|용돈|월급|상장|복사|캡처|캡쳐|스크린\s*샷|메모|할\s*일|일정|숙제|댓글|알림/;
+const DL_ASK = /(받는|지우는|하는)\s*(법|방법)|어떻게|왜|속도|느려|언제|끝나|다\s*됐|얼마나|안\s*(돼|되|됨)|오류|에러|가능해|되나\?/;
+const DL_TYPES = [
+  ['pdf', /pdf|피디에프/i, 'PDF'],
+  ['image', /사진|이미지|그림|짤|png|jpe?g|gif|webp|heic/i, '사진'],
+  ['video', /동영상|영상|비디오|mp4|mov|mkv|avi/i, '영상'],
+  ['audio', /음악|노래|음원|mp3|wav|m4a|flac/i, '음악'],
+  ['zip', /압축|zip|rar|7z|알집/i, '압축 파일'],
+  ['installer', /설치\s*파일|설치\s*프로그램|인스톨|exe|msi|dmg|pkg|setup/i, '설치 파일'],
+  ['hwp', /한글\s*파일|한글\s*문서|hwpx?/i, '한글 파일'],
+  ['word', /워드|docx?\b/i, '워드 파일'],
+  ['excel', /엑셀|xlsx?|csv/i, '엑셀 파일'],
+  ['ppt', /pptx?|피피티|파워\s*포인트|발표\s*자료/i, 'PPT'],
+  ['doc', /문서/, '문서']
+];
+// [말, 조건 값, 카드 제목에 쓰는 말]
+const DL_TIMES = [
+  [/(\d{1,3})\s*분\s*(전|안에|동안)/, (m) => `min:${m[1]}`, (m) => `${m[1]}분 전에`],
+  [/(\d{1,2})\s*시간\s*(전|안에|동안)/, (m) => `min:${Number(m[1]) * 60}`, (m) => `${m[1]}시간 전에`],
+  [/마지막|제일\s*최근|가장\s*최근|젤\s*최근|최신|맨\s*(마지막|나중)/, () => 'last', () => '마지막으로'],
+  [/방금|금방|지금\s*막|막\s*(받|다운)|바로\s*전|아까\s*막/, () => 'now', () => '방금'],
+  [/아까|좀\s*전|조금\s*전|쫌\s*전|얼마\s*전/, () => 'earlier', () => '아까'],
+  [/그제|그저께/, () => 'day2', () => '그저께'],
+  [/어제|어저께/, () => 'yesterday', () => '어제'],
+  [/오늘|금일/, () => 'today', () => '오늘'],
+  [/이번\s*주|일주일|요\s*며칠|며칠\s*(새|사이|동안)/, () => 'week', () => '이번 주에'],
+  [/최근|요즘|요새/, () => 'recent', () => '최근에']
+];
+// 이름 찾기에서 빼는 말 (남는 말이 파일 이름 조각)
+const DL_STOP = new Set(['거', '것', '건', '걸', '파일', '폴더', '좀', '줘', '주라', '줄래', '해', '해줘', '하기', '그', '이', '저', '그거', '이거', '저거',
+  '나', '내', '내가', '제가', '전에', '전', '에', '에서', '안에', '있는', '있던', '된', '한', '했던', '하던', '다', '전부', '모두', '싹', '싹다', '몽땅', '전체', '죄다',
+  '목록', '기록', '파일은', '두고', '남기고', '그냥', '빨리', '얼른', '제발', '부탁해', '주세요', '줘요', '요', '것들', '애들', '중복', '중복된', '똑같은', '같은',
+  '큰', '용량', '무거운', '받은', '받았던', '받아둔', '받아놓은', '받던', '저번에', '컴퓨터', '컴', 'pc', '크롬', '여기', '거기', '그대로']);
+export function downloadIntent(text, { slash = false } = {}) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 60) return null;
+  if (!DL_DEL.test(t) || DL_ASK.test(t)) return null;
+  const typeHits = DL_TYPES.filter(([, re]) => re.test(t));
+  const timeHit = DL_TIMES.find(([re]) => re.test(t));
+  // "다운로드/다운받은"이 있거나, "받은 거" + (시간·종류·파일 말)이 있고 메일·문자 같은 다른 대상이 없을 때만
+  const dlSaid = slash || DL_WORD.test(t);
+  if (!dlSaid && !(DL_GOT.test(t) && (timeHit || typeHits.length || /파일/.test(t)) && !DL_OTHER.test(t))) return null;
+  if (dlSaid && DL_OTHER.test(t.replace(DL_WORD, ' ')) && !typeHits.length && !/파일/.test(t)) return null;
+  const q = { time: '', types: typeHits.map((x) => x[0]), name: '', all: false, dup: false, big: false, mode: 'file' };
+  let rest = t;
+  const tm = timeHit && timeHit[0].exec(t);
+  if (tm) { q.time = timeHit[1](tm); rest = rest.replace(tm[0], ' '); }
+  for (const [, re] of typeHits) rest = rest.replace(new RegExp(re.source, 'gi'), ' ');
+  if (/중복|또\s*받|두\s*번\s*받|똑같은|같은\s*(거|파일)|\(\d\)/.test(t)) q.dup = true;
+  if (/큰\s*(파일|거|것)|용량\s*(큰|많이|차지)|무거운/.test(t)) q.big = true;
+  if (/기록\s*만|목록\s*(에서\s*)?만|기록에서만|파일은\s*(두고|남기|놔|그대로)/.test(t)) q.mode = 'record';
+  rest = rest.replace(/다운\s*로드|다운|내려\s*받\S*|download/gi, ' ').replace(new RegExp(`\\S*(${DL_DEL.source})\\S*`, 'gi'), ' ');
+  // "다 지워", "전부", "사진들", "파일들"
+  q.all = /(^|\s)(다|전부|모두|싹|싹다|몽땅|전체|죄다)(\s|$)/.test(rest) || /[가-힣a-z]들(\s|$|을|도|은|좀)/i.test(t);
+  const toks = rest.replace(/[.,!?~'"“”()[\]]/g, ' ').split(/\s+/).filter(Boolean)
+    .map((w) => w.replace(/(받|한|했|된|하던|했던|받았던|받아\s*둔|받아\s*놓은)(은|던)?(거|건|것|걸)?$/, '').replace(/(들)?(을|를|은|는|이|가|도|만|에서|에|으로|로|좀|거|건|걸)$/, '').replace(/들$/, ''))
+    .filter((w) => w.length >= 2 && !DL_STOP.has(w.toLowerCase()) && !/^(중복|용량|기록|목록|받)/.test(w));
+  q.name = toks.slice(0, 2).join(' ').slice(0, 40);
+  const timeLabel = tm ? timeHit[2](tm) : '';
+  const kind = q.dup ? '중복된 ' : q.big ? '큰 ' : '';
+  const what = q.name ? `"${q.name}" ` : '';
+  q.label = [timeLabel, `받은 ${kind}${what}${typeHits.length ? typeHits.map((x) => x[2]).join('·') : '파일'}`].filter(Boolean).join(' ');
+  return answer('downloads', '', { actions: [`dl:find:${JSON.stringify(q)}`] });
+}
+
+// ── 사이트 열기 (기능 아님, 비서만 알아듣는 말): "네이버 켜 줘", "구글 시트 열어", "유튭 들어가" ──
+// 이미 열린 탭이 있으면 그 탭으로 간다 (service-worker 의 web:open). "구글에서 ○○ 검색해 줘"는 검색 결과를 연다.
+// [이름들, 주소, 부를 이름]. 긴 이름이 먼저 맞게 순서대로 본다.
+const SITES = [
+  [['구글 시트', '구글 스프레드시트', '스프레드시트', '구글시트', 'google sheets?'], 'https://docs.google.com/spreadsheets/', '구글 시트'],
+  [['구글 문서', '구글 독스', '구글 닥스', '구글 docs', 'google docs?'], 'https://docs.google.com/document/', '구글 문서'],
+  [['구글 슬라이드', '구글 프레젠테이션', 'google slides?'], 'https://docs.google.com/presentation/', '구글 슬라이드'],
+  [['구글 폼', '구글 설문', 'google forms?'], 'https://docs.google.com/forms/', '구글 폼'],
+  [['구글 드라이브', '드라이브', 'google drive'], 'https://drive.google.com/', '구글 드라이브'],
+  [['구글 캘린더', '구글 달력', 'google calendar'], 'https://calendar.google.com/', '구글 캘린더'],
+  [['지메일', '구글 메일', 'gmail', '쥐메일'], 'https://mail.google.com/', 'Gmail'],
+  [['구글 지도', '구글 맵', 'google maps?'], 'https://www.google.com/maps', '구글 지도'],
+  [['구글 번역', '구글 번역기'], 'https://translate.google.com/', '구글 번역'],
+  [['구글 클래스룸', '클래스룸', 'classroom'], 'https://classroom.google.com/', '구글 클래스룸'],
+  [['구글 포토', '구글 사진'], 'https://photos.google.com/', '구글 포토'],
+  [['유튜브 뮤직', '유튭 뮤직', 'youtube music'], 'https://music.youtube.com/', '유튜브 뮤직'],
+  [['네이버 지도', '네이버 맵', '네이버지도'], 'https://map.naver.com/', '네이버 지도'],
+  [['네이버 메일', '네이버메일'], 'https://mail.naver.com/', '네이버 메일'],
+  [['네이버 웹툰', '네이버웹툰', '웹툰'], 'https://comic.naver.com/', '네이버 웹툰'],
+  [['네이버 블로그', '네이버블로그', '블로그'], 'https://blog.naver.com/', '네이버 블로그'],
+  [['네이버 카페', '네이버카페'], 'https://section.cafe.naver.com/', '네이버 카페'],
+  [['네이버 뉴스', '네이버뉴스'], 'https://news.naver.com/', '네이버 뉴스'],
+  [['네이버 쇼핑', '네이버쇼핑'], 'https://shopping.naver.com/', '네이버 쇼핑'],
+  [['파파고', 'papago'], 'https://papago.naver.com/', '파파고'],
+  [['네이버', '네버', 'naver'], 'https://www.naver.com/', '네이버'],
+  [['구글', '구굴', 'google'], 'https://www.google.com/', '구글'],
+  [['유튜브', '유튭', '유투브', '유트브', 'youtube'], 'https://www.youtube.com/', '유튜브'],
+  [['다음 사이트', '다음 포털', 'daum'], 'https://www.daum.net/', '다음'],
+  [['카카오맵', '카카오 지도', '카카오 맵'], 'https://map.kakao.com/', '카카오맵'],
+  [['노션', 'notion'], 'https://www.notion.so/', '노션'],
+  [['쿠팡', 'coupang'], 'https://www.coupang.com/', '쿠팡'],
+  [['11번가', '십일번가'], 'https://www.11st.co.kr/', '11번가'],
+  [['지마켓', 'g마켓', 'gmarket'], 'https://www.gmarket.co.kr/', 'G마켓'],
+  [['무신사', 'musinsa'], 'https://www.musinsa.com/', '무신사'],
+  [['당근마켓', '당근'], 'https://www.daangn.com/', '당근'],
+  [['인스타그램', '인스타', 'instagram'], 'https://www.instagram.com/', '인스타그램'],
+  [['페이스북', '페북', 'facebook'], 'https://www.facebook.com/', '페이스북'],
+  [['트위터', 'twitter'], 'https://x.com/', 'X(트위터)'],
+  [['넷플릭스', '넷플', 'netflix'], 'https://www.netflix.com/', '넷플릭스'],
+  [['티빙', 'tving'], 'https://www.tving.com/', '티빙'],
+  [['디즈니 플러스', '디즈니플러스', '디플', 'disney\\+?'], 'https://www.disneyplus.com/', '디즈니+'],
+  [['왓챠', 'watcha'], 'https://watcha.com/', '왓챠'],
+  [['치지직', 'chzzk'], 'https://chzzk.naver.com/', '치지직'],
+  [['트위치', 'twitch'], 'https://www.twitch.tv/', '트위치'],
+  [['멜론', 'melon'], 'https://www.melon.com/', '멜론'],
+  [['스포티파이', 'spotify'], 'https://open.spotify.com/', '스포티파이'],
+  [['깃허브', '깃헙', 'github'], 'https://github.com/', 'GitHub'],
+  [['챗 ?gpt', '챗지피티', '챗 지피티', '지피티', 'chat ?gpt'], 'https://chatgpt.com/', 'ChatGPT'],
+  [['제미나이', '제미니', 'gemini'], 'https://gemini.google.com/', 'Gemini'],
+  [['클로드', 'claude'], 'https://claude.ai/', 'Claude'],
+  [['나무위키', '나무 위키', 'namu ?wiki'], 'https://namu.wiki/', '나무위키'],
+  [['위키백과', '위키피디아', 'wikipedia'], 'https://ko.wikipedia.org/', '위키백과'],
+  [['에브리타임', '에타'], 'https://everytime.kr/', '에브리타임'],
+  [['디시인사이드', '디시', 'dcinside'], 'https://www.dcinside.com/', '디시인사이드'],
+  [['카카오톡 웹', '카톡 웹'], 'https://accounts.kakao.com/', '카카오']
+].map(([names, url, label]) => [new RegExp(`(?<![가-힣a-z])(${names.map((n) => n.replace(/ /g, '\\s*')).join('|')})(?![a-z])`, 'i'), url, label]);
+const SITE_OPEN = /(켜|켰|열어|열기|열자|열래|들어가|들가|띄워|접속|오픈|open|이동|틀어|보여\s*줘|켜기)/i;
+// 사이트 이름 + 여는 말 말고 남아도 되는 말
+const SITE_FILLER = /^(좀|도|또|창|탭|새|새로|새\s*탭에?|새\s*창에?|사이트|홈페이지|홈|메인|페이지|에|로|으로|를|을|이|가|하나|다시|빨리|얼른|당장|나|저|ㄱ+|요|주라|줘|줄래|주세요|해|해줘|해\s*줘|봐|지금|화면)$/i;
+const SEARCHABLE = {
+  구글: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+  네이버: (q) => `https://search.naver.com/search.naver?query=${encodeURIComponent(q)}`,
+  유튜브: (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+  나무위키: (q) => `https://namu.wiki/w/${encodeURIComponent(q)}`,
+  쿠팡: (q) => `https://www.coupang.com/np/search?q=${encodeURIComponent(q)}`,
+  '네이버 쇼핑': (q) => `https://search.shopping.naver.com/search/all?query=${encodeURIComponent(q)}`,
+  '네이버 지도': (q) => `https://map.naver.com/p/search/${encodeURIComponent(q)}`,
+  '11번가': (q) => `https://search.11st.co.kr/Search.tmall?kwd=${encodeURIComponent(q)}`,
+  'G마켓': (q) => `https://browse.gmarket.co.kr/search?keyword=${encodeURIComponent(q)}`
+};
+const searchAct = (make, label, q) => answer('chat', '', { actions: [`web:open:${make(q)}|${label}에서 "${q.slice(0, 40)}" 검색|new`] });
+export function siteIntent(text, { verbless = false } = {}) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 50) return null;
+  // 여러 곳을 한 번에: "지메일이랑 구글 캘린더 열어 줘", "노션, 깃허브 켜 줘"
+  if (!/검색|찾아|찾기|서치/.test(t)) {
+    let rem = t;
+    const hits = [];
+    for (const [re, url, label] of SITES) {
+      const m = re.exec(rem);
+      if (m) { hits.push({ url, label }); rem = `${rem.slice(0, m.index)} ${rem.slice(m.index + m[0].length)}`; }
+    }
+    if (hits.length >= 2 && (verbless || SITE_OPEN.test(t))) {
+      const left = rem.replace(new RegExp(`\\S*(${SITE_OPEN.source})\\S*`, 'gi'), ' ').replace(/[.!?~,]/g, ' ').split(/\s+/).filter(Boolean)
+        .map((w) => w.replace(/^(이랑|랑|하고|와|과|도|에|를|을|그리고)$/, '').replace(/(?<=..*)(이랑|랑|하고|도|를|을)$/, ''))
+        .filter((w) => w && !SITE_FILLER.test(w));
+      if (!left.length) return answer('chat', '', { actions: hits.slice(0, 4).map((h) => `web:open:${h.url}|${h.label}`) });
+    }
+  }
+  const hit = SITES.map(([re, url, label]) => ({ m: re.exec(t), url, label })).find((x) => x.m);
+  if (!hit) return null;
+  // "구글에서 고양이 검색해 줘", "유튜브에 lofi 찾아 줘", "날씨 네이버에 검색"
+  if (/검색|찾아|찾기|서치/.test(t)) {
+    const make = SEARCHABLE[hit.label];
+    if (!make) return null;
+    const q = t.replace(hit.m[0], ' ').replace(/(검색|찾아|찾기|서치)\S*/g, ' ').replace(new RegExp(`\\S*(${SITE_OPEN.source})\\S*`, 'gi'), ' ')
+      .replace(/(?<=^|\s)(에서|에|으로|로|좀|해|줘|봐|한번|한\s*번)(?=\s|$)/g, ' ').replace(/^(에서|에|으로|로)\s+/, '')
+      .replace(/\s*(을|를)\s*$/, '').replace(/\s+/g, ' ').trim();
+    if (!q) return answer('chat', '', { actions: [`web:open:${hit.url}|${hit.label}`] });
+    return searchAct(make, hit.label, q);
+  }
+  const verb = SITE_OPEN.exec(t);
+  if (!verb && !verbless) return null;
+  // "넷플 켜놓고 잠들었네", "유튜브 켰더니" 같은 지난 얘기는 여는 말이 아니다
+  if (verb && /(켜\s*놓|켜\s*놨|켜\s*둔|켜\s*뒀|켰|틀어\s*놓|틀어\s*놨|열어\s*놓|열어\s*놨)/.test(t)) return null; // verbless: 섞인 말에서 앞 조각이 사이트를 열었을 때 "쿠팡도"
+  // 이름과 여는 말을 빼고 남는 말이 군말뿐일 때만 (그래야 "유튜브 소리 줄여", "네이버 웹툰 보다가 잤어" 같은 말을 안 잡는다)
+  const rest = t.replace(hit.m[0], ' ').replace(new RegExp(`\\S*(${SITE_OPEN.source})\\S*`, 'gi'), ' ')
+    .replace(/[.!?~,]/g, ' ').split(/\s+/).filter(Boolean)
+    .map((w) => (w === '에서' ? w : w.replace(/^(에|로|으로|를|을)$/, '').replace(/(?<=..*)(에|으로|로|를|을|도)$/, '')))
+    .filter((w) => w && !SITE_FILLER.test(w));
+  if (rest.length && !(rest.length === 1 && rest[0] === '에서')) {
+    // "쿠팡에서 휴지 켜 줘", "유튜브에서 lofi 틀어 줘" → 그 사이트에서 검색 (자주 쓰는 몇 곳만)
+    const make = SEARCHABLE[hit.label];
+    const after = t.slice(hit.m.index + hit.m[0].length);
+    if (!make || !/^\s*(에서|에)\s/.test(after)) return null;
+    const q = rest.join(' ').replace(/^(에서|에)\s*/, '').replace(/(을|를)$/, '').trim();
+    return q ? searchAct(make, hit.label, q) : null;
+  }
+  return answer('chat', '', { actions: [`web:open:${hit.url}|${hit.label}`] });
+}
+
 // 숨은 기능을 부르는 말 → 모듈
 const OPEN_WORDS = [
-  [/탭\s*(정리|묶|닫)/, 'tabs', '탭 정리할 수 있습니다. 아래에서 어떻게 정리할지 고르십시오.'],
+  [/탭.{0,8}(정리|묶|닫)|탭\S*\s*(너무\s*|넘\s*|왜\s*이렇게\s*)?많/, 'tabs', '탭 정리할 수 있습니다. 아래에서 어떻게 정리할지 고르십시오.'],
   [/북마크|즐겨\s*찾기/, 'bookmarks', '할 수 있습니다. 중복 찾기, 폴더 정리, 이름 정리 중에 고르십시오.'],
   [/세션|탭.*저장/, 'sessions', '지금 열린 탭을 이름 붙여 저장할 수 있습니다.'],
   [/나중에\s*읽/, 'readlater', '나중에 읽기 목록입니다. "지금 페이지 추가"를 누르십시오.'],
-  [/다운로드/, 'downloads', '"살펴보기"를 누르면 정리할 만한 파일을 찾아 드립니다.'],
+  [/다운\s*로드(?!\s*받)|(다운\s*로드|다운|내려)\s*(받은|한)\s*(거|것|파일)\S*\s*(좀\s*)?(보여|정리|목록|열어|확인|뭐)/, 'downloads', '"살펴보기"를 누르면 정리할 만한 파일을 찾아 드립니다.'],
   [/환율/, 'exchange', '환율 계산기를 열었습니다.'],
   [/사전|단어\s*뜻/, 'dictionary', '찾을 단어를 넣으십시오.']
 ];
@@ -477,18 +697,39 @@ function findTime(text) {
 }
 
 function findDate(text) {
+  // "금요일", "다음 주 화요일", "3일 뒤", "12월 20일" 같은 말은 date-parse.js 가 계산한다 (답에 날짜를 보여 줘서 틀리면 바로 보이게)
+  if (!/(^|\s)낼(?=\s|$)/.test(text)) {
+    const ex = findDateExprs(text);
+    if (ex.length && !/^(오늘)$/.test(ex[0].text)) {
+      // "설날 전날", "시험 이틀 전", "생일 다음 날"
+      const after = /^\s*(?:의\s*)?(전전날|전날|하루\s*전|이틀\s*전|사흘\s*전|일주일\s*전|(\d+)\s*일\s*전|다음\s*날|담날|이튿날)/.exec(text.slice(ex[0].index + ex[0].length));
+      if (after) {
+        const a = after[1];
+        const off = /전전날|이틀/.test(a) ? -2 : /사흘/.test(a) ? -3 : /일주일/.test(a) ? -7 : /전날|하루/.test(a) ? -1 : after[2] ? -Number(after[2]) : 1;
+        const span = { ...ex[0], length: ex[0].length + after[0].length };
+        return { date: addDays(ex[0].date, off), rest: removeSpans(text, [span]).replace(/(^|\s)(에는|에|엔|까지|부터)(?=\s|$)/g, ' ') };
+      }
+      return { date: ex[0].date, rest: removeSpans(text, [ex[0]]).replace(/(^|\s)(에는|에|엔|까지|부터)(?=\s|$)/g, ' ') };
+    }
+  }
   if (/모레/.test(text)) return { date: addDays(todayStr(), 2), rest: text.replace(/모레/, ' ') };
   if (/내일/.test(text)) return { date: addDays(todayStr(), 1), rest: text.replace(/내일/, ' ') };
+  if (/(^|\s)낼(?=\s|$)/.test(text)) return { date: addDays(todayStr(), 1), rest: text.replace(/(^|\s)낼(?=\s|$)/, ' ') }; // "낼" = 내일
   return { date: todayStr(), rest: text.replace(/오늘/, ' ') };
 }
 
 // "상담 가야 해" → "상담 가기", "숙제 해야 돼" → "숙제 하기"
 function toTodoText(text) {
   return text
-    .replace(/(가야|해야|봐야|사야|만나야|먹어야|챙겨야)\s*(해|돼|됨|함|겠다|지|한다|된다)?[.!~ ]*$/,
-      (_, verb) => ({ 가야: ' 가기', 해야: ' 하기', 봐야: ' 보기', 사야: ' 사기', 만나야: ' 만나기', 먹어야: ' 먹기', 챙겨야: ' 챙기기' }[verb]))
+    .replace(/\s*기로\s*했(어|음|다|어요)?[.!~ ]*$/, '기')
+    .replace(/(보내야|가야|해야|봐야|사야|만나야|먹어야|챙겨야|내야|받아야|써야|찾아야|갚아야|읽어야|들러야)\s*(해|돼|됨|함|겠다|지|한다|된다|하는데|되는데)?[.!~ ]*$/,
+      (_, verb) => ({ 가야: ' 가기', 해야: ' 하기', 봐야: ' 보기', 사야: ' 사기', 만나야: ' 만나기', 먹어야: ' 먹기', 챙겨야: ' 챙기기',
+        내야: ' 내기', 보내야: ' 보내기', 받아야: ' 받기', 써야: ' 쓰기', 찾아야: ' 찾기', 갚아야: ' 갚기', 읽어야: ' 읽기', 들러야: ' 들르기' }[verb]))
     .replace(/\s+/g, ' ')
     .replace(/^\s*(나|저|난|전)\s+/, '')
+    .replace(/\s*(인데|이야|이에요|예요|거든|이거든|있음|잡혔어|잡힘)$/, '')
+    .replace(/^\s*(에는|에|엔|까지)\s+/, '')
+    .replace(/(\S+기)\s하기$/, '$1')
     .trim();
 }
 
@@ -503,7 +744,7 @@ function siteHint(t) {
   return m ? m[1].toLowerCase() : '';
 }
 function volumeIntent(t) {
-  const volWord = /(볼륨|소리|음량|사운드|volume|음소거|뮤트|mute)/i.test(t);
+  const volWord = /(볼륨|소리|음량|사운드|volume|음소거|뮤트|mute|시끄러|시끄럽)/i.test(t);
   if (!volWord) {
     // 볼륨 말 없이 "원래대로 해줘"만: 바꿔 둔 볼륨이 있으면 되돌린다 (없으면 서비스 워커가 알려 줌)
     if (/^(다\s*)?(원래대로|원상\s*복구|되돌려)\s*(해\s*줘|해줘|돌려\s*줘|줘)?\s*[!.~]*$/.test(t)) return answer('volume', '', { actions: ['vol:restore:0'] });
@@ -521,7 +762,7 @@ function volumeIntent(t) {
   if (/(최대|맥스|max|끝까지)/i.test(t)) return act('max');
   const step = /(조금|살짝|약간|쪼금|좀만)/.test(t) ? 10 : /(많이|확|엄청|훨씬)/.test(t) ? 30 : 20;
   const by = num ? Number(num[1]) : step;
-  if (/(줄|낮|작게|내려|낮춰|조용)/.test(t)) return act('delta', -by);
+  if (/(줄|낮|작게|내려|낮춰|조용|시끄|(너무|넘|좀)\s*(커|크다|큼))/.test(t)) return act('delta', -by);
   if (/(키|높|크게|올려|키워)/.test(t)) return act('delta', by);
   if (/(얼마|몇)/.test(t) || /볼륨\s*(조절|창)?$/.test(t)) return answer('volume', '탭 볼륨 카드를 열었습니다. 막대를 밀어서 세세하게 맞추십시오.');
   return null;
@@ -556,7 +797,12 @@ function blueFromText(b, { slash = false } = {}) {
   if (/(켜|on|시작)/i.test(b)) return 'bluelight:on';
   return slash ? 'bluelight:toggle' : 'bluelight:on';
 }
+// 들은 얘기·지난 일 ("다크모드 얘기 하던 영상 봤는데", "블루라이트가 눈에 안 좋대")은 켜 달라는 말이 아니다
+const NARRATIVE = /(얘기|영상|봤는데|봤어|하던|하더라|했대|좋대|나쁘대|안\s*좋대|던데|라던|라고\s*하더|[가-힣]대\s*$)/;
+const ASKING = /(줘|주라|줄래|켜|꺼|끄|바꿔|해\s*$|로\s*$|으로\s*$|하자|할래)/;
+const isNarrative = (t) => NARRATIVE.test(t) && !ASKING.test(t.replace(/하던|하더라/g, ''));
 function blueIntent(t) {
+  if (isNarrative(t)) return null;
   if (t.length > 40) return null;
   const m = /(블루\s*라이트(\s*차단)?|눈\s*보호\s*(모드)?|야간\s*조명|나이트\s*(라이트|쉬프트|시프트)|night\s*(light|shift)|blue\s*light)/i.exec(t);
   if (!m) return null;
@@ -565,13 +811,14 @@ function blueIntent(t) {
 
 // ── 다크 모드: "다크모드로 바꿔줘", "밝게", "이 페이지도 어둡게", "일반 모드" ──
 function themeIntent(t) {
+  if (isNarrative(t)) return null;
   const page = /(페이지|사이트|웹|이\s*창|화면\s*전체)/.test(t);
   const all = /(모든|전부|다\s|전체)/.test(t);
   if (/(다크\s*모드|어둡게|다크|야간\s*모드|검은\s*화면|dark)/i.test(t) && !/(끄|꺼|해제|풀어)/.test(t)) {
     if (page) return answer('chat', '', { actions: [all ? 'pagedark:all:on' : 'pagedark:site:on'] });
     return answer('chat', '', { actions: ['theme:dark'] });
   }
-  if (/(라이트\s*모드|일반\s*모드|밝게|밝은\s*모드|화이트\s*모드|기본\s*모드|light)/i.test(t) || /(다크\s*모드|다크)\s*(끄|꺼|해제|풀어)/i.test(t)) {
+  if (/(라이트\s*모드|일반\s*모드|밝게|밝은\s*모드|화이트\s*모드|기본\s*모드|흰\s*(화면|배경)|하얗게|라이트\s*(로|으로|테마)|light)/i.test(t) || /(다크\s*모드|다크)\s*(끄|꺼|해제|풀어)/i.test(t)) {
     if (page) return answer('chat', '', { actions: [all ? 'pagedark:all:off' : 'pagedark:site:off'] });
     return answer('chat', '', { actions: ['theme:light'] });
   }
@@ -620,7 +867,8 @@ function timerAnswer(text, slash = false) {
   if (!sec) return answer('timer', slash && !t ? '타이머 카드를 열었습니다. 시간을 고르거나 "/타이머 3분"처럼 쓰십시오.' : '몇 분 맞추시겠습니까? "3분 타이머"처럼 말씀하십시오.');
   const label = stripDuration(t)
     .replace(/타이머|알람|맞춰\s*줘|맞춰|설정|켜\s*줘|해\s*줘|알려\s*줘|알려|불러\s*줘|깨워\s*줘|말해\s*줘|좀|줘/g, ' ')
-    .replace(/\s+/g, ' ').trim().slice(0, 60);
+    .replace(/^(뒤에|후에|뒤|후|있다가)\s*/, '')
+    .replace(/\s+/g, ' ').trim().replace(/(으라|라)고$/, '기').slice(0, 60);
   return answer('timer', '', { actions: ['timer:start', `sec:${sec}`, `label:${label}`] });
 }
 
@@ -656,15 +904,47 @@ function pomodoroAnswer(text) {
   const task = String(text)
     .replace(/(\d{1,3})\s*분\s*(동안)?/g, ' ')
     .replace(/포모도로|뽀모도로|포모|뽀모|타이머|집중\s*(시작|모드)?|공부\s*시작|시작(해\s*줘|해줘|하자|할게)?|켜\s*줘|켜줘|해\s*줘|해줘/g, ' ')
-    .replace(/\s+/g, ' ').trim().slice(0, 100);
+    .replace(/\s+/g, ' ').trim().replace(/^(해|하기|할게|할래)$/, '').slice(0, 100);
   const actions = ['pomodoro:start', `task:${task}`];
   if (minutes) actions.push(`min:${minutes}`);
   return answer('pomodoro', '집중 시작.', { actions });
 }
 
-export async function localAnswer(text, { todos = [], schedules = [], limits = [], weather = null, activeModules = [], hasKey = false, focusing = false, pendingAsk = null }) {
+async function localAnswerOne(text, { todos = [], schedules = [], limits = [], weather = null, activeModules = [], hasKey = false, focusing = false, pendingAsk = null }) {
   const t = text.trim();
   const has = (id) => activeModules.includes(id);
+
+  // 집중 예약 끄기: "집중 예약 꺼 줘", "막은 거 풀어 줘", "차단 해제"
+  if (t.length <= 25 && /(집중\s*예약|차단|막은\s*(거|것|사이트)|덮는\s*(거|것))\s*(좀\s*)?(취소|꺼|끄|풀어|풀기|해제|그만|없애)\s*(줘|주라|줄래|주세요)?\s*[.!~]*$/.test(t)) return answer('chat', '', { actions: ['focusplan:off'] });
+
+  // 조건 알림: "비 오면 알려 줘", "영하로 떨어지면 말해 줘", "비 알림 꺼 줘"
+  if (!t.startsWith('/')) {
+    const ra = repeatAlarmIntent(t);
+    if (ra) return ra;
+    const w = watchIntent(t);
+    if (w) return w;
+  }
+
+  // 할 일 끝내기·지우기 ("장보기 다 했어", "우산 챙기기 지워 줘"): 실제 할 일 목록에 있는 것만
+  if (!t.startsWith('/') && has('todo')) {
+    const e = todoEditIntent(t, todos);
+    if (e) return e;
+  }
+  // 체크 부탁 ("내일 아침에 일어나서 물 마시는지 체크해 줘")
+  if (!t.startsWith('/') && has('todo')) {
+    const c = checkIntent(t);
+    if (c) return c;
+  }
+  // 공휴일·연휴 ("다음 연휴 언제야", "추석 언제야")
+  if (!t.startsWith('/')) {
+    const h = holidayIntent(t);
+    if (h) return h;
+  }
+  // 반복 고정 일정 ("매주 월요일 9시 회의", "평일 9시~6시 알바")
+  if (!t.startsWith('/') && has('schedule')) {
+    const r = recurringIntent(t);
+    if (r) return r;
+  }
 
   // 방금 "15분 동안 뭐 할 거예요?"라고 물어봤다면 → 이 답으로 이어서 시작
   if (pendingAsk?.seconds && Date.now() - (pendingAsk.at || 0) < 3 * 60000 && !t.startsWith('/') && !parseDuration(t) && t.length <= 30) {
@@ -690,10 +970,27 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     if (r) return r;
   }
 
+  // 다운로드 지우기: "아까 다운받은 거 지워 줘" → 찾아서 카드에 보여 주고, 지우기는 사용자가 확인한 뒤에만
+  if (!t.startsWith('/')) {
+    const dl = downloadIntent(t);
+    if (dl) return dl;
+    const site = siteIntent(t); // "네이버 켜 줘", "쿠팡에서 휴지 찾아 줘"
+    if (site) return site;
+  }
+
+  // 메모 (메모라는 말 없이): "적어 둬 우산 반납", "택배함 비번 0423 기억해 줘"
+  if (has('memo') && !t.startsWith('/') && t.length <= 80) {
+    const m = /^(?:적어\s*(?:둬|놔|줘)|기억해\s*(?:둬|줘))\s*[:：]?\s*(.+)$/.exec(t) || /^(.+?)\s*(?:라고\s*|이라고\s*)?(?:적어\s*(?:둬|놔|줘)|기억해\s*(?:둬|줘)|까먹지\s*않게\s*(?:해\s*줘|적어))[.!~ ]*$/.exec(t);
+    const body = m && m[1].trim().replace(/^메모(에|로)?\s+/, '');
+    if (body && body.length >= 3 && !/^(나|날|저|이거|그거|그것|이것)$/.test(body)) {
+      return answer('memo', '메모에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.', { actions: [`memo:add:${body.slice(0, 2000)}`] });
+    }
+  }
+
   // 타이머: "라면 3분 타이머", "10분 뒤에 알려 줘", "타이머 꺼"
   if (!t.startsWith('/')) {
     if (/(타이머|알람)\s*(꺼|끄|멈춰|그만|취소|중지)/.test(t)) return answer('timer', TIMER_LINES.stopped, { actions: ['timer:stop'] });
-    if (parseDuration(t) && /(타이머|알람|(뒤|후|있다가)\S*\s*(알려|불러|깨워|말해))/.test(t)) return timerAnswer(t);
+    if (parseDuration(t) && /(타이머|알람|(뒤|후|있다가)\S*\s.{0,20}?(알려|불러|깨워|말해)|재\s*줘|재\s*봐|재\s*줄래|맞춰\s*줘)/.test(t)) return timerAnswer(t);
     // 시간만 덜렁 ("15분", "1시간 반") → 뭐 할지 되묻기
     if (/^\s*((\d+(\.\d+)?)\s*(시간|분|초)\s*(반)?\s*)+(동안|만|정도)?\s*[?!.~]*$/.test(t)) {
       const sec = parseDuration(t);
@@ -762,7 +1059,25 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   // 가계부: "점심 9000", "커피 4,500원" → 가계부 스위치가 켜져 있으면 바로 기록, 아니면 가계부/메모 중 물어보기
   if (/^(이번\s*달|이달|요번\s*달)?\s*(얼마\s*썼|지출|가계부)/.test(t) && t.length <= 20) return answer('ledger', '', { actions: ['ledger:month'] });
   {
-    const ex = parseExpense(t);
+    const lm = /^(.*?)\s*(에|에는|엔|때)?\s*(얼마\s*(썼|씀|나갔|들었|들었지|썼지|썼더라)|지출\s*(얼마|알려|보여))/.exec(t);
+    if (lm && t.length <= 30 && !/이번\s*달|이달|요번\s*달|한\s*달/.test(lm[1])) {
+      let from = '', to = '', rest = lm[1];
+      const wk = /(지난|저번|이번|요번)\s*주/.exec(rest);
+      if (/어제/.test(rest)) { from = to = addDays(todayStr(), -1); rest = rest.replace(/어제/, ''); }
+      else if (/그제|그저께/.test(rest)) { from = to = addDays(todayStr(), -2); rest = rest.replace(/그제|그저께/, ''); }
+      else if (/오늘/.test(rest)) { from = to = todayStr(); rest = rest.replace(/오늘/, ''); }
+      else if (/지난\s*달|저번\s*달/.test(rest)) { const d = new Date(todayStr() + 'T00:00:00'); d.setDate(0); to = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; from = to.slice(0, 8) + '01'; rest = rest.replace(/지난\s*달|저번\s*달/, ''); }
+      else if (wk) {
+        const wd = new Date(todayStr() + 'T00:00:00').getDay();
+        from = addDays(todayStr(), -((wd + 6) % 7) - (/지난|저번/.test(wk[1]) ? 7 : 0)); to = /지난|저번/.test(wk[1]) ? addDays(from, 6) : todayStr();
+        rest = rest.replace(wk[0], '');
+      }
+      const kw = rest.replace(/(에|에서|으로|로|는|은|때|에는)$/g, '').replace(/\s+/g, ' ').trim();
+      if (from && kw.length <= 10) return answer('ledger', '', { actions: [`ledger:range:${from}|${to}|${kw}`] });
+    }
+  }
+  {
+    const ex = !/^메모/.test(t) && parseExpense(t); // "메모 정류장 번호 3412"는 메모
     if (ex) {
       const { direct } = await loadLedgerSettings();
       return answer('ledger', '', { actions: [`ledger:${direct ? 'add' : 'ask'}:${ex.amount}|${ex.text}`] });
@@ -792,6 +1107,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
 
   // 숨은 기능 열기
   for (const [re, id, reply] of OPEN_WORDS) {
+    if (id === 'downloads' && DL_ASK.test(t)) continue; // "다운로드 받는 법", "다운로드 왜 느려" 는 AI에게
     if (has(id) && re.test(t) && t.length <= 30) return answer(id, reply);
   }
 
@@ -813,9 +1129,14 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     return answer('chat', '할 일, 일정, 집중, 메모, 단어장, 색 추출은 위 기능 판에 있습니다. 읽기 모드, 형광펜, 클립보드 기록, 오늘의 리포트처럼 가끔 쓰는 건 말만 하면 꺼내 드려요. 전체는 /도움 으로 볼 수 있습니다.');
   }
 
+  // 포모도로 멈추기: "집중 모드 그만", "포모도로 꺼 줘" (예전에는 "그만"을 할 일 이름으로 보고 새로 시작했음)
+  if (has('pomodoro') && /(포모도로|뽀모도로|포모|뽀모|집중\s*모드|집중)\s*(좀\s*)?(그만|끝|멈춰|멈추|중지|꺼|끄|취소|종료)/.test(t)) {
+    return answer('pomodoro', '포모도로를 정지했습니다. …수고하셨습니다.', { actions: ['pomodoro:stop'] });
+  }
   // 포모도로 시작 (데이터를 바꾸지 않는 동작이라 바로 시작)
   if (has('pomodoro') && (/(포모도로|뽀모도로|집중\s*(시작|모드))/.test(t)
       || /^\s*\d{1,3}\s*분\s*(동안\s*)?(집중|공부)/.test(t)
+      || /^(나\s*)?(이제\s*)?(집중|공부)\s*(할래|할게|하자|시작|모드|ㄱ+)\s*(\d{1,3}\s*분)?\s*[!.~]*$/.test(t)
       || /\d{1,3}\s*분.{0,30}(집중|공부)\s*(시작|할게|할래|하자|해야지|해야겠다)?\s*[!.~]*$/.test(t))) {
     return pomodoroAnswer(t);
   }
@@ -826,7 +1147,7 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   }
 
   // 날씨 묻기
-  if (has('weather') && /(날씨|기온|몇\s*도|추워|더워|우산|비\s*(와|오|올))/.test(t) && t.length <= 25 && !COMPLEX.test(t)) {
+  if (has('weather') && /(날씨|기온|몇\s*도|추워|더워|춥|덥|우산|패딩|외투|겉옷|뭐\s*입|비\s*(와|오|올))/.test(t) && t.length <= 25 && !COMPLEX.test(t) && !/(메모|적어|기억해)/.test(t)) {
     if (!weather) return answer('weather', '아직 날씨 정보를 수신하지 못했습니다. 잠시 후에 다시 물어보십시오.');
     const w = describeWeather(weather.current.code);
     let tip = '';
@@ -845,8 +1166,37 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
     return answer('todo', `${day} 남은 할 일은 ${list.length}개입니다.\n` + list.map((x) => `· ${x.time ? x.time + ' ' : ''}${x.text}`).join('\n'));
   }
 
+  // 날짜로 묻기 ("금요일에 뭐 있어", "다음 주 월요일 일정", "이번 주 일정 알려 줘"): 할 일 + 고정 일정 함께
+  if ((has('schedule') || has('todo')) && /(뭐\s*(있|해야|하지|해)|일정|스케줄|약속|할\s*일)/.test(t) && /(뭐|알려|보여|있어|있나|있냐|있음|\?|어때)/.test(t) && !/(고정|추가|넣어|잡아|기록)/.test(t)) {
+    const week = /(이번|다음|담|요번)\s*주(?!\s*[일월화수목금토]요일)/.exec(t);
+    const ex = findDateExprs(t);
+    if (week || (ex.length && !/^(오늘|내일|모레)$/.test(ex[0].text))) {
+      const line = (date) => {
+        const td = todos.filter((x) => x.date === date && !x.done).map((x) => `${x.time ? x.time + ' ' : ''}${x.text}`);
+        const sc = schedulesOn(schedules, date).map((s) => `${s.start ? s.start + (s.end ? '~' + s.end : '') : '종일'} ${s.title}`);
+        return [...sc, ...td];
+      };
+      if (week) {
+        let mon = todayStr();
+        const wd = new Date(mon + 'T00:00:00').getDay();
+        mon = addDays(mon, -((wd + 6) % 7) + (/다음|담/.test(week[1]) ? 7 : 0));
+        const rows = [];
+        for (let i = 0; i < 7; i++) {
+          const d = addDays(mon, i);
+          if (d < todayStr()) continue;
+          const l = line(d);
+          if (l.length) rows.push(`${formatKo(d)}\n` + l.map((x) => `· ${x}`).join('\n'));
+        }
+        const name = /다음|담/.test(week[1]) ? '다음 주' : '이번 주';
+        return answer('schedule', rows.length ? `${name} 일정과 할 일입니다.\n` + rows.join('\n') : `${josa(name, '은', '는')} 잡힌 일정이나 할 일이 없습니다.`);
+      }
+      const d = ex[0].date, l = line(d);
+      return answer('schedule', l.length ? `${formatKo(d)} 일정과 할 일입니다.\n` + l.map((x) => `· ${x}`).join('\n') : `${formatKo(d)}에는 잡힌 일정이나 할 일이 없습니다.`);
+    }
+  }
+
   // 일정 묻기
-  if (has('schedule') && /(일정|스케줄|약속)/.test(t) && /(뭐|알려|보여|있어|\?)/.test(t) && !/(고정|추가|넣어)/.test(t)) {
+  if (has('schedule') && /(일정|스케줄|약속)/.test(t) && /(뭐|알려|보여|있어|있나|있냐|있음|\?)/.test(t) && !/(고정|추가|넣어)/.test(t)) {
     const { date } = findDate(t);
     const list = schedulesOn(schedules, date);
     const day = dayLabel(date);
@@ -873,18 +1223,18 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   if (has('memo')) {
     // "스크린샷 메모", "화면 캡처해 줘"
     if (/^(화면\s*)?(스크린\s*샷|캡[처쳐])(\s*메모)?\s*(해\s*줘|찍어\s*줘|해|좀|할래)?[.!~ ]*$/.test(t)) return answer('memo', '', { actions: ['memo:shot'] });
+    if (/^메모\s*(좀\s*)?(보여|열어|목록|뭐|봐|볼래|확인|띄워|꺼내)/.test(t) || /^(내\s*)?메모\s*(뭐\s*)?있(어|나|냐)/.test(t)) return answer('memo', '메모 카드를 열었습니다.');
     const m = /^메모\s*[:：]?\s*(.+)$|^(.+?)\s*(?:라고\s*)?메모\s*(?:해\s*(?:줘|둬|놔)?|해|좀)?[.!~ ]*$/.exec(t);
     const body = m && (m[1] || m[2] || '').trim();
     if (body && body.length >= 2) {
-      await addMemo({ text: body });
-      return answer('memo', `메모에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`);
+      return answer('memo', '메모에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.', { actions: [`memo:add:${body.slice(0, 2000)}`] });
     }
   }
 
   // 시간 + 할 일 ("5시에 강아지랑 산책", "내일 3시 치과", "저녁 7시 반 운동")
   // 묻는 말이나 반복·여러 날 같은 복잡한 말이 아니면 AI 없이 바로 넣는다
   if (has('todo') && t.length <= 40 && !/[?？]|뭐|언제|어때|알려|있어|있나/.test(t) &&
-      !/주마다|매주|마다|요일|일주일|다음\s?주|후에|뒤에|전날|까지|그리고|여행|준비/.test(t)) {
+      !/주마다|매주|마다|전날|까지|그리고|여행|준비/.test(t)) { // 요일·다음 주·N일 뒤는 date-parse.js 가 계산
     const d = findDate(t);
     const tm = findTime(d.rest);
     if (tm.time) {
@@ -899,12 +1249,13 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   }
 
   // 간단한 할 일 추가 ("오늘 4시 상담 가야 해", "내일 숙제 해야 돼")
-  if (has('todo') && !COMPLEX.test(t) && /(해야|가야|봐야|사야|만나야|먹어야|챙겨야|추가해|넣어)/.test(t) && t.length <= 40) {
+  if (has('todo') && !/주마다|매주|마다|그리고|하고\s|[?？]|뭐|보니|겠다|겠네|ㄹ까/.test(t) && /(해야|가야|봐야|사야|만나야|먹어야|챙겨야|내야|보내야|받아야|써야|찾아야|갚아야|읽어야|들러야|기로\s*했|추가해|넣어|(할\s*일|투두)에?\s*추가)/.test(t) && t.length <= 40) {
     const d = findDate(t);
     const tm = findTime(d.rest);
-    const body = toTodoText(tm.rest.replace(/(할\s*일에?\s*)?(추가해\s*줘?|넣어\s*줘?)/, ''));
+    const body = toTodoText(tm.rest.replace(/((할\s*일|투두)\s*(에|으로|로)?\s*)?(추가\s*(해\s*줘?|해|좀|ㄱ)?|넣어\s*줘?)\s*$/, ''));
     if (body && body.length >= 2) {
-      return answer('todo', `할 일에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+      const when = d.date === todayStr() && !tm.time ? "" : `${formatKo(d.date)}${tm.time ? ' ' + tm.time : ''}에 `;
+      return answer('todo', when ? `${when}"${body}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.` : `할 일에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
         todos: [{ date: d.date, time: tm.time, text: body }]
       });
     }
@@ -919,4 +1270,630 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   }
 
   return null; // 코드로 처리 못 함 → AI에게
+}
+
+
+// ── 집중 예약: "내일 하루종일 그림 그려야 하는데 노래 말고 다른 탭 켜면 다 꺼 줘" ──
+// 정해진 시간 동안 허용한 사이트 말고 모든 웹페이지를 덮는다 (content/overlay.js 의 strictFocus, kind 'window').
+// 여기서는 말만 읽어 계획을 만든다. 확인 카드 → 사용자가 누르면 background/focus-plan.js 가 예약한다.
+export const MUSIC_SITES = ['youtube.com', 'music.youtube.com', 'spotify.com', 'melon.com', 'genie.co.kr', 'bugs.co.kr', 'music-flo.com',
+  'vibe.naver.com', 'soundcloud.com', 'music.apple.com'];
+const FP_BLOCK = /(꺼\s*줘|꺼줘|꺼\s*버려|끄|막아|막기|차단|닫아|닫기|덮어|못\s*(하게|들어가게|켜게|보게|키게))/;
+const FP_SCOPE = /(다른|나머지|딴|모든|전부|다)\s*(탭|사이트|창|페이지|웹|거|것)|(탭|사이트|창|페이지|웹)\S*\s*(켜면|열면|키면|들어가면|열리면)|딴\s*짓/;
+const FP_EXC = /(\S+(?:\s+\S+)?)\s*(말고|빼고|제외하고|제외|만\s*(빼고|허용|열어|되게|켜고|남기고))/;
+const FP_TASK = /([가-힣a-zA-Z]{1,10})\s*(?:을|를)?\s*(그려야|해야|써야|봐야|읽어야|만들어야|공부해야|할\s*거|하려고|할\s*건데|할\s*꺼|그릴\s*거|쓸\s*거)/;
+const FP_VERB = { 그려야: '그리기', 그릴: '그리기', 써야: '쓰기', 쓸: '쓰기', 읽어야: '읽기', 만들어야: '만들기', 봐야: '보기' };
+export function focusPlanIntent(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 90) return null;
+  const exc = FP_EXC.exec(t);
+  const condSites = !exc && /(들어가면|켜면|키면|열면|보면|하면)/.test(t) ? SITES.filter(([re]) => re.test(t)) : [];
+  const scope = FP_SCOPE.test(t) || (exc && /(^|\s)(다|전부|모두|싹|싹다|죄다)\s*(막|꺼|끄|차단|닫|덮)/.test(t));
+  if (!FP_BLOCK.test(t) || (!scope && !condSites.length)) return null;
+  const hasTime = /하루\s*종일|종일|하루\s*내내|온\s*종일|까지|동안|부터|시간|\d\s*시|오늘|내일|낼|모레/.test(t);
+  if (!exc && !hasTime && !/집중|공부|작업/.test(t)) return null; // "다른 탭 다 닫아 줘"(탭 정리)는 여기서 안 잡는다
+  // 허용 사이트
+  const allow = new Set();
+  const labels = [];
+  const excText = exc ? exc[1] : '';
+  if (/노래|음악|뮤직|music|플리|플레이\s*리스트|브금|bgm/i.test(excText)) { MUSIC_SITES.forEach((h) => allow.add(h)); labels.push('음악 사이트'); }
+  for (const [re, url, label] of SITES) {
+    if (re.test(excText)) { allow.add(new URL(url).hostname.replace(/^www\./, '')); if (!labels.includes(label)) labels.push(label); }
+  }
+  // 날짜·시간
+  const d = findDate(t);
+  const plan = { date: d.date, allDay: false, start: '', end: '', mins: 0, allow: [...allow], allowLabel: labels.join('·'), task: '' };
+  if (!scope && condSites.length) { // 말한 사이트만 막기
+    plan.block = [...new Set(condSites.map(([, url]) => new URL(url).hostname.replace(/^www\./, '')))];
+    plan.blockLabel = condSites.map(([, , label]) => label).join('·');
+    plan.allow = []; plan.allowLabel = '';
+  }
+  if (/하루\s*종일|종일|하루\s*내내|온\s*종일|하루\s*동안/.test(t)) plan.allDay = true;
+  else {
+    const range = /(.{0,8}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*(?:부터|에서|~|-)\s*(.{0,8}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*까지?/.exec(t);
+    const until = /(.{0,6}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*까지/.exec(t);
+    if (range) { plan.start = findTime(range[1]).time; plan.end = findTime(range[2]).time; } else if (until) plan.end = findTime(until[1]).time;
+    else if (/동안|간\s/.test(t) && parseDuration(t)) plan.mins = Math.round(parseDuration(t) / 60);
+  }
+  const tk = FP_TASK.exec(t);
+  if (tk) tk[1] = tk[1].replace(/(을|를)$/, '');
+  if (tk && tk[1] && !/^(나|저|난|전|내일|오늘|낼|모레|하루|종일|하루종일)$/.test(tk[1])) {
+    const v = tk[2].replace(/\s.*$/, '');
+    plan.task = /공부해야/.test(tk[2]) ? `${tk[1]} 공부` : FP_VERB[v] ? `${tk[1]} ${FP_VERB[v]}` : `${tk[1].replace(/할$/, '')}하기`;
+  }
+  return answer('chat', '', { actions: [`focusplan:draft:${JSON.stringify(plan)}`] });
+}
+
+// ── 한 문장에 여러 가지: "다크 모드 켜고 소리 줄여 줘", "아 오늘 바빴는데 점심 김밥 4500원 먹었고 내일 3시 치과 가야 되고 3분 타이머 좀" ──
+// 조각으로 나눠서 조각마다 알아듣는다. 군말 조각("아 오늘 진짜 바빴는데")은 건너뛰고,
+// 부탁하는 조각을 하나라도 못 알아들으면 원래대로 한 문장으로 본다 (모르는 건 AI에게).
+const SPLIT_WORDS = /\s*(?:그리고\s*나서|그리고|그\s*다음에?|그담에?|그\s*후에?|[,，;\u0001]|[.?？](?=\s)|(?<=\s|^)또(?=\s))\s*/;
+const NOT_SPLIT_AFTER_GO = /^(싶|있|나서|난\s*뒤|난\s*후|말|해서)/;
+// "켜고" → "켜 줘" 처럼 조각 끝을 부탁하는 말로
+const GO_FIX = [[/켜\s*주?고$/, '켜줘'], [/꺼\s*주?고$/, '꺼줘'], [/열고$/, '열어줘'], [/틀고$/, '틀어줘'], [/지우고$/, '지워줘'], [/바꾸고$/, '바꿔줘'],
+  [/줄이고$/, '줄여줘'], [/키우고$/, '키워줘'], [/숨기고$/, '숨겨줘'], [/띄우고$/, '띄워줘'], [/(찾아|불러|읽어|막아|풀어|적어|넣어|맞춰|알려|틀어|열어)\s*주고$/, '$1줘'],
+  [/재\s*주고$/, '재줘'], [/해\s*주고$/, '해줘'], [/찾고$/, '찾아줘'], [/검색하고$/, '검색해줘'], [/주고$/, '줘'], [/두고$/, '둬'], [/되고$/, '돼'], [/쓰고$/, '썼어'], [/하고$/, '해'], [/([았었였])고$/, '$1어'], [/(?<=[가-힣])고$/, '']];
+const NOSPACE_GO = /(켜|꺼|열|틀|지우|바꾸|줄이|키우|숨기|띄우|찾아주|불러주|읽어주|막아주|풀어주|꺼주|켜주|재주|해주|정리하|음소거하)고(?=[가-힣a-zA-Z0-9])/g;
+function splitClauses(t) {
+  const src = t.replace(NOSPACE_GO, '$1고 ').replace(/(는데|은데|니까|거든요?)\s+/g, '$1\u0001')
+    .replace(/(할래|할게|하자|해\s*줘|해줘|줄래)\s+(?=\S)/g, '$1\u0001'); // 40분 집중할래 / 유튜브 음소거해 줘
+  const out = [];
+  for (const part of src.split(SPLIT_WORDS)) {
+    // 동사 + "고" 뒤에서 자른다: "켜고 ", "가야 하고 ", "정리하고 " (단, "하고 싶어", "보고 있어"는 안 자름)
+    const re = /([가-힣]{1,6})(고|구)\s+/g;
+    let m; let last = 0;
+    while ((m = re.exec(part))) {
+      const after = part.slice(m.index + m[0].length);
+      if (NOT_SPLIT_AFTER_GO.test(after) || /^(최|광|창|사|신|참|잔|원|경|보|포|학|장)$/.test(m[1]) || /(최고|광고|창고|사고|신고|참고|원고|경고)$/.test(m[1] + m[2])) continue;
+      if (/^(그리|그러|이|저)$/.test(m[1]) || /(라|다|자|냐)$/.test(m[1])) continue; // "챙기라고 알려 줘"(전하는 말)는 안 자른다
+      if (m[1] === '하' && !/(야|게|해야)\s*$/.test(part.slice(0, m.index))) continue; // "타이머하고 블루라이트"(=랑)는 안 자르고, "가야 하고"는 자른다
+      out.push(part.slice(last, m.index + m[1].length) + m[2]);
+      last = m.index + m[0].length;
+    }
+    out.push(part.slice(last));
+  }
+  const fix = (c) => {
+    let x = c.trim().replace(/^(아\s*맞다|아\s*그리고|아|음|그럼|그러면|근데|참|아무튼)\s+/, '').replace(/\s+(아|음)$/, '')
+      .replace(/^(끝나면|다\s*되면|그러고\s*나서|그다음에?|다음에)\s*/, '');
+    for (const [re, to] of GO_FIX) if (re.test(x)) { x = x.replace(re, to); break; }
+    return x.trim();
+  };
+  const clauses = out.map(fix).filter((c) => c.length >= 2);
+  // 날짜를 안 쓴 조각은 앞 조각의 날짜를 이어받는다 ("내일 3시 치과 가고 5시 학원")
+  let lastDate = '';
+  return clauses.map((c) => {
+    const dm = /(오늘|내일|모레|(?:^|\s)낼(?=\s))/.exec(c);
+    if (dm) { lastDate = dm[1].trim(); return c; }
+    return lastDate && /\d{1,2}\s*시/.test(c) ? `${lastDate} ${c}` : c;
+  });
+}
+
+// 고쳐 말하기: "내일 3시 치과 아 아니 4시로" → "내일 4시 치과", "월요일 미팅 아니다 화요일" → "화요일 미팅"
+const FIX_TIME = /(?:(?:오전|오후|아침|저녁|밤)\s*)?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2})/;
+const FIX_DAY = /[월화수목금토일]요일|오늘|내일|모레/;
+function applyCorrection(t) {
+  const m = /^(.*\S)\s*[,.]?\s*(?:아\s*)?(?<=^|\s)(?:아니|아니다|아니지|아냐|정정)(?=[\s,.]|$)\s*[,.]?\s*(.+?)\s*(?:로|으로)?\s*(?:해\s*줘|바꿔\s*줘?|해|요)?\s*[.!~]*$/.exec(t);
+  if (!m) return t;
+  const before = m[1].replace(/\s*아$/, '');
+  const fixText = m[2];
+  if (FIX_TIME.test(fixText) && FIX_TIME.test(before)) {
+    const all = [...before.matchAll(new RegExp(FIX_TIME.source, 'g'))];
+    const last = all[all.length - 1];
+    return before.slice(0, last.index) + fixText.match(FIX_TIME)[0] + before.slice(last.index + last[0].length);
+  }
+  if (FIX_DAY.test(fixText) && FIX_DAY.test(before)) return before.replace(FIX_DAY, fixText.match(FIX_DAY)[0]);
+  // "아침에 아니다 저녁에 알려 줘" → 앞의 때 낱말을 바꾸고, 고친 말 뒤에 붙은 부탁("알려 줘")은 살린다
+  const pm = /^(아침|점심|저녁|밤|새벽|오전|오후)(에|에는)?\s*(.*)$/.exec(fixText);
+  if (pm && PART_DAY.test(before)) {
+    const all = [...before.matchAll(new RegExp(PART_DAY.source, 'g'))];
+    const last = all[all.length - 1];
+    return (before.slice(0, last.index) + pm[1] + before.slice(last.index + last[0].length) + (pm[3] ? ' ' + pm[3] : '')).replace(/\s+/g, ' ').trim();
+  }
+  return t;
+}
+
+// 군말 조각: 숫자도 없고 부탁하는 말도 없다 ("아 오늘 진짜 바빴는데", "라면 끓일 거")
+const ASK_WORDS = /(줘|주라|줄래|주세요|켜|꺼|끄|열어|막아|지워|삭제|알려|틀어|넣어|적어|찾아|바꿔|해\s*$|하자|할래|해야|가야|돼$|시작|\?|메모|타이머)/;
+const isChatter = (c) => (!/\d/.test(c) || /(니까|는데|은데|거든요?|라서|어서)$/.test(c)) && !ASK_WORDS.test(c); // "빨래 40분 걸리니까"는 이유일 뿐
+
+// 섞인 말에서만 쓰는 보조: 지출 여러 개 ("점심 8천원 커피 4500 택시 12000"), 지출 말투 ("3만원 나갔어", "김밥 4500원 먹었어"),
+// 날짜 + 할 일 ("내일 장보기")
+const SPEND_RE = /([가-힣a-zA-Z]{1,12})\s*(\d[\d,]*(?:\.\d+)?\s*만\s*(?:\d+\s*천)?\s*원?|\d[\d,]*(?:\.\d+)?\s*천\s*원?|\d{3,}[\d,]*\s*원?)(?:\s*(?:썼|씀|나갔|냈|먹었|샀|결제|썼어|나감)\S*)?/g;
+function spendItems(c) {
+  const clean = c.replace(/^(어제|오늘|아까|방금)\s+/, '').replace(/\s*(쓴\s*거|쓴\s*것|산\s*거)?\s*(가계부에?|가계부로)\s*(넣어|적어|기록)?\S*\s*$/, '')
+    .replace(/([가-힣]+(?:서|고))\s+(?=\d)/g, ' '); // "술 마셔서 3만원" → "술 3만원"
+  const items = [];
+  let rest = clean;
+  for (const m of clean.matchAll(SPEND_RE)) {
+    const e = parseExpense(`${m[1]} ${m[2].replace(/\s+/g, '')}`);
+    if (!e) return [];
+    items.push(e);
+    rest = rest.replace(m[0], ' ');
+  }
+  const left = rest.replace(/그리고|하고|이랑|랑|또|[,.]/g, ' ').split(/\s+/).filter(Boolean)
+    .filter((w) => !/^(친구|친구랑|같이|혼자|어제|오늘|아까|좀|거|것|돈|으로|에|해서|마셔서|먹고|사고)$/.test(w));
+  return left.length <= 1 ? items : [];
+}
+async function compoundExtra(c, ctx, prev) {
+  const has = (id) => (ctx.activeModules || []).includes(id);
+  if (has('ledger') || !ctx.activeModules) {
+    const items = spendItems(c);
+    if (items.length) {
+      const { direct } = await loadLedgerSettings();
+      return items.map((e) => answer('ledger', '', { actions: [`ledger:${direct ? 'add' : 'ask'}:${e.amount}|${e.text}`] }));
+    }
+  }
+  if (prev?.actions?.some((a) => a.startsWith('web:open:'))) {
+    const s = siteIntent(c, { verbless: true });
+    if (s) return [s];
+  }
+  const td = /^(오늘|내일|모레|낼)\s+([가-힣a-zA-Z][가-힣a-zA-Z ]{1,20})$/.exec(c);
+  if (td && has('todo') && !ASK_WORDS.test(td[2]) && !/(는데|은데|니까|었|았|였|다|네|어|요|지|게|진짜|너무|완전)/.test(td[2])) {
+    const d = findDate(c);
+    return [answer('todo', `${dayLabel(d.date)} "${td[2].trim()}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, { todos: [{ date: d.date, time: '', text: td[2].trim() }] })];
+  }
+  return null;
+}
+
+const FILLER_REPLY = /^(확인\. 용건|수신했습니다|대기 중입니다|기동 확인|평가 수신|알 수 없는|모르는 명령어|이렇게 쓰십시오)/;
+const realAnswer = (r) => r && !(r.intent === 'chat' && !r.actions?.length && !r.panel && (!r.reply || FILLER_REPLY.test(r.reply)));
+function mergeAnswers(parts) {
+  // 지출을 여러 개 물어보면 한 번에 묻는다 (선택 버튼이 섞이지 않게)
+  const asks = parts.flatMap((p) => (p.actions || []).filter((a) => a.startsWith('ledger:ask:')).map((a) => a.slice(11)));
+  if (asks.length >= 2) {
+    parts = parts.map((p) => ({ ...p, actions: (p.actions || []).filter((a) => !a.startsWith('ledger:ask:')) }))
+      .filter((p) => p.actions.length || p.todos?.length || p.schedules?.length || p.limits?.length || p.panel || (p.reply && p.intent !== 'ledger'));
+    parts.push(answer('ledger', '', { actions: [`ledger:askmany:${asks.join(';;')}`] }));
+  }
+  const main = parts.find((p) => p.intent !== 'chat') || parts[0];
+  return {
+    intent: main.intent,
+    reply: parts.map((p) => p.reply).filter(Boolean).join('\n'),
+    todos: parts.flatMap((p) => p.todos || []), schedules: parts.flatMap((p) => p.schedules || []),
+    limits: parts.flatMap((p) => p.limits || []), actions: parts.flatMap((p) => p.actions || []),
+    ...(parts.some((p) => p.choices?.length) ? { choices: parts.flatMap((p) => p.choices || []).slice(0, 4) } : {}),
+    parts
+  };
+}
+
+async function compound(t, ctx, { fp = null } = {}) {
+  let clauses = splitClauses(t);
+  if (fp) clauses = clauses.filter((c) => !FP_BLOCK.test(c) && !/말고|빼고|하루\s*종일/.test(c)); // 집중 예약 조각은 이미 fp 로
+  if (clauses.length < (fp ? 1 : 2) || clauses.length > 6) return fp;
+  const parts = fp ? [fp] : [];
+  let skipped = 0;
+  for (const c of clauses) {
+    let r = await localAnswerOne(c, ctx);
+    let list = realAnswer(r) ? [r] : null;
+    if (!list) list = await compoundExtra(c, ctx, parts[parts.length - 1]);
+    if (list) { parts.push(...list); continue; }
+    if (isChatter(c)) { skipped++; continue; }
+    if (fp) continue; // 집중 예약은 그대로 두고 모르는 조각만 뺀다
+    return null; // 부탁하는 조각을 모름 → 한 문장으로
+  }
+  if (!parts.length || (parts.length === 1 && !skipped && !fp)) return null;
+  return parts.length === 1 ? parts[0] : mergeAnswers(parts);
+}
+
+export async function localAnswer(text, ctx = {}) {
+  let t = String(text || '').trim();
+  if (t.startsWith('/') || (ctx.pendingAsk?.seconds && Date.now() - (ctx.pendingAsk.at || 0) < 3 * 60000)) return localAnswerOne(t, ctx);
+  t = normalizeDialect(nativeNums(t));
+  // 기억해 둘 날 (생일·기념일): 저장·목록·되묻기는 여기서 끝내고, "엄마 생신 전날 선물"은 날짜로 바꿔서 계속
+  const nd = await namedDateAnswer(t, ctx);
+  if (nd?.replaced) t = nd.replaced;
+  else if (nd) return nd;
+  // 쉼표·"그리고"로 나눈 큰 조각 단위로: 취소한 조각은 버리고, 정정은 조각 안에서만 고친다
+  const segs = t.split(/\s*(?:[,，]|(?<=\s|^)그리고(?=\s))\s*/).map((x) => x.trim()).filter(Boolean);
+  if (segs.length >= 2 || CANCEL_CLAUSE.test(t)) {
+    // 취소 말만 있는 조각("아 아니다 그건 취소")은 바로 앞 조각을 취소한다
+    const drop = new Set();
+    segs.forEach((x, i) => {
+      if (!CANCEL_CLAUSE.test(x)) return;
+      drop.add(i);
+      const head = x.slice(0, x.search(CANCEL_CLAUSE)).replace(/^(아|어|앗|음|아참|잠깐)\s*/, '').trim();
+      if (!head && i > 0) drop.add(i - 1);
+    });
+    const kept = segs.filter((_, i) => !drop.has(i)).map(applyCorrection);
+    const dropped = segs.filter((x) => CANCEL_CLAUSE.test(x)).length;
+    // 반복 알람·조건 알림은 조각 하나를 통째로 쓴다 ("세시간마다 알람 설정해 줘 운동해야 해"의 "운동"은 알람 이름)
+    const atomic = kept.map((x) => repeatAlarmIntent(x) || (!x.startsWith('/') ? watchIntent(x) : null));
+    if (dropped || atomic.some(Boolean)) {
+      if (!kept.length) return answer('chat', '알겠습니다. 적지 않겠습니다.');
+      const parts = [];
+      for (let i = 0; i < kept.length; i++) {
+        if (atomic[i]) { parts.push(atomic[i]); continue; }
+        const r = (kept[i].length >= 6 && await compound(kept[i], ctx)) || await localAnswerOne(kept[i], ctx);
+        if (realAnswer(r)) { parts.push(r); continue; }
+        if (isChatter(kept[i])) continue;
+        return null; // 모르는 부탁이 섞였으면 AI에게 통째로
+      }
+      if (dropped) parts.push(answer('chat', dropped === 1 ? '취소하신 부분은 적지 않았습니다.' : `취소하신 ${dropped}개는 적지 않았습니다.`));
+      return parts.length === 1 ? parts[0] : mergeAnswers(parts);
+    }
+    t = kept.join(', ');
+  }
+  t = applyCorrection(t);
+  // 집중 예약 (한 문장에 시간 + 예외 사이트 + 할 일이 같이 들어 있음) + 같이 말한 다른 부탁
+  const fp = focusPlanIntent(t);
+  if (fp) return (await compound(t, ctx, { fp })) || fp;
+  if (t.length >= 6) {
+    // 지출 여러 개를 한 줄에: "점심 8천원 커피 4500 택시 12000"
+    const items = spendItems(t);
+    if (items.length >= 2 && (ctx.activeModules || []).includes('ledger')) return mergeAnswers(items.map((e) => answer('ledger', '', { actions: [`ledger:ask:${e.amount}|${e.text}`] })));
+    const r = await compound(t, ctx);
+    if (r) return r;
+  }
+  return localAnswerOne(t, ctx);
+}
+
+
+// ── 조건 알림 (background/watch.js): "비 오면 알려 줘", "내일 비 오면 아침에 알려 줘", "영하로 떨어지면", "미세먼지 나쁘면", "예산 넘으면" ──
+const W_ASK = /(면|때)\s*(좀\s*)?(나한테\s*)?(알려|말해|불러|깨워|알림|경고|얘기해)|라고\s*(알려|말해)|(면|때(마다)?)\s+.{0,14}?(알려|말해|알림)/;
+const W_OFF = /(비|눈|우산|영하|추위|더위|미세\s*먼지|먼지|예산|지출|조건|날씨)\s*(알림|알려\s*주는\s*거|예약)\s*(좀\s*)?(꺼|끄|취소|지워|삭제|없애|그만|해제)/;
+const W_LIST = /(조건\s*알림|날씨\s*알림|알림\s*(예약|조건))\s*(목록|뭐|보여|있)/;
+const W_COND_WORD = { 비: 'rain', 눈: 'rain', 우산: 'rain', 영하: 'cold', 추위: 'cold', 더위: 'hot', 미세먼지: 'dust', 먼지: 'dust', 예산: 'budget', 지출: 'spend', 조건: 'all', 날씨: 'all' };
+export function watchIntent(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 60) return null;
+  const off = W_OFF.exec(t);
+  if (off) return answer('chat', '', { actions: [`watch:off:${W_COND_WORD[off[1].replace(/\s+/g, '')] || 'all'}`] });
+  if (W_LIST.test(t)) return answer('chat', '', { actions: ['watch:list'] });
+  if (!W_ASK.test(t)) return null;
+  const r = { cond: '', th: null, date: '', notBefore: '', repeat: /(마다|매번|매일|항상|늘)/.test(t), note: '' };
+  let m;
+  if (/(비|소나기|눈|강수|장마)\s*(가|이)?\s*(오|올|와|내리|예보|소식)/.test(t) || /우산\s*(필요|챙겨야|써야)/.test(t)) r.cond = 'rain';
+  else if (/미세\s*먼지|초미세|황사|공기\s*(가\s*)?(안\s*좋|나쁘|나빠)/.test(t)) r.cond = 'dust';
+  else if ((m = /영하\s*(\d{1,2})\s*도/.exec(t))) { r.cond = 'cold'; r.th = -Number(m[1]); }
+  else if ((m = /(-?\d{1,2})\s*도\s*(이하|아래|밑|보다\s*낮)/.exec(t))) { r.cond = 'cold'; r.th = Number(m[1]); }
+  else if (/영하|추워지|추우면|추워\s*지면|기온\s*(이\s*)?(떨어|내려)|얼면|얼음/.test(t)) { r.cond = 'cold'; r.th = 0; }
+  else if ((m = /(\d{1,2})\s*도\s*(이상|넘|보다\s*높)/.exec(t))) { r.cond = 'hot'; r.th = Number(m[1]); }
+  else if (/더워지|더우면|폭염|더워\s*지면/.test(t)) { r.cond = 'hot'; r.th = 30; }
+  else if (/예산/.test(t) && /(넘|초과|다\s*쓰|오버)/.test(t)) r.cond = 'budget';
+  else if ((m = /((?:\d[\d,]*(?:\.\d+)?\s*만\s*(?:\d+\s*천)?|\d[\d,]*\s*천|\d[\d,]{3,})\s*원?)\s*(넘게|이상|넘으면|넘어가면|넘)/.exec(t)) && /(쓰|썼|지출|돈|나가|가계부)/.test(t)) { r.cond = 'spend'; r.th = parseAmount(m[1].replace(/\s+/g, '').replace(/원$/, '')); }
+  if (!r.cond) return null;
+  const d = /모레/.test(t) ? addDays(todayStr(), 2) : /내일|(^|\s)낼(\s|$)/.test(t) ? addDays(todayStr(), 1) : /오늘/.test(t) ? todayStr() : '';
+  r.date = d;
+  if (/아침|오전|일어나/.test(t)) r.notBefore = '07:00';
+  else if (/점심|낮/.test(t)) r.notBefore = '12:00';
+  else if (/저녁|퇴근/.test(t)) r.notBefore = '18:00';
+  else { const tm = findTime(t); if (tm.time && /\d\s*시/.test(t)) r.notBefore = tm.time; }
+  const note = /(?:면|때(?:마다)?)\s*(.{2,30}?)\s*(?:라고|하라고|하라구)\s*(?:알려|말해)/.exec(t);
+  if (note) {
+    r.note = note[1].replace(/^(나한테|좀|아침에|저녁에|점심에)\s*/, '').trim();
+    if (/[기하]$/.test(r.note)) r.note += '십시오'; // "우산 챙기" → "우산 챙기십시오"
+  }
+  r.label = { rain: '비', cold: '추위', hot: '더위', dust: '미세먼지', budget: '예산', spend: '지출' }[r.cond];
+  return answer('chat', '', { actions: [`watch:draft:${JSON.stringify(r)}`] });
+}
+
+// ── 반복 고정 일정: "매주 월요일 9시 회의", "매일 아침 8시에 물 마시라고 알려 줘", "월수금마다 7시 운동", "평일 9시~6시 알바" ──
+const WD = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
+const WD_NAME = ['일', '월', '화', '수', '목', '금', '토'];
+export function recurringIntent(text) {
+  const t = text.trim();
+  if (t.length > 50 || !/(매주|매일|맨날|날마다|평일|주말|격주|[일월화수목금토]요일\s*마다|[일월화수목금토]{1,7}\s*마다|[일월화수목금토]{2,7}\s+(아침|저녁|오전|오후|밤)?\s*\d)/.test(t)) return null;
+  if (/(\d\s*원|만\s*원|\d+\s*(시간|분)\s*만|얼마|뭐|있나|있냐|\?|목록|보여)/.test(t)) return null; // 지출·사이트 제한·질문은 다른 데서
+  let days = null;
+  let rest = t;
+  let interval = 1;
+  if (/매일|맨날|날마다/.test(t)) { days = [0, 1, 2, 3, 4, 5, 6]; rest = rest.replace(/매일|맨날|날마다/, ' '); }
+  else if (/평일/.test(t)) { days = [1, 2, 3, 4, 5]; rest = rest.replace(/평일\s*(마다|에는|에|엔)?/, ' '); }
+  else if (/주말/.test(t)) { days = [0, 6]; rest = rest.replace(/주말\s*(마다|에는|에|엔)?/, ' '); }
+  else {
+    if (/격주/.test(t)) interval = 2;
+    // "월요일이랑 수요일", "월수금", "화·목"
+    const seg = /(?:매주|격주)?\s*((?:[일월화수목금토](?:요일)?\s*(?:이랑|랑|하고|,|·|\/|와|과|및)?\s*)+)\s*(?:마다|에는|에|엔)?/.exec(rest.replace(/매주|격주/, ' '));
+    if (seg) {
+      const ds = [...new Set([...seg[1].replace(/요일/g, '').matchAll(/[일월화수목금토]/g)].map((m) => WD[m[0]]))];
+      // "월" 한 글자는 "월급" 같은 말일 수 있으니 요일이나 마다가 붙어야만
+      if (ds.length && (/요일|마다/.test(seg[0]) || ds.length >= 2)) { days = ds.sort(); rest = rest.replace(/매주|격주/, ' ').replace(seg[0], ' '); }
+    }
+  }
+  if (!days) return null;
+  // 시간: "9시", "9시부터 11시까지", "9시~6시", "아침 8시"
+  let start = '', end = '';
+  const range = /((?:오전|오후|아침|저녁|밤)?\s*\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)\s*(?:부터|~|-|에서)\s*((?:오전|오후|저녁|밤)?\s*\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)\s*(?:까지)?/.exec(rest);
+  if (range) {
+    start = findTime(range[1]).time; end = findTime(range[2]).time;
+    if (start && end && timeToMin(end) <= timeToMin(start) && Number(end.slice(0, 2)) < 12) end = validTime(`${Number(end.slice(0, 2)) + 12}:${end.slice(3)}`);
+    rest = rest.replace(range[0], ' ');
+  } else {
+    const tm = findTime(rest); start = tm.time; rest = tm.rest;
+  }
+  let title = rest
+    .replace(/(고정\s*)?(일정|스케줄)\s*(으로|에|로)?\s*(추가|넣어|등록|잡아)\S*\s*(줘)?/g, ' ')
+    .replace(/(라고|하라고|으라고)?\s*(알려|말해|불러|깨워)\s*(줘|줄래|주라|주세요)?[.!~ ]*$/, (m0) => m0.replace(/\s*(알려|말해|불러|깨워).*/, ''))
+    .replace(/^\s*(아침|저녁|점심|밤|오전|오후)\s+/, ' ')
+    .replace(/(에|엔|에는)\s+/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  // "물 마시라고" → "물 마시기", "약 먹으라고" → "약 먹기", "운동하라고" → "운동하기"
+  title = title.replace(/(으라|라)고$/, '기').replace(/(있어|있음|있다|해|함|가|가요|해요)$/, '').trim();
+  title = toTodoText(title).replace(/^(에|은|는)\s+/, '').trim();
+  if (!title || title.length < 2 || /^\d/.test(title)) return null;
+  const item = { type: 'weekly', title: title.slice(0, 60), days, interval, anchor: todayStr(), start, end };
+  const dayTxt = days.length === 7 ? '매일' : days.join() === '1,2,3,4,5' ? '평일' : days.join() === '0,6' ? '주말' : `${interval === 2 ? '격주' : '매주'} ${days.map((d) => WD_NAME[d]).join('·')}`;
+  const timeTxt = start ? ` ${start}${end ? '~' + end : ''}` : '';
+  return answer('schedule', `${dayTxt}${timeTxt} "${item.title}" 고정 일정으로 기록했습니다.${start ? ' 시작 전에 알림이 갑니다.' : ''} 잘못 들어갔으면 ✕로 지우십시오.`, { schedules: [item] });
+}
+
+// ── 할 일 끝내기·지우기: "장보기 다 했어", "우산 챙기기 지워 줘" (지우기는 확인 카드) ──
+const TD_DONE = /\s*(다\s*)?(했어|했음|했다|했당|끝냈어|끝났어|끝|완료|마쳤어|해치웠어|처리했어)\s*(요)?[.!~ ]*$/;
+const TD_DEL = /\s*(좀\s*)?(지워|삭제해|빼|없애|취소해)\s*(줘|줄래|주라|라)?[.!~ ]*$/;
+const tdKey = (s) => String(s || '').replace(/\s+/g, '').replace(/(하)?기$/, '');
+export function todoEditIntent(text, todos = []) {
+  const t = text.trim();
+  const done = TD_DONE.test(t), del = !done && TD_DEL.test(t);
+  if ((!done && !del) || t.length > 40) return null;
+  const q = t.replace(done ? TD_DONE : TD_DEL, '').replace(/(할\s*일|투두)(에서|에)?\s*/, '').replace(/(을|를|은|는|도)$/, '').trim();
+  const k = tdKey(q);
+  if (k.length < 2) return null;
+  const open = todos.filter((x) => !x.done || del);
+  const hits = open.filter((x) => { const xk = tdKey(x.text); return xk && (xk === k || xk.includes(k) || k.includes(xk)); });
+  if (!hits.length) return null; // 할 일에 없는 말이면 다른 규칙(메모·가계부 등)이나 AI로
+  const today = todayStr();
+  hits.sort((a, b) => Math.abs(daysBetween(today, a.date || today)) - Math.abs(daysBetween(today, b.date || today)));
+  const h = hits[0];
+  const when = h.date && h.date !== today ? ` (${formatKo(h.date)})` : '';
+  if (done) return answer('todo', `"${h.text}"${when} 완료로 표시했습니다. 잘못됐으면 체크를 다시 누르십시오.`, { actions: [`todo:done:${h.id}`] });
+  return answer('todo', `"${h.text}"${when} 할 일을 지우시겠습니까?`, { choices: [{ label: '지우기', action: `todo:del:${h.id}`, tone: 'danger' }, { label: '그대로 두기', action: 'todo:keep' }] });
+}
+
+// ── 반복 알람: "세 시간마다 알람 맞춰 줘 운동해야 해", "30분마다 물 마시라고 알려 줘", "운동 알람 꺼 줘" ──
+const RA_EVERY = /(\d+(?:\.\d+)?)\s*(시간|분)\s*(반\s*)?(?:마다|간격으로|에\s*한\s*번씩?)/;
+export function repeatAlarmIntent(text) {
+  const t = text.trim();
+  if (/반복\s*(알람|알림)\s*(목록|뭐|보여|있)/.test(t)) return answer('timer', '', { actions: ['repalarm:list'] });
+  const off = /^(.*?)\s*(반복\s*)?(알람|알림)\s*(을|를|은|는|도)?\s*(다\s*)?(좀\s*)?(꺼|끄|취소|지워|그만|해제|없애)/.exec(t);
+  if (off && (/반복|마다/.test(t) || (off[1].trim() && !/타이머|조건|날씨|비|눈|영하|예산|지출|먼지|집중|크롬|모든|전부/.test(off[1])))) {
+    const q = off[1].replace(/(마다\s*(울리는|오는)?|반복|울리는|그|이|저)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!q && !/반복|마다/.test(t)) return null;
+    return answer('timer', '', { actions: [`repalarm:off:${q || 'all'}`] });
+  }
+  const m = RA_EVERY.exec(t);
+  if (!m || !/(알람|알려|알림|깨워|불러|울려|말해|해야|하라고|챙겨|으라고|라고)/.test(t)) return null;
+  const min = Math.round(Number(m[1]) * (m[2] === '시간' ? 60 : 1) + (m[3] ? (m[2] === '시간' ? 30 : 0.5) : 0));
+  if (min < 5 || min > 24 * 60) return null;
+  let label = t.replace(m[0], ' ')
+    .replace(/(반복\s*)?(알람|알림|타이머)\s*(좀\s*)?(설정|맞춰|켜|해|걸어|울려)?\s*(해\s*)?(줘|줄래|주라|주세요)?/g, ' ')
+    .replace(/(알려|말해|불러|깨워|울려)\s*(줘|줄래|주라|주세요|주고|주면|줘서)?/g, ' ')
+    .replace(/[,.!~，]+/g, ' ')
+    .replace(/^(나|저|난|좀)\s+/, ' ')
+    .replace(/\s+/g, ' ').trim();
+  label = label.replace(/\s*(해야\s*(해|돼|됨|함|하니까|하거든)?|하라고|해라고)[.!~ ]*$/, '').replace(/(으라|라)고$/, '기').replace(/(을|를)$/, '').trim();
+  if (label.length > 20 || /^\d/.test(label)) label = label.slice(0, 20);
+  return answer('timer', '', { actions: [`repalarm:set:${min}|${label || '알람'}`] });
+}
+
+// ── 고유어 숫자: "세 시간" → "3시간", "두 시 반" → "2시 반", "삼십 분" → "30분" ──
+const NATIVE = { 한: 1, 두: 2, 세: 3, 석: 3, 네: 4, 넉: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 열한: 11, 열두: 12 };
+const SINO = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
+export function nativeNums(t) {
+  return t
+    .replace(/(?<![가-힣])(열한|열두|다섯|여섯|일곱|여덟|아홉|한|두|세|석|네|넉|열)\s*(시간|시(?![작키])|번)/g, (_, n, u) => `${NATIVE[n]}${u}`)
+    .replace(/(?<![가-힣])([이삼사오]?)십\s*([일이삼사오육칠팔구]?)\s*(분|초)/g, (_, a, b, u) => `${(a ? SINO[a] : 1) * 10 + (b ? SINO[b] : 0)}${u}`);
+}
+
+// ── 조각 취소: "밥 사먹을 건데 아니다 이건 적지 마", "아니 그건 빼" → 그 조각은 버린다 ──
+const CANCEL_CLAUSE = /(아니다|아니야|아니|아냐|아님|ㄴㄴ)\s*,?\s*(이건|그건|이거|그거|이것|그것|그\s*건)?\s*(적지\s*마|쓰지\s*마|넣지\s*마|기록\s*하지\s*마|하지\s*마|빼|지워|취소|없던\s*걸로|됐어|안\s*적어도)/;
+const PART_DAY = /(아침|점심|저녁|밤|새벽|오전|오후)/;
+
+// ── 기억해 둘 날: "3월 22일은 동생 생일이야", "엄마 생신은 음력 8월 15일", "엄마 생신 전날 선물 사야 해" (background/named-dates.js) ──
+const ND_KIND = '(생일|생신|결혼\\s*기념일|기념일|기일|제사)';
+const ND_END = '\\s*(?:이야|이에요|예요|이다|임|야|이거든|이니까|입니다|이고|이래|래)?\\s*(?:(?:으)?로\\s*(?:바꿔|수정|변경|고쳐)\\S*\\s*(?:줘)?)?\\s*(?:기억해\\s*(?:줘|둬|놔)?|저장해\\s*(?:줘|둬)?|등록해\\s*(?:줘)?|적어\\s*(?:둬|줘|놔)?|알아\\s*둬)?\\s*[.~ ]*$';
+const ND_DATE = '(?:(음력|양력)\\s*)?(?:(\\d{4})\\s*년\\s*)?(\\d{1,2})\\s*월\\s*(\\d{1,2})\\s*일';
+const ND_SAVE1 = new RegExp(`^${ND_DATE}\\s*(?:은|는|이|이요|가)?\\s*(.+?)\\s*(?:의\\s*)?${ND_KIND}${ND_END}`);
+const ND_SAVE2 = new RegExp(`^(.+?)\\s*(?:의\\s*)?${ND_KIND}\\s*(?:은|는|이|가)?\\s*${ND_DATE}${ND_END}`);
+// "사귄 날", "만난 날" 같은 시작일 (기념일 세기용)
+const AN_KIND = '(사귄|사귀기\\s*시작한|연애\\s*시작한|만난|처음\\s*만난|결혼한|입사한|입대한|전역한)';
+const AN_SAVE1 = new RegExp(`^${ND_DATE}\\s*(?:에|부터)?\\s*(?:우리\\s*)?(사귀기\\s*시작했|사귀었|사겼|사귀기로\\s*했|연애\\s*시작했|만났|처음\\s*만났|결혼했|입사했|입대했|전역했)\\S*\\s*[.~ ]*$`);
+const AN_SAVE2 = new RegExp(`^(?:우리\\s*)?${AN_KIND}\\s*날\\s*(?:은|는|이)?\\s*${ND_DATE}${ND_END}`);
+const anKind = (v) => (/사귀|사귄|사겼|연애/.test(v) ? '사귄 날' : /처음\s*만|만났|만난/.test(v) ? '만난 날' : /결혼/.test(v) ? '결혼한 날' : /입사/.test(v) ? '입사한 날' : /입대/.test(v) ? '입대한 날' : /전역/.test(v) ? '전역한 날' : '');
+const ND_REF = new RegExp(`(?<![가-힣])((?:우리\\s*|울\\s*)?[가-힣A-Za-z]{1,6})\\s*(?:의\\s*)?${ND_KIND}\\s*(전전날|전날|하루\\s*전|이틀\\s*전|사흘\\s*전|일주일\\s*전|(\\d+)\\s*일\\s*전|당일|날)?(?:에|엔|에는|까지)?`);
+
+function ndWho(raw) {
+  const w = String(raw || '').replace(/^(우리|울)\s*/, '').trim();
+  return normWho(w || '나');
+}
+const NOT_WHO = /^(내일|오늘|모레|다음|이번|저번|지난|무슨|어떤|그|이|저|올해|내년|매년|해마다|선물|케이크)$/;
+function lunarSolarYear(m, d, y) { return { month: Number(m), day: Number(d), ...(y ? { year: Number(y) } : {}) }; }
+
+// 저장 말이면 저장 action, 아니면 null
+function namedSaveIntent(t) {
+  let m = ND_SAVE1.exec(t);
+  if (m && !NOT_WHO.test(m[5].trim())) {
+    const q = { who: ndWho(m[5]), kind: normKind(m[6]), lunar: m[1] === '음력', ...lunarSolarYear(m[3], m[4], m[2]) };
+    return answer('chat', '', { actions: [`ndate:save:${JSON.stringify(q)}`] });
+  }
+  m = ND_SAVE2.exec(t);
+  if (m && !NOT_WHO.test(m[1].trim())) {
+    const q = { who: ndWho(m[1]), kind: normKind(m[2]), lunar: m[3] === '음력', ...lunarSolarYear(m[5], m[6], m[4]) };
+    return answer('chat', '', { actions: [`ndate:save:${JSON.stringify(q)}`] });
+  }
+  m = AN_SAVE1.exec(t);
+  if (m) return answer('chat', '', { actions: [`ndate:save:${JSON.stringify({ who: '나', kind: anKind(m[5]), lunar: false, ...anYear(m[3], m[4], m[2]) })}`] });
+  m = AN_SAVE2.exec(t);
+  if (m) return answer('chat', '', { actions: [`ndate:save:${JSON.stringify({ who: '나', kind: anKind(m[1]), lunar: false, ...anYear(m[4], m[5], m[3]) })}`] });
+  return null;
+}
+// 시작일은 연도가 없으면 가장 최근에 지난 그 날짜로
+function anYear(mo, d, y) {
+  if (y) return { month: Number(mo), day: Number(d), year: Number(y) };
+  const ty = Number(todayStr().slice(0, 4));
+  const s = `${ty}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return { month: Number(mo), day: Number(d), year: s > todayStr() ? ty - 1 : ty };
+}
+
+// 기념일 세기: "사귄 지 며칠 됐어", "사귄 지 100일 언제야", "우리 1주년 언제야", "만난 지 1000일"
+const AN_COUNT = /(사귄\s*지|사귀고|연애한\s*지|만난\s*지|결혼한\s*지|입사한\s*지|입대한\s*지|전역한\s*지|우리)\s*(?:(\d+)\s*(일|주년|년|달|개월)\s*(?:은|는|이)?\s*(?:언제|며칠|몇\s*일)|며칠|몇\s*일|얼마나|몇\s*년|몇\s*달)/;
+function anniversaryIntent(t, list) {
+  const m = AN_COUNT.exec(t);
+  if (!m) return null;
+  let kind = anKind(m[1]);
+  if (!kind) { if (m[1] !== '우리' || !m[2]) return null; kind = '사귄 날'; }
+  const e = list.find((x) => x.who === '나' && x.kind === kind) || (m[1] === '우리' ? list.find((x) => x.who === '나' && /날$/.test(x.kind)) : null);
+  if (!e || !e.year) {
+    return answer('chat', `${kind}이 언제입니까. "2025년 3월 1일"처럼 말씀하시면 기억해 두고 바로 세어 드리겠습니다.`, { actions: [`ndate:ask:${JSON.stringify({ who: '나', kind, orig: t })}`] });
+  }
+  const start = `${e.year}-${String(e.month).padStart(2, '0')}-${String(e.day).padStart(2, '0')}`;
+  const today = todayStr();
+  if (m[2]) {
+    const n = Number(m[2]);
+    let target;
+    if (m[3] === '일') target = addDays(start, n - 1); // 한국식: 시작한 날이 1일
+    else {
+      const months = m[3] === '주년' || m[3] === '년' ? n * 12 : n;
+      const d = new Date(e.year, e.month - 1 + months, e.day);
+      target = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    const left = daysBetween(today, target);
+    const label = `${n}${m[3] === '년' ? '주년' : m[3]}`;
+    return answer('dday', `${label}은 ${formatKo(target)}입니다. ${left > 0 ? `${left}일 남았습니다.` : left === 0 ? '오늘입니다.' : `${-left}일 지났습니다.`}`,
+      left > 0 ? { choices: [{ label: '디데이로 등록', action: `ndate:dday:${target}|${label}` }] } : {});
+  }
+  const days = daysBetween(start, today) + 1;
+  const next100 = Math.ceil(days / 100) * 100 === days ? days + 100 : Math.ceil(days / 100) * 100;
+  return answer('dday', `오늘이 ${days}일째입니다 (${formatKo(start)}부터). ${next100}일은 ${formatKo(addDays(start, next100 - 1))}입니다.`);
+}
+
+export async function namedDateAnswer(t, ctx) {
+  const list = Array.isArray(ctx.namedDates) ? ctx.namedDates : [];
+  // 되묻기에 대한 답: "3월 22일", "음력 8월 15일이야" → 저장하고 원래 부탁을 이어서
+  const ask = ctx.ndateAsk;
+  if (ask && Date.now() - (ask.at || 0) < 10 * 60000) {
+    const dm = new RegExp(`^(?:${['그건', '그날은', '생일은', '생신은'].join('|')})?\\s*${ND_DATE}${ND_END}`).exec(t);
+    if (dm) {
+      const q = { who: ask.who, kind: ask.kind, lunar: dm[1] === '음력', ...(/날$/.test(ask.kind) ? anYear(dm[3], dm[4], dm[2]) : lunarSolarYear(dm[3], dm[4], dm[2])) };
+      const saved = { ...q, id: 'new', remind: 0 };
+      const save = answer('chat', '', { actions: [`ndate:save:${JSON.stringify(q)}`] });
+      const rest = ask.orig ? await localAnswer(ask.orig, { ...ctx, ndateAsk: null, namedDates: [...list.filter((x) => !(x.who === q.who && x.kind === q.kind)), saved] }) : null;
+      return rest && realAnswer(rest) ? mergeAnswers([save, rest]) : save;
+    }
+    if (/^(몰라|모르겠|됐어|취소|아니|그만|나중에)/.test(t)) return answer('chat', '알겠습니다. 필요하시면 다시 말씀하십시오.', { actions: ['ndate:askclear'] });
+  }
+  // 목록
+  if (/(기념일|생일|생신|기억해\s*둔\s*날|저장한\s*날|기억한\s*날|기억해\s*둔\s*거)\s*(들\s*)?(목록|뭐|뭐뭐|보여|알려\s*줘|다\s*보여|있어|있나|저장된)/.test(t) && !ND_REF.test(t.replace(/^(저장한|기억한|기억해\s*둔)\s*/, '')) || /^(저장한|기억한|기억해\s*둔)\s*(기념일|날|생일)/.test(t)) {
+    return answer('chat', '', { actions: ['ndate:list'] });
+  }
+  const save = namedSaveIntent(t);
+  if (save) return save;
+  const an = anniversaryIntent(t, list);
+  if (an) return an;
+  const r = ND_REF.exec(t);
+  if (!r || NOT_WHO.test(r[1].trim())) return null;
+  const who = ndWho(r[1]), kind = normKind(r[2]);
+  const e = list.find((x) => x.who === who && x.kind === kind);
+  // 지우기
+  if (/(지워|삭제|빼|잊어|없애)/.test(t)) return answer('chat', '', { actions: [`ndate:delask:${who}|${kind}`] });
+  // 부탁이 없는 말("동생 생일 파티 재밌었다")은 건드리지 않는다
+  const asking = /(언제|며칠|몇\s*일|남았|디데이|D-?day|해야|가야|사야|챙겨|알려|기록|넣어|추가|준비|예약|뭐|\?)/i.test(t);
+  if (!asking) return null;
+  const name = nameOf({ who, kind });
+  if (!e) {
+    return answer('chat', `${name}이 언제입니까. "3월 22일"처럼 말씀하시면 기억해 두고 이어서 처리하겠습니다. 음력이면 "음력 8월 15일"이라고 하십시오.`,
+      { actions: [`ndate:ask:${JSON.stringify({ who, kind, orig: t })}`] });
+  }
+  const next = nextOccurrence(e);
+  if (!next) return null;
+  const offTxt = r[3] || '';
+  const off = /전전날|이틀/.test(offTxt) ? 2 : /사흘/.test(offTxt) ? 3 : /일주일/.test(offTxt) ? 7 : /전날|하루/.test(offTxt) ? 1 : r[4] ? Number(r[4]) : 0;
+  // 묻는 말: "엄마 생신 언제야", "동생 생일 며칠 남았어"
+  if (/(언제|며칠|몇\s*일|남았|디데이|D-?day)/i.test(t) && !/(해야|가야|사야|챙겨|기록|넣어|추가|예약)/.test(t)) {
+    const left = daysBetween(todayStr(), next);
+    return answer('dday', `${name}은 ${e.lunar ? `음력 ${e.month}월 ${e.day}일, 다음은 양력 ` : ''}${formatKo(next)}입니다. ${left === 0 ? '오늘입니다.' : `${left}일 남았습니다.`}`);
+  }
+  // 할 일·알림: 그 날짜로 바꿔 넣고 보통 규칙으로 처리 ("어머니 생신 선물 사기")
+  let date = addDays(next, -off);
+  if (date < todayStr()) date = addDays(nextOccurrence(e, addDays(next, 1)), -off);
+  const replaced = t.slice(0, r.index) + ` ${date} ${name} ` + t.slice(r.index + r[0].length);
+  return { replaced: replaced.replace(/\s+/g, ' ').trim(), note: off ? `${name} ${off === 1 ? '하루' : off + '일'} 전` : name };
+}
+
+// ── 공휴일: "다음 연휴 언제야", "공휴일 언제야", "추석 언제야", "이번 달 공휴일", "설날 며칠 남았어" ──
+const HOLI_NAMES = { 설날: '설날', 설: '설날', 구정: '설날', 추석: '추석', 한가위: '추석', 어린이날: '어린이날', 크리스마스: '성탄절', 성탄절: '성탄절', 광복절: '광복절',
+  한글날: '한글날', 개천절: '개천절', 삼일절: '삼일절', 현충일: '현충일', 신정: '신정', 석가탄신일: '부처님오신날', 부처님오신날: '부처님오신날', 초파일: '부처님오신날' };
+export function holidayIntent(t) {
+  const today = todayStr();
+  if (!/(언제|며칠|몇\s*일|남았|알려|뭐\s*있|무슨|있어|있나|보여|목록|\?)/.test(t) && !/^(이번|이|다음|담|올해|내년)?\s*(달|해)?\s*(공휴일|연휴|빨간\s*날)\s*(은|는)?\s*$/.test(t)) return null;
+  const key = Object.keys(HOLI_NAMES).sort((a, b) => b.length - a.length).find((k) => new RegExp(`(?<![가-힣])${k}(?=은|는|이|가|까지|에|날|\\s|$|연휴|\\?)`).test(t));
+  if (/연휴/.test(t) && !key && /(다음|언제|남았|이번|가까운)/.test(t)) {
+    const b = nextLongBreak(today);
+    if (!b) return null;
+    const left = daysBetween(today, b.from);
+    return answer('schedule', `다음 연휴는 ${formatKo(b.from)}~${formatKo(b.to)}, ${b.len}일입니다 (${b.names.join('·')}). ${left > 0 ? `${left}일 남았습니다.` : '지금 연휴 중입니다.'}`);
+  }
+  if (key) {
+    const name = HOLI_NAMES[key];
+    const hit = upcomingHolidays(today).filter((h) => h.name.split('·').includes(name));
+    if (!hit.length) return null;
+    const first = hit[0].date, last = hit.filter((h) => daysBetween(first, h.date) <= 2).pop().date;
+    const left = daysBetween(today, first);
+    const span = first === last ? formatKo(first) : `${formatKo(first)}~${formatKo(last)}`;
+    const sub = upcomingHolidays(first, 6).find((h) => h.name === '대체공휴일' && daysBetween(last, h.date) <= 3);
+    return answer('schedule', `${name}은 ${span}입니다.${sub ? ` 대체공휴일 ${formatKo(sub.date)}까지 쉽니다.` : ''} ${left === 0 ? '오늘입니다.' : `${left}일 남았습니다.`}`);
+  }
+  if (/(공휴일|빨간\s*날|쉬는\s*날|노는\s*날)/.test(t)) {
+    const month = /(이번|이)\s*달|이달/.test(t) ? today.slice(0, 7) : /(다음|담)\s*달/.test(t) ? addDays(today.slice(0, 8) + '28', 7).slice(0, 7) : '';
+    const year = /올해|올\s*해|금년/.test(t) ? today.slice(0, 4) : /내년/.test(t) ? String(Number(today.slice(0, 4)) + 1) : '';
+    if (month || year) {
+      const list = [...holidaysOf(Number((month || year).slice(0, 4)))].filter(([d]) => d.startsWith(month || year) && (year || d >= today.slice(0, 8) + '01'));
+      const label = month ? `${Number(month.slice(5))}월` : `${year}년`;
+      return answer('schedule', list.length ? `${label} 공휴일입니다.\n` + list.map(([d, n]) => `· ${formatKo(d)} ${n}`).join('\n') : `${label}에는 공휴일이 없습니다.`);
+    }
+    const next = upcomingHolidays(addDays(today, 1))[0];
+    return next ? answer('schedule', `다음 공휴일은 ${formatKo(next.date)} ${next.name}입니다. ${daysBetween(today, next.date)}일 남았습니다.`) : null;
+  }
+  return null;
+}
+
+// ── 사투리 끝말 → 표준말 (뜻은 그대로, 맞추기 전에만 씀): "켜주이소", "맞춰도", "해주쇼", "켜불어", "해줘유", "맞춰줍서", "비 오믄" ──
+const DIALECT = [
+  [/(주|줘)\s*(이소|이소예|이소마|소)(?=[\s.~]*$)/, '줘'],          // 경상: 해주이소, 켜주소
+  [/(줘|주)(쇼|씨요|시오잉|랑께|부러|잉|유|라이|요잉)(?=[\s.~]*$)/, '줘'], // 전라·충청: 해주쇼, 알려주랑께, 켜줘유
+  [/주셔유(?=[\s.~]*$)/, '주세요'], [/(줍서|줍써|줍써양|줍서예)(?=[\s.~]*$)/, '줘'], // 충청·제주
+  [/(켜|꺼|맞춰|알려|틀어|열어|해|찾아|적어|지워|보여)\s*도(?=[\s.~]*$)/, '$1 줘'], // 경상: 켜도, 알려도 (문장 끝에서만)
+  [/(켜|꺼|틀어|열어|해|지워)\s*(불어|부러|뿌라|뿌려|삐라|버려)(?=[\s.~]*$)/, '$1 줘'],
+  [/(꺼|끄)라(?=[\s.~]*$)/, '꺼 줘'],
+  [/(해|돼|가)유(?=[\s.~]*$)/, '$1'], [/(해|켜)\s*주드래요(?=[\s.~]*$)/, '$1 줘'], [/드래요(?=[\s.~]*$)/, '요'],
+  [/([가-힣])믄(?=\s)/g, '$1면'],
+  [/([가-힣])모(?=\s+[가-힣]*(알려|말해|불러|깨워|해|켜|꺼))/g, '$1면'],          // 경상: 비 오모 알려 줘
+  [/(?<![가-힣])쫌(?=\s)/g, '좀'], [/(?<![가-힣])고마(?=\s)/g, ''],              // 쫌 = 좀, 고마 = 그만/그냥
+  [/([었았였썼했갔샀])데이(?=[\s.~]*$)/, '$1다'], [/([었았였썼했갔샀])당께(?=[\s.~]*$)/, '$1다'],                                    // 오믄, 하믄
+  [/\s+(아이가\s*그쟈|아이가|데이|예)(?=[\s.~]*$)/, ''], [/(?<=다)카이(?=[\s.~]*$)/, ''], // 끝에 붙는 말
+  [/된다카이(?=[\s.~]*$)/, '된다'], [/한다카이(?=[\s.~]*$)/, '한다']
+];
+export function normalizeDialect(t) {
+  let x = t;
+  for (const [re, to] of DIALECT) x = x.replace(re, to);
+  return x.replace(/\s+/g, ' ').trim();
+}
+
+// ── 체크 부탁: "내일 아침에 일어나서 물 마시는지 체크해 줘", "자기 전에 약 먹었는지 확인해 줘" → 시간 있는 할 일 ──
+const CHECK_RE = /^(.+?)(했는지|하는지|었는지|았는지|였는지|는지|ㄴ지)\s*(?:좀\s*)?(?:꼭\s*)?(체크|확인|점검|물어봐|물어|챙겨|봐)\s*(?:해\s*줘|해\s*주라|해\s*줄래|해\s*주세요|해|줘|좀|해\s*봐)?[.~ ]*$/;
+const CHECK_WHEN = [
+  [/(아침에\s*)?(일어나서|일어나면|일어나자마자|기상\s*(하면|해서|후)?|눈\s*뜨면)/, '08:00'], [/(출근|등교)\s*(전에?|하기\s*전에?)/, '08:00'],
+  [/(자기|잠들기|자러\s*가기)\s*전에?|잘\s*때/, '22:30'], [/(퇴근|하교)\s*(하고|하면|후에?)/, '18:30'],
+  [/점심\s*(먹고|먹은\s*뒤|후에?|때|에)?/, '12:30'], [/저녁\s*(먹고|먹은\s*뒤|후에?|때|에)?/, '19:00'], [/아침\s*(먹고|에|때)?/, '08:00'], [/밤\s*(에|때)?/, '21:00']
+];
+export function checkIntent(t) {
+  const m = CHECK_RE.exec(t);
+  if (!m || t.length > 50) return null;
+  const d = findDate(m[1]);
+  const tm = findTime(d.rest);
+  let rest = tm.rest, time = tm.time, whenWord = '';
+  for (const [re, hm] of CHECK_WHEN) {
+    const w = re.exec(rest);
+    if (w) { if (!time) time = hm; whenWord = w[0].trim(); rest = rest.replace(w[0], ' '); break; }
+  }
+  let stem = rest.replace(/^\s*(나|저|난|좀|꼭)\s+/, ' ').replace(/^\s*(에|엔|에는)\s+/, ' ').replace(/(에|엔)\s*$/, '').replace(/\s+/g, ' ').trim();
+  if (!stem || /^(이거|그거|저거|이게|그게|저게|이것|그것|여기|거기|내가|제가|뭐)(\s|$)|(맞|괜찮|있|없|좋|싫|많|적|크|작)$/.test(stem)) return null; // "이거 맞는지 확인해 줘"는 할 일이 아님
+  // "보냈" → "보내", "갔" → "가" (지난 일로 물어도 할 일은 기본형)
+  const last = stem.charCodeAt(stem.length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 === 20) stem = stem.slice(0, -1) + String.fromCharCode(last - 20);
+  stem = stem.replace(/(잠가|담가|꺼|써|떠|꿔|켜)$/, (x) => ({ 잠가: '잠그', 담가: '담그', 꺼: '끄', 써: '쓰', 떠: '뜨', 꿔: '꾸', 켜: '켜' }[x]));
+  const title = (/했|하/.test(m[2]) ? `${stem}${/하$/.test(stem) ? '기' : '하기'}` : `${stem}기`).replace(/\s+기$/, '기').replace(/(\S)하하기$/, '$1하기');
+  if (title.length < 2 || title.length > 30) return null;
+  const when = `${formatKo(d.date)}${time ? ' ' + time : ''}`;
+  return answer('todo', `${when}에 "${title}" 체크 항목으로 넣었습니다.${time ? ' 시간이 되기 전에 알리겠습니다. 하셨으면 체크하십시오.' : ' 하셨으면 체크하십시오.'}`,
+    { todos: [{ date: d.date, time, text: title }] });
 }

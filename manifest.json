@@ -26,12 +26,14 @@
     "unlimitedStorage",
     "clipboardWrite",
     "identity",
-    "identity.email"
+    "identity.email",
+    "tts"
   ],
   "host_permissions": [
     "<all_urls>",
     "https://generativelanguage.googleapis.com/*",
     "https://api.open-meteo.com/*",
+    "https://air-quality-api.open-meteo.com/*",
     "https://apis.data.go.kr/*",
     "https://geocoding-api.open-meteo.com/*",
     "https://ipapi.co/*",
@@ -117,6 +119,7 @@
     {
       "resources": [
         "assets/*.png",
+        "assets/*.webp",
         "config/images.js",
         "config/defaults.js",
         "modules/date-utils.js",

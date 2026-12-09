@@ -72,6 +72,8 @@ const P = {
   clipboard: '<rect x="5.5" y="4.5" width="13" height="16.5" rx="2.5"/><path d="M9.5 3h5v3h-5zM9 11h6M9 15h4"/>',
   report: '<path d="M4 20h16"/><path d="M4.5 15.5 9 11l3.5 3L19.5 7"/><path d="M15.5 7h4v4"/>',
   reader: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
+  readaloud: '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>',
+  tarot: '<rect x="5.5" y="3.5" width="13" height="17" rx="2.5"/><path d="m12 8 1.2 2.8L16 12l-2.8 1.2L12 16l-1.2-2.8L8 12l2.8-1.2z"/>',
   dragfree: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"/><path d="M12 15v2"/>',
   mindmap: '<rect x="9" y="9.5" width="6" height="5" rx="1.6"/><circle cx="4.5" cy="5.5" r="2"/><circle cx="19.5" cy="5.5" r="2"/><circle cx="4.5" cy="18.5" r="2"/><circle cx="19.5" cy="18.5" r="2"/><path d="M6.2 6.7 9 9.5M17.8 6.7 15 9.5M6.2 17.3 9 14.5M17.8 17.3 15 14.5"/>',
   table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15"/>',
@@ -89,6 +91,8 @@ const P = {
   // 긴 글쓰기
   writing: '<path d="M14 3.5H7a2.5 2.5 0 0 0-2.5 2.5v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3.5V9h5.5M8.5 13h7M8.5 16.5h4.5"/>',
   download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15"/>',
+  pen: '<path d="M12 3.5 6.5 9l1.8 8.2h7.4L17.5 9z"/><path d="M12 3.5v7.2"/><circle cx="12" cy="12" r="1.3"/><path d="M8.3 20.5h7.4"/>',
+  cursor: '<path d="m5.5 4 13 6.2-5.6 1.7-1.7 5.6z"/>',
   spell: '<path d="m3.5 16 4-11 4 11M5 12h5"/><path d="m13.5 15 2.5 2.5 5-5.5"/>'
 };
 export function icon(name, size = 18, width = 2) {

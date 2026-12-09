@@ -42,6 +42,9 @@
     .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--hover); margin: 0 0 10px; }
     .theme-seg button { min-height: 30px; border: none !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; margin: 0 !important; }
     .theme-seg button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .size-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--hover); margin: 2px 0 12px; }
+    .size-seg button { min-height: 30px; border: none !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; margin: 0 !important; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+    .size-seg button.on { background: var(--surface) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(23, 34, 56, .06); }
     .theme-seg button.on { background: var(--surface) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(23, 34, 56, .06); }
     /* 블루라이트 차단: 스위치 + 세기 막대(차가운 흰색 → 따뜻한 색) + 예약 */
     .bl { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -165,6 +168,13 @@
     <h2>캐릭터</h2>
     <p class="note">OK87이 부를 이름이에요. 비워 두면 크롬에 로그인한 계정 이름으로 불러요.</p>
     <input id="user-name" type="text" maxlength="20" placeholder="예: 민지" autocomplete="off">
+    <p class="note">캐릭터 크기 (바꾸면 새로 여는 페이지부터 적용돼요)</p>
+    <div class="size-seg" role="radiogroup" aria-label="캐릭터 크기">
+      <button type="button" data-size="96">작게</button>
+      <button type="button" data-size="128">보통</button>
+      <button type="button" data-size="160">크게</button>
+      <button type="button" data-size="192">아주 크게</button>
+    </div>
     <label><input id="shimeji-enabled" type="checkbox"> 페이지 위에 캐릭터 표시</label><br>
     <label><input id="fab-enabled" type="checkbox"> 페이지 위에 시메지 명령 버튼(동그란 버튼) 표시</label><br>
     <label><input id="focus-block" type="checkbox"> 포모도로 집중 시간에 유튜브·인스타 같은 딴짓 사이트 막기</label>

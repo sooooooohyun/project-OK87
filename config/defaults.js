@@ -9,17 +9,17 @@ export const GEMINI_MODEL = 'gemini-flash-lite-latest';
 export const GEMINI_FALLBACK_MODEL = 'gemini-flash-latest';
 
 // 답 길이 상한 (토큰). 생각 단계 토큰도 여기 들어간다. 너무 길게 새는 답을 막아 비용을 묶는다.
-export const AI_MAX_OUTPUT = { chat: 2048, summary: 1536, quiz: 3072, group: 2048, table: 4096 };
+export const AI_MAX_OUTPUT = { chat: 2048, summary: 1536, quiz: 3072, group: 2048, table: 4096, tarot: 600 };
 
 // 같은 요청 다시 쓰기(캐시): 같은 페이지 요약, 같은 탭·북마크 분류는 이 시간(분) 동안 AI를 다시 부르지 않는다
-export const AI_CACHE_MINUTES = { summary: 360, group: 30, table: 1440 };
+export const AI_CACHE_MINUTES = { summary: 360, group: 30, table: 1440, tarot: 1440 };
 
 // 모든 기능 이름 (AI가 쓸 수 있는 기능 = 전부)
 export const FEATURES = [
   'todo', 'schedule', 'limiter', 'weather', 'pomodoro', 'memo', 'packing', 'tabs', 'bookmarks',
   'sessions', 'readlater', 'exchange', 'dictionary', 'downloads', 'habits', 'timer',
   'vocab', 'calc', 'wrongnote', 'studylog', 'charcount', 'cite', 'units', 'dday', 'volume',
-  'color', 'highlights', 'clipboard', 'report', 'mindmap', 'mail', 'ledger'
+  'color', 'highlights', 'clipboard', 'report', 'mindmap', 'mail', 'ledger', 'tarot'
 ];
 
 // Gmail 정리: 최근 며칠 받은편지함을 몇 통까지 볼지, AI에 넘길 최대 개수, 자동 정리 간격(분), 광고 라벨 이름
@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS = {
   keySkipped: false,     // "키 없이 시작"을 눌렀는지
   userName: '',          // OK87이 부를 이름 (비우면 크롬 계정 이름, 그것도 없으면 "사용자님")
   shimejiEnabled: true,  // 페이지 위 캐릭터 표시
+  shimejiSize: 128,      // 시메지 크기(px): 96 | 128 | 160 | 192 (그림은 512px라 크게 해도 선명)
   // 패널에 카드를 늘 띄워 둘 기능 (기본은 전부 꺼짐 → 패널엔 대화만 보임).
   // 꺼져 있어도 기능과 AI는 모두 쓸 수 있고, 대화에서 쓰면 그때 대화 아래에 카드가 나타난다.
   pinned: {},
@@ -164,6 +165,9 @@ export const FOCUS_SITE_ALIASES = {
 
 // 시메지 명령 버튼의 "잠깐 숨기기" 시간(분)
 export const SHIMEJI_HIDE_MINUTES = 30;
+// 시메지가 돌아다니다 가끔 앉아 쉬기: 다음 동작을 고를 때 앉을 확률, 앉아 있는 시간(ms)
+export const SHIMEJI_SIT_CHANCE = 0.12;
+export const SHIMEJI_SIT_MS = [5000, 20000];
 
 // 집중 차단 화면의 "잠깐 풀기" 시간(분)
 export const FOCUS_PAUSE_MINUTES = 5;
@@ -216,3 +220,14 @@ export const WRITING_HTML_MAX = 4000000;     // 글 하나 크기 (붙인 그림
 export const WRITING_AI_CHARS = 12000;       // AI 보완·맞춤법에 한 번에 보내는 글자 수 (넘으면 앞부분 또는 고른 부분만)
 export const WRITING_AI_MAX_OUTPUT = 6144;   // AI 답 길이 상한 (바뀐 문단만 돌려받아 짧게)
 export const WRITING_AI_CACHE_MINUTES = 120; // 같은 글·같은 요청은 다시 부르지 않음
+
+// 안 쓰는 데이터 자동 정리 (background/cleanup.js). 사용자가 만든 것(메모·마인드맵·글·가계부·할 일·일정·설정·즐겨찾기)은 지우지 않는다
+export const CLEANUP_SWEEP_MINUTES = 60;      // 이 간격(분)마다 한 번 훑는다
+export const AI_CACHE_MAX_ENTRIES = 30;       // AI 결과 캐시: 개수 상한
+export const AI_CACHE_MAX_CHARS = 600000;     // AI 결과 캐시: 전체 크기 상한 (글자 수, 약 1MB). 넘으면 곧 끝나는 것부터 뺀다
+export const WEATHER_KEEP_HOURS = 3;          // 날씨: 받은 지 이 시간이 지났거나 날짜가 바뀌면 지운다 (필요하면 다시 받음)
+export const RATES_KEEP_HOURS = 24;           // 환율: 오프라인 대비로 하루만 남긴다
+export const TEMP_KEEP_HOURS = 24;            // 다운로드 후보·펜 복사본·타이머 끝 알림·캐릭터가 남긴 말 같은 임시 기록
+export const DRAFT_KEEP_MINUTES = 60;         // 확인 안 누른 초안(집중 예약·조건 알림·질문 대기·타로 질문)
+export const BOOKMARK_UNDO_DAYS = 7;          // 북마크 정리 되돌리기 백업
+export const ORPHAN_GRACE_HOURS = 24;         // 어디에도 안 붙은 그림: 처음 본 뒤 이만큼 지나도 그대로면 지운다

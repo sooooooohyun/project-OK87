@@ -32,6 +32,7 @@ export const SLASH_COMMANDS = [
   { g: '공부', icon: '🧠', ic: 'mindmap', names: ['마인드맵', '마맵', 'mindmap', 'map'], hint: '/마인드맵 기말고사 정리', desc: '새 마인드맵 만들어 열기 (그냥 /마인드맵 은 목록)' },
   { g: '공부', icon: '📄', ic: 'summary', names: ['요약', 'summary'], hint: '/요약', desc: '지금 보는 페이지 요약 (위에 요약 카드로)' },
   // 도구
+  { g: '도구', icon: '✒️', ic: 'pen', names: ['펜툴', '펜', '벡터', 'pen'], hint: '/펜툴', desc: '지금 페이지 위에 펜툴 (흰 배경 투명도 조절 · 이미지 따라 그려 SVG로 저장)' },
   { g: '도구', icon: '⏱️', ic: 'timer', names: ['타이머', 'timer'], hint: '/타이머 라면 3분', desc: '타이머 시작 (/타이머 끝 으로 멈추기)' },
   { g: '도구', icon: '🎚️', ic: 'volume', names: ['볼륨', '소리', 'volume', 'vol'], hint: '/볼륨 30', desc: '이 탭 볼륨 0~600% (/볼륨 200, /볼륨 +10, /볼륨 원래대로)' },
   { g: '도구', icon: '🔇', ic: 'mute', names: ['음소거', 'mute'], hint: '/음소거', desc: '이 탭 음소거 (/음소거 풀기)' },
@@ -52,6 +53,7 @@ export const SLASH_COMMANDS = [
   { g: '화면', icon: '🌚', ic: 'moon', names: ['페이지다크', 'pagedark'], hint: '/페이지다크 끄기', desc: '이 사이트만 어둡게 / 원래대로' },
   { g: '화면', icon: '🌅', ic: 'sun', names: ['블루라이트', '블루라이트차단', '눈보호', '야간조명', 'bluelight', 'nightlight'], hint: '/블루라이트 40', desc: '블루라이트 차단: 화면을 따뜻한 색으로 (/블루라이트 60, /블루라이트 예약 21:00-07:00, /블루라이트 끄기)' },
   { g: '화면', icon: '🔓', ic: 'dragfree', names: ['드래그프리', '드래그', '복사풀기', '우클릭', 'dragfree', 'free'], hint: '/드래그프리', desc: '이 사이트의 드래그·복사·우클릭 막힘 풀기 (기억, /드래그프리 끄기)' },
+  { g: '화면', icon: '🔊', ic: 'readaloud', names: ['읽어줘', '읽어주기', '낭독', '듣기', 'tts', 'speak'], hint: '/읽어줘', desc: '지금 페이지(고른 글)를 소리 내어 읽기 (/읽어줘 그만)' },
   { g: '화면', icon: '📰', ic: 'reader', names: ['읽기모드', '읽기', '본문', 'reader'], hint: '/읽기모드', desc: '지금 페이지를 본문만 깨끗하게 (한 번 더 쓰면 끄기)' },
   // 정리
   { g: '정리', icon: '🗂️', ic: 'tabs', names: ['탭정리', '탭', 'tabs'], hint: '/탭정리', desc: '탭 정리 열기' },
@@ -64,6 +66,7 @@ export const SLASH_COMMANDS = [
   { g: '정리', icon: '🔖', ic: 'readlater', names: ['나중에', '나중에읽기', 'later'], hint: '/나중에', desc: '지금 페이지를 나중에 읽기에 저장' },
   // 캐릭터
   { g: '캐릭터', icon: '🍪', ic: 'feed', names: ['밥', '밥주기', 'feed'], hint: '/밥', desc: '화면에 간식 놓아 주기' },
+  { g: '캐릭터', icon: '🃏', ic: 'tarot', names: ['타로', '타로카드', '오늘의카드', 'tarot'], hint: '/타로 이번 시험 어때', desc: '타로 카드 열기 (질문을 붙이면 세 장, 몇 번이든 다시 뽑기)' },
   { g: '캐릭터', icon: '🐾', ic: 'bot', names: ['시메지', '캐릭터', 'shimeji'], hint: '/시메지 숨기기', desc: '페이지 위 캐릭터 숨기기 / 보이기' },
   // 기타
   { g: '기타', icon: '📂', ic: 'folder', names: ['열기', 'open'], hint: '/열기 단어장', desc: '기능 카드 열기' },
@@ -85,7 +88,7 @@ export const FEATURE_WORDS = {
   cite: ['출처', 'cite'], units: ['단위변환', '단위', 'unit'], dday: ['디데이', 'd-day', 'dday'], volume: ['볼륨', '탭볼륨', 'volume'],
   color: ['색추출', '스포이드', '색', 'color'], highlights: ['형광펜', '하이라이트', 'highlight'],
   clipboard: ['클립보드', '복사기록', 'clipboard'], report: ['리포트', '오늘의리포트', 'report'],
-  mindmap: ['마인드맵', '마맵', 'mindmap'], dragfree: ['드래그프리', '드래그', 'dragfree'], mail: ['메일', '메일묶음', '이메일', 'mail'], ledger: ['가계부', '지출', '용돈', 'ledger']
+  mindmap: ['마인드맵', '마맵', 'mindmap'], dragfree: ['드래그프리', '드래그', 'dragfree'], mail: ['메일', '메일묶음', '이메일', 'mail'], ledger: ['가계부', '지출', '용돈', 'ledger'], tarot: ['타로', '타로카드', 'tarot']
 };
 export function featureFromWord(word) {
   const w = String(word || '').replace(/\s+/g, '').toLowerCase();

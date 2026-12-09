@@ -12,9 +12,11 @@ import { addMemo } from '../modules/memo/store.js';
 import { startShot, finishShot, finishPage, keyShot, noteShot } from './memo-shot.js';
 import { saveImageFromUrl } from './image-save.js';
 import { startTablePick, finishTablePick, tableFromImage } from './table-import.js';
-import { createMap, openMap } from '../modules/mindmap/store.js';
+import { createMap, openMap, loadMaps, loadMap, inboxImage } from '../modules/mindmap/store.js';
 import { writerChat, writerAction, writerLocal, writerFocus } from './writer-bridge.js';
 import { runAITask } from './ai-tasks.js';
+import { readAloud, ttsMessage } from './read-aloud.js';
+import { tarotAI } from './tarot-ai.js';
 import { convert } from '../modules/exchange/service.js';
 import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addReadLater } from '../modules/readlater/store.js';
@@ -23,6 +25,12 @@ import { startTimer, stopTimer, addTimer } from '../modules/timer/service.js';
 import { formatDuration } from '../modules/timer/duration.js';
 import { studyAction, saveVocab } from './study-actions.js';
 import { deviceAction } from './device-actions.js';
+import { downloadFind } from './download-actions.js';
+import { draftPlan, planChoice } from './focus-plan.js';
+import { todoAction } from './todo-actions.js';
+import { namedDateAction, initNamedDates } from './named-dates.js';
+import { repeatAlarmAction, initRepeatAlarms } from './repeat-alarm.js';
+import { watchDraft, watchChoice, initWatch } from './watch.js';
 import { initVolume, getVolume, setVolume, setMuted, resetVolume } from '../modules/volume/service.js';
 import { matchSite, loadLimits } from '../modules/limiter/store.js';
 import { getWeather, searchCity, setManualLocation, getLocation, setBrowserLocation, forecastFor, getKmaKey } from '../modules/weather/service.js';
@@ -30,7 +38,7 @@ import { testKmaKey } from '../modules/weather/kma.js';
 import { ensurePet, reward, petOnce, dropSnack, eatSnack, chatAffection } from '../modules/pet/store.js';
 import { RUDE_REPLY } from '../modules/pet/kindness.js';
 import { addHabit } from '../modules/habits/store.js';
-import { todayStr, addDays } from '../modules/date-utils.js';
+import { todayStr, addDays, formatKo } from '../modules/date-utils.js';
 import { addClip } from '../modules/clipboard/store.js';
 import { addHighlight, removeHighlight, highlightsToMemo } from '../modules/highlights/store.js';
 import { addColor } from '../modules/color/store.js';
@@ -38,6 +46,7 @@ import { todayReport, reportLine } from '../modules/report/report.js';
 import { mailMessage } from './mail.js';
 import { initPatterns, notePatternUse, notePatternMsg, patternForAI, patternSpeech, patternChoice } from './patterns.js';
 import { activeTab } from '../modules/ui.js';
+import { initCleanup } from './cleanup.js';
 
 // 설치 직후 옵션 페이지 열기 (온보딩)
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -58,6 +67,7 @@ function setupContextMenu() {
     chrome.contextMenus.create({ id: 'ok87-memo', title: 'Ok87 메모에 저장', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'ok87-dict', title: 'Ok87로 뜻 찾기 / 번역', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'ok87-vocab', title: 'Ok87 단어장에 저장', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'ok87-read', title: 'Ok87로 소리 내어 읽기', contexts: ['selection', 'page'] });
     chrome.contextMenus.create({ id: 'ok87-later', title: 'Ok87 나중에 읽기', contexts: ['page', 'link'] });
     chrome.contextMenus.create({ id: 'ok87-shot', title: 'Ok87 스크린샷 메모', contexts: ['page', 'image'] });
     chrome.contextMenus.create({ id: 'ok87-img', title: 'Ok87 그림 저장 (PNG·JPG로 받기)', contexts: ['image'] });
@@ -65,6 +75,11 @@ function setupContextMenu() {
   });
 }
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'ok87-read') {
+    const r = await readAloud('start', tab);
+    if (!r?.ok) await speak(r?.reply || '읽기를 시작하지 못했습니다.');
+    return;
+  }
   if (info.menuItemId === 'ok87-img') {
     const r = await saveImageFromUrl({ srcUrl: info.srcUrl, pageUrl: tab?.url || info.pageUrl || '', title: tab?.title || '' });
     await speak(r.ok ? '그림을 메모에 기록했습니다. 메모 카드에서 PNG·JPG로 받을 수 있습니다.' : r.reason);
@@ -137,12 +152,75 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onDisconnect.addListener(() => setPanelOpen(false));
 });
 
+// ---- 규칙 답이 마음에 안 들 때 AI로 넘기기 ----
+const ESCALATE = /^(?:아\s*|아니\s*|야\s*|좀\s*)*(?:(?:좀\s*)?(?:더|다시|제대로|잘)\s*(?:좀\s*)?(?:생각\s*해|생각해\s*봐|생각\s*좀|알아\s*들어|알아\s*봐|찾아\s*봐|해\s*봐)|못\s*알아\s*(?:듣|들)|말\s*(?:을|귀를?)?\s*못\s*알아|이해를?\s*못\s*하|답답(?:해|하네|하다|하잖아)|제대로\s*(?:좀\s*)?(?:해|알아|대답)|그게\s*아니(?:잖아|야|라고)|(?:ai|AI|에이아이)(?:로|한테|에게)\s*(?:물어|해|넘겨|다시))/;
+async function escalateToAI(text) {
+  const t = text.trim();
+  const { lastChat } = await chrome.storage.local.get('lastChat');
+  const em = ESCALATE.exec(t);
+  // 불평만 한 말이어야 한다 ("더 생각해 보니 내일 가야겠다"는 아님). "그게 아니잖아, 구글 말이야"처럼 보충은 받음
+  const tail = em ? t.slice(em.index + em[0].length) : '';
+  const isEsc = em && t.length <= 40 && (/^[\s가-힣]{0,4}[\s.?!~ㅠㅜㅡ]*$/.test(tail) || /그게\s*아니/.test(em[0]));
+  if (!isEsc) {
+    // 다음에 "다시 생각해 봐"라고 하면 넘길 수 있게 마지막 부탁을 기억 (10분)
+    if (t && !t.startsWith('/')) await chrome.storage.local.set({ lastChat: { text: t.slice(0, 500), at: Date.now() } });
+    return null;
+  }
+  if (!lastChat?.text || Date.now() - (lastChat.at || 0) > 10 * 60000) return null; // 넘길 부탁이 없으면 평소처럼
+  const settings = await getSettings();
+  if (!settings.apiKey) return { ok: true, local: true, data: { intent: 'chat', todos: [], schedules: [], limits: [], actions: [],
+    reply: 'AI 키가 없어서 더 깊이 생각할 수 없습니다. 설정에서 키를 등록하시거나, 조금 다르게 말씀해 주십시오.' } };
+  const extra = /그게\s*아니/.test(em[0]) ? tail.replace(/^[\s,.]+/, '').trim() : '';
+  const userText = `${lastChat.text}${extra ? `\n(보충: ${extra})` : ''}\n(앞서 규칙으로 답한 내용이 맞지 않았다고 함. 다시 정확히 처리할 것)`;
+  const { todos, schedules, weather, condition } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'condition']);
+  const patterns = await patternForAI().catch(() => '');
+  const limits = await loadLimits();
+  return aiThinking(() => callAI({ apiKey: settings.apiKey, userText, activeModules: FEATURES, todos: todos || [], schedules: schedules || [],
+    limits, weather: weather || null, condition, patterns }), { tellShimeji: true });
+}
+
 // 메시지 허브: { type, ... }
 // AI에게 물어보는 동안 패널 말풍선을 '생각 말풍선'으로 (코드로 바로 답할 땐 안 씀)
-async function aiThinking(fn) {
+async function aiThinking(fn, { tellShimeji = false } = {}) {
   const area = chrome.storage.session || chrome.storage.local;
   await area.set({ aiThinking: Date.now() }).catch(() => {});
-  try { return await fn(); } finally { await area.remove('aiThinking').catch(() => {}); }
+  let res;
+  try { res = await fn(); addResultDetails(res); return res; } finally {
+    await area.remove('aiThinking').catch(() => {});
+    if (tellShimeji) await shimejiTellAnswer(res).catch(() => {});
+  }
+}
+// AI 답이 "할 일 1건 기록했습니다."처럼 뭉뚱그려 오면, 무엇을 언제로 넣었는지 줄을 붙인다
+function addResultDetails(res) {
+  const d = res?.ok ? res.data : null;
+  if (!d) return;
+  const lines = [];
+  for (const t of (Array.isArray(d.todos) ? d.todos : []).slice(0, 6)) {
+    const text = typeof t === 'string' ? t : t?.text;
+    if (!text) continue;
+    const date = typeof t === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : todayStr();
+    lines.push(`· 할 일: ${formatKo(date)}${t?.time ? ' ' + t.time : ''} ${text}`);
+  }
+  const WD = ['일', '월', '화', '수', '목', '금', '토'];
+  for (const sc of (Array.isArray(d.schedules) ? d.schedules : []).slice(0, 5)) {
+    if (!sc?.title) continue;
+    const when = sc.type === 'weekly' ? `매주 ${(sc.days || []).map((x) => WD[x]).join('·')}` : sc.date ? formatKo(sc.date) + (sc.endDate ? `~${formatKo(sc.endDate)}` : '') : '';
+    lines.push(`· 일정: ${when}${sc.start ? ' ' + sc.start + (sc.end ? '~' + sc.end : '') : ''} ${sc.title}`);
+  }
+  for (const l of (Array.isArray(d.limits) ? d.limits : []).slice(0, 4)) if (l?.site) lines.push(`· 제한: ${l.site} 하루 ${l.minutes}분`);
+  const missing = lines.filter((x) => !String(d.reply || '').includes(x.replace(/^· \S+: /, '').split(' ').pop()));
+  if (missing.length) d.reply = `${String(d.reply || '').trim()}\n${lines.join('\n')}`.trim();
+}
+
+// 패널을 닫은 사이에 AI 답이 오면 시메지가 짧게 알린다 (누르면 패널이 열리고 전체 답이 보임). 패널이 열려 있으면 조용히.
+const SHIMEJI_ANSWER_LINES = ['답 나왔습니다. 패널에서 확인하십시오.', '처리 끝났습니다. 저를 누르면 보여 드립니다.', '생각 끝났습니다. 패널을 여십시오.'];
+async function shimejiTellAnswer(res) {
+  if (!res?.ok || !res.data?.reply) return;
+  const { panelOpen } = await chrome.storage.local.get('panelOpen');
+  if (panelOpen) return;
+  const reply = String(res.data.reply).trim();
+  const short = SHIMEJI_ANSWER_LINES[Math.floor(Math.random() * SHIMEJI_ANSWER_LINES.length)];
+  await chrome.storage.local.set({ pendingMessage: { text: reply, short, choices: res.data.choices || [], at: Date.now() } });
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -156,8 +234,92 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 async function handleMessage(msg, sender) {
   if (String(msg?.type).startsWith('MAIL_')) return mailMessage(msg); // 메일 묶음·Gmail 정리 (background/mail.js)
+  if (String(msg?.type).startsWith('TTS_')) return ttsMessage(msg, sender); // 읽어 주기 소리 (background/read-aloud.js)
   notePatternMsg(msg.type); // 사용 패턴: 페이지 버튼 등으로 쓴 기능도 센다
   switch (msg.type) {
+    case 'PEN_ZOOM': {
+      // 페이지 위 펜툴의 확대 · 축소. step: 1 / -1 / 0(100%) / null(지금 배율만 알려 줌)
+      const id = sender.tab?.id; if (id == null) return { ok: false };
+      const STEPS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+      let z = await chrome.tabs.getZoom(id);
+      if (msg.step === 0) z = 1;
+      else if (msg.step === 1) z = STEPS.find((v) => v > z + 0.01) ?? 5;
+      else if (msg.step === -1) z = [...STEPS].reverse().find((v) => v < z - 0.01) ?? 0.5;
+      if (msg.step != null) await chrome.tabs.setZoom(id, z);
+      return { ok: true, zoom: z };
+    }
+    case 'PEN_FETCH': {
+      // 이미지 따기: 페이지가 막은(교차 출처) 그림도 확장 권한으로 읽어 dataURL로 넘긴다
+      try {
+        const u = String(msg.url || ''); if (!/^https?:/.test(u)) return { ok: false };
+        const res = await fetch(u, { credentials: 'include' }); if (!res.ok) return { ok: false };
+        const blob = await res.blob(); if (!/^image\//.test(blob.type) || blob.size > 15e6) return { ok: false };
+        const buf = new Uint8Array(await blob.arrayBuffer()); let s = '';
+        for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+        return { ok: true, data: `data:${blob.type};base64,${btoa(s)}` };
+      } catch { return { ok: false }; }
+    }
+    case 'PEN_MAPS': {
+      const list = await loadMaps();
+      return { ok: true, maps: list.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((m) => ({ id: m.id, title: m.title, count: m.count })) };
+    }
+    case 'PEN_SEND': {
+      // 펜툴 그림(PNG)을 메모 · 마인드맵으로
+      const data = String(msg.data || ''); if (!data.startsWith('data:image/png;base64,')) return { ok: false, reply: '그림을 만들지 못했어요.' };
+      const img = { data, w: Math.round(msg.w) || 1, h: Math.round(msg.h) || 1 };
+      const page = { url: sender.tab?.url || '', title: sender.tab?.title || '' };
+      if (msg.to === 'memo') { await addMemo({ text: '', ...page, img: { ...img, fmt: 'image/png', name: String(msg.name || '펜툴 그림').slice(0, 60) } }); return { ok: true }; }
+      let mapId = msg.map;
+      if (msg.to === 'newmap') { const m = await createMap(String(msg.name || '펜툴 그림')); if (!m) return { ok: false, reply: '마인드맵이 너무 많아요. 안 쓰는 걸 지워 주세요.' }; mapId = m.id; }
+      const map = await loadMap(mapId); if (!map) return { ok: false, reply: '마인드맵을 찾지 못했어요.' };
+      const rootNode = map.nodes.find((n) => !n.parent) || map.nodes[0];
+      await inboxImage(mapId, rootNode.id, { ...img, ...page });
+      if (msg.to === 'newmap') await openMap(mapId);
+      return { ok: true };
+    }
+    case 'PEN_TABS': {
+      // 펜툴 '탭 이동' 목록: 같은 창의 탭들 (펜툴을 띄울 수 있는지, 이미 그린 게 있는지)
+      const winId = sender.tab?.windowId;
+      const tabs = await chrome.tabs.query(winId != null ? { windowId: winId } : { currentWindow: true });
+      const out = [];
+      for (const t of tabs) {
+        const ok = /^https?:|^file:/.test(t.url || '');
+        let pen = false;
+        if (ok && !t.discarded) { try { const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => Boolean(window.__ok87Pen?.has?.()) }); pen = Boolean(r?.result); } catch { /* 권한 없는 탭 */ } }
+        out.push({ id: t.id, title: t.title, url: t.url, icon: t.favIconUrl || '', active: t.id === sender.tab?.id, ok, pen });
+      }
+      return { ok: true, tabs: out };
+    }
+    case 'PEN_GO':
+    case 'FAB_PEN': {
+      // 탭으로 가서(펜툴 막대의 탭 이동) 또는 지금 탭에서(동그라미 버튼) 펜툴을 띄운다. 이미 있으면 그린 것 그대로 다시 보이기
+      const id = msg.type === 'PEN_GO' ? Number(msg.id) : sender.tab?.id; if (id == null) return { ok: false };
+      const t = await chrome.tabs.get(id).catch(() => null); if (!t) return { ok: false, reply: '탭을 찾지 못했어요.' };
+      if (msg.type === 'PEN_GO') await chrome.tabs.update(id, { active: true });
+      if (!/^https?:|^file:/.test(t.url || '')) return { ok: false, reply: '이 페이지에는 펜툴을 띄울 수 없어요.' };
+      try {
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: id }, func: (fab) => { const p = window.__ok87Pen; if (!p) return 'none'; if (fab) { p.toggle(); return 'toggled'; } if (p.show) { p.show(); return 'shown'; } return p.isOn?.() ? 'shown' : (p.toggle(), 'shown'); }, args: [msg.type === 'FAB_PEN'] });
+        if (r?.result === 'none') await chrome.scripting.executeScript({ target: { tabId: id }, files: ['content/pentool.js'] });
+        return { ok: true };
+      } catch (err) { console.warn('[Ok87] 펜툴 띄우기 실패:', err); return { ok: false, reply: '펜툴을 띄우지 못했어요. 페이지를 새로고침해 주세요.' }; }
+    }
+    case 'FAB_TABS': {
+      const tabs = await chrome.tabs.query(sender.tab?.windowId != null ? { windowId: sender.tab.windowId } : { currentWindow: true });
+      return { ok: true, tabs: tabs.map((t) => ({ id: t.id, title: t.title, url: t.url, icon: t.favIconUrl || '', active: t.id === sender.tab?.id })) };
+    }
+    case 'FAB_TAB_GO': {
+      await chrome.tabs.update(Number(msg.id), { active: true }).catch(() => {});
+      return { ok: true };
+    }
+    case 'PEN_SAVE': {
+      // 펜툴 저장 (SVG 또는 PNG). 이름은 파일 이름에 못 쓰는 글자만 바꾼다
+      const name = String(msg.name || 'ok87').replace(/[\\/:*?"<>|~]/g, '_').replace(/^\.+/, '').slice(0, 80) || 'ok87';
+      const ext = msg.ext === 'png' ? 'png' : 'svg';
+      const url = String(msg.url || '');
+      if (!url.startsWith(ext === 'png' ? 'data:image/png;base64,' : 'data:image/svg+xml;base64,') || url.length > 4e7) return { ok: false };
+      await chrome.downloads.download({ url, filename: `${name}.${ext}`, conflictAction: 'uniquify' });
+      return { ok: true };
+    }
     case 'PATTERN_USE':
       await notePatternUse(msg.ids);
       return { ok: true };
@@ -210,6 +372,10 @@ async function handleMessage(msg, sender) {
     case 'MEMO_SHOT_NOTE':
       return noteShot(msg);
     // 페이지 위 동그라미 버튼의 빠른 기능 (지금 보고 있는 탭 기준)
+    case 'TAROT_AI':
+      return aiThinking(() => tarotAI(msg));
+    case 'FAB_READ':
+      return readAloud(msg.cmd || 'start', sender.tab);
     case 'FAB_SHOT':
       return startShot({ tab: sender.tab });
     case 'FAB_MEMO': {
@@ -235,6 +401,9 @@ async function handleMessage(msg, sender) {
     case 'COLOR_SAVE':
       return { ok: await addColor(msg.hex) };
     case 'CHAT': {
+      // "좀 더 생각해 봐", "못 알아듣네", "답답해" → 방금 한 부탁을 AI에게 다시 (규칙으로 답한 게 틀렸을 때)
+      const esc = await escalateToAI(String(msg.text || ''));
+      if (esc) return esc;
       // 대화 친절도 → 호감도 (AI 안 씀). 욕설이면 크게 깎이고 AI에 보내지 않는다
       const ka = await chatAffection(String(msg.text || '')).catch(() => null);
       if (ka?.rude) return { ok: true, local: true, data: { intent: 'chat', reply: RUDE_REPLY, todos: [], schedules: [], limits: [], actions: [] } };
@@ -250,24 +419,39 @@ async function handleMessage(msg, sender) {
       }
       const settings = await getSettings();
       const activeModules = FEATURES; // AI는 모든 기능을 쓸 수 있다 (패널 카드 고정과 상관없음)
-      const { todos, schedules, weather, pomodoro, pendingAsk } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'pomodoro', 'pendingAsk']);
+      const { todos, schedules, weather, pomodoro, pendingAsk, namedDates, ndateAsk } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'pomodoro', 'pendingAsk', 'namedDates', 'ndateAsk']);
       const ctx = {
         activeModules,
         todos: Array.isArray(todos) ? todos : [],
         schedules: Array.isArray(schedules) ? schedules : [],
         limits: await loadLimits(),
-        weather: weather || null
+        weather: weather || null,
+        namedDates: Array.isArray(namedDates) ? namedDates : [],
+        ndateAsk: ndateAsk || null
       };
       // 1) 기본 질문은 코드로 바로 답한다 (AI 사용 안 함, 키 없어도 됨)
       const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
       const local = await localAnswer(msg.text, { ...ctx, hasKey: Boolean(settings.apiKey), focusing, pendingAsk: pendingAsk || null });
       // 되묻기 기억은 다음 한 마디까지만 (답했든 딴말했든 지운다)
       if (pendingAsk) await chrome.storage.local.remove('pendingAsk');
+      if (ndateAsk) await chrome.storage.local.remove('ndateAsk'); // "생신이 언제입니까" 되묻기도 한 마디까지만
+      if (local?.parts) {
+        // 한 문장에 여러 가지: 조각마다 실행하고 답을 합친다
+        const done = [];
+        for (const p of local.parts) done.push(await runLocalActions(p));
+        local.reply = [...new Set(done.map((p) => p.reply).filter(Boolean))].join('\n'); // 같은 말(메모 두 번)은 한 번만
+        const ch = done.flatMap((p) => p.choices || []);
+        if (ch.length) local.choices = ch.slice(0, 4);
+        const main = done.find((p) => p.intent !== 'chat');
+        if (main) local.intent = main.intent;
+        delete local.parts;
+        return { ok: true, data: local, local: true };
+      }
       if (local) return { ok: true, data: await runLocalActions(local), local: true };
       // 2) 나머지만 AI에게
       const { condition } = await chrome.storage.local.get('condition');
       const patterns = await patternForAI().catch(() => ''); // 사용 패턴 요약 몇 줄 (꺼져 있거나 아직 모자라면 '')
-      return aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns }));
+      return aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns }), { tellShimeji: true });
     }
     case 'GET_WEATHER':
       return { ok: true, weather: await getWeather({ force: Boolean(msg.force) }) };
@@ -309,6 +493,10 @@ async function handleMessage(msg, sender) {
       return { ok: true, past: await pastSummary() };
     case 'CHOICE':
       if (String(msg.action || '').startsWith('pattern:')) return { ok: true, ...(await patternChoice(String(msg.action))) };
+      if (String(msg.action || '').startsWith('ndate:')) return { ok: true, ...((await namedDateAction(String(msg.action))) || { reply: '' }) };
+      if (String(msg.action || '').startsWith('todo:')) return { ok: true, ...((await todoAction(String(msg.action))) || { reply: '' }) };
+      if (String(msg.action || '').startsWith('watch:')) return { ok: true, ...(await watchChoice(String(msg.action))) };
+      if (String(msg.action || '').startsWith('focusplan:')) return { ok: true, ...(await planChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('ledger:')) return { ok: true, ...(await ledgerAction(String(msg.action))) };
       return { ok: true, ...(await handleChoice(String(msg.action || ''))) };
     case 'POMODORO_START':
@@ -451,6 +639,55 @@ async function runLocalActions(local) {
     if (r.open) local.intent = r.open;
   }
   if (has('timer:stop')) local.reply = (await stopTimer()) ? TIMER_LINES.stopped : TIMER_LINES.none;
+  // 메모 (조각이 여러 개면 여러 번)
+  for (const a of local.actions.filter((x) => x.startsWith('memo:add:'))) await addMemo({ text: a.slice(9) });
+  // 집중 예약: 확인 카드만 띄운다 (예약은 사용자가 누른 뒤)
+  const planAct = arg('focusplan:draft:');
+  if (planAct != null) {
+    let p = null;
+    try { p = JSON.parse(planAct); } catch { p = null; }
+    const r = p ? await draftPlan(p) : { reply: '집중 예약을 이해하지 못했습니다.' };
+    local.reply = r.reply;
+    if (r.choices) local.choices = r.choices;
+  }
+  if (has('focusplan:off')) local.reply = (await planChoice('focusplan:off')).reply;
+  // 기억해 둘 날 (생일·기념일): 저장·목록·지우기 확인·되묻기
+  for (const a of local.actions.filter((x) => x.startsWith('ndate:'))) {
+    const r = await namedDateAction(a);
+    if (r) { local.reply = [local.reply, r.reply].filter(Boolean).join('\n'); if (r.choices) local.choices = r.choices; if (r.open) local.intent = r.open; }
+  }
+  // 반복 알람 ("세 시간마다 알람 맞춰 줘 운동해야 해", "운동 알람 꺼 줘")
+  for (const a of local.actions.filter((x) => x.startsWith('repalarm:'))) {
+    const r = await repeatAlarmAction(a);
+    if (r) local.reply = r.reply;
+  }
+  // 할 일 끝내기 ("장보기 다 했어"). 지우기는 확인 카드 → CHOICE todo:del:
+  for (const a of local.actions.filter((x) => x.startsWith('todo:done:'))) {
+    const r = await todoAction(a);
+    if (r) local.reply = r.reply;
+  }
+  // 조건 알림: "비 오면 알려 줘" → 확인 카드, "비 알림 꺼 줘", "조건 알림 뭐 있어"
+  const watchAct = local.actions.find((a) => a.startsWith('watch:'));
+  if (watchAct) {
+    let r;
+    if (watchAct.startsWith('watch:draft:')) { let q = null; try { q = JSON.parse(watchAct.slice(12)); } catch { q = null; } r = q ? await watchDraft(q) : { reply: '조건을 이해하지 못했습니다.' }; }
+    else r = await watchChoice(watchAct);
+    if (r) { local.reply = r.reply; if (r.choices) local.choices = r.choices; if (r.open) local.intent = r.open; }
+  }
+  // 사이트 열기: "네이버 켜 줘" → 이미 열린 탭이 있으면 그 탭으로, 없으면 새 탭 (검색은 늘 새 탭)
+  const webActs = local.actions.filter((a) => a.startsWith('web:open:')).slice(0, 4);
+  if (webActs.length) {
+    const lines = [];
+    for (const a of webActs) lines.push(await openSite(a.slice(9)));
+    local.reply = lines.join('\n');
+  }
+  // 말로 다운로드 지우기: 후보만 찾아서 카드에 올린다 (지우기는 카드에서 사용자가 확인한 뒤)
+  const dlFind = arg('dl:find:');
+  if (dlFind != null) {
+    let q = {};
+    try { q = JSON.parse(dlFind); } catch { q = {}; }
+    local.reply = (await downloadFind(q).catch(() => ({ reply: '다운로드 기록을 읽지 못했습니다.' }))).reply;
+  }
   // 데이터를 바꾸는 동작은 여기서 (local-intents는 말만 정한다)
   if (has('pomodoro:start')) {
     const task = arg('task:') || '';
@@ -470,11 +707,28 @@ async function runLocalActions(local) {
     local.reply = r.ok ? '페이지에서 드래그로 영역을 지정하거나, 위 막대에서 화면 전체 · 페이지 전체를 고르십시오.' : r.reason;
   }
   if (has('reader:toggle')) local.reply = await toggleReader();
+  for (const c of ['start', 'stop']) if (has(`tts:${c}`)) local.reply = (await readAloud(c)).reply;
+  const tarotQ = arg('tarot:ask:');
+  if (tarotQ != null) await chrome.storage.local.set({ tarotAsk: { q: tarotQ.slice(0, 80), at: Date.now() } });
   if (has('table:pick')) {
     const r = await startTablePick();
     local.reply = r.ok ? '가져올 표를 선택하십시오. 그림으로 된 표는 AI가 칸 단위로 읽습니다.' : r.reason;
   }
   await writerLocal(local);
+  if (has('pen:open')) {
+    // 지금 보는 웹페이지 위에 펜툴(흰 막 + 따라 그리기)을 띄운다. 일반 웹페이지가 아니면 펜툴 전용 탭을 연다.
+    const tab = await activeTab();
+    let injected = false;
+    if (tab?.id && /^https?:|^file:/.test(tab.url || '')) {
+      try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/pentool.js'] }); injected = true; } catch (err) { console.warn('[Ok87] 펜툴 넣기 실패:', err); }
+    }
+    if (injected) local.reply = '페이지 위에 펜툴을 띄웠습니다. 위 막대에서 배경 투명도를 조절하고 이미지를 따라 그리십시오. Esc로 닫습니다.';
+    else { local.reply = '이 페이지에는 띄울 수 없어서 펜툴을 새 탭에 열었습니다.';
+    const base = chrome.runtime.getURL('pen/index.html');
+    const same = (await chrome.tabs.query({})).find((t) => (t.url || '').startsWith(base));
+    if (same) { await chrome.tabs.update(same.id, { active: true }); await chrome.windows.update(same.windowId, { focused: true }).catch(() => {}); }
+    else await chrome.tabs.create({ url: base }); }
+  }
   const mapAct = arg('mindmap:new:');
   if (mapAct != null) {
     const m = await createMap(mapAct);
@@ -546,6 +800,7 @@ async function logDone(texts) {
 
 ensurePet().catch(() => {});
 initScheduler();
+initCleanup(); // 안 쓰는 캐시·초안·지난 날씨 자동 정리 (background/cleanup.js)
 // 크롬 알림 버튼: 'timer:<초>:<이름>' 한 번 더, 'focus:<할 일>' 집중 개시
 initNotify(async (action) => {
   const [kind, a1 = '', a2 = ''] = action.split(':');
@@ -561,6 +816,29 @@ initNotify(async (action) => {
 });
 initPatterns(); // 사용 패턴 기록 (같은 1분 알람)
 initVolume(); // 닫힌 탭의 볼륨 기록 지우기
+initRepeatAlarms();
+initNamedDates();
+initWatch(); // 조건 알림 (비 오면, 영하면, 예산 넘으면)
+
+// web:open:<주소>|<부를 이름>[|new]  (local-intents.js siteIntent)
+async function openSite(act) {
+  const [url, label = '사이트', flag] = act.split('|');
+  if (!/^https:\/\//.test(url)) return '열 수 없는 주소입니다.';
+  const josa = (w) => { const c = String(w).charCodeAt(w.length - 1) - 0xac00; return w + (c >= 0 && c <= 11171 ? (c % 28 ? '을' : '를') : '을(를)'); };
+  if (flag !== 'new') {
+    const base = new URL(url);
+    const same = (await chrome.tabs.query({})).find((t) => {
+      try { const u = new URL(t.url || ''); return u.hostname.replace(/^www\./, '') === base.hostname.replace(/^www\./, '') && u.pathname.startsWith(base.pathname); } catch { return false; }
+    });
+    if (same) {
+      await chrome.tabs.update(same.id, { active: true });
+      await chrome.windows.update(same.windowId, { focused: true }).catch(() => {});
+      return `이미 열린 ${label} 탭으로 이동했습니다.`;
+    }
+  }
+  await chrome.tabs.create({ url });
+  return flag === 'new' ? `${label}했습니다.` : `${josa(label)} 열었습니다.`;
+}
 
 // 읽기 모드 켜고 끄기 (지금 보고 있는 탭)
 async function toggleReader() {

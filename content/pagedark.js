@@ -32,7 +32,7 @@
     if (want && document.body) {
       if (el) el.disabled = true; // 우리 스타일을 잠깐 끄고 원래 색을 본다
       dark = alreadyDark();
-      if (el) el.disabled = false;
+      if (el) el.disabled = Boolean(document.querySelector('#ok87-focus-host, #ok87-overlay-host')); // 집중·제한 덮개가 떠 있으면 꺼 둔 채로 (overlay.js)
     }
     const on = want && !dark;
     if (on && !el) {

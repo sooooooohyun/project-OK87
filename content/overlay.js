@@ -19,6 +19,9 @@ if (window.top === window) {
   const host = location.hostname.replace(/^www\./, '');
 
   let overlay = null;
+  // 웹페이지 다크 모드(content/pagedark.js)는 html 에 filter 를 걸어서, 그동안은 position: fixed 덮개가 화면을 다 못 덮는다.
+  // 덮개가 떠 있는 동안만 그 스타일을 끈다 (덮개 자체가 어두우니 차이가 없다)
+  const darkStyle = (off) => { const el = document.getElementById('ok87-dark-style'); if (el) el.disabled = off; };
 
   function show(limit) {
     if (overlay) return;
@@ -51,6 +54,7 @@ if (window.top === window) {
       await chrome.storage.local.set({ released });
     };
     document.documentElement.appendChild(overlay);
+    darkStyle(true);
     // 영상·소리 멈추기
     document.querySelectorAll('video, audio').forEach((m) => { try { m.pause(); } catch {} });
   }
@@ -58,6 +62,7 @@ if (window.top === window) {
   function hide() {
     overlay?.remove();
     overlay = null;
+    if (!focusBox) darkStyle(false);
   }
 
   // 덮여 있는 동안에는 영상이 다시 재생돼도 멈춘다 (유튜브 자동 재생 등)
@@ -99,7 +104,9 @@ if (window.top === window) {
       root.querySelector('.say').textContent = FOCUS_LINES.block;
       root.querySelector('.need').onclick = async () => {
         // 긴 글 집중 모드의 "다른 페이지 막기"면 이 사이트만 열어 둔다
-        const { strictFocus } = await chrome.storage.local.get('strictFocus');
+        const { strictFocus, focusPlan } = await chrome.storage.local.get(['strictFocus', 'focusPlan']);
+        // 말로 예약한 집중("노래 말고 다 꺼 줘")이면 그 예약에 이 사이트를 더한다
+        if (focusBox?.strict === 'plan' && focusPlan) { await chrome.storage.local.set({ focusPlan: { ...focusPlan, allow: [...(focusPlan.allow || []), host] } }); return; }
         if (focusBox?.strict && strictFocus) { await chrome.storage.local.set({ strictFocus: { ...strictFocus, allow: [...(strictFocus.allow || []), host] } }); return; }
         const r = await chrome.runtime.sendMessage({ type: 'FOCUS_ALLOW', host }).catch(() => null);
         if (r?.reply) root.querySelector('.info').textContent = r.reply;
@@ -108,20 +115,23 @@ if (window.top === window) {
         chrome.storage.local.set({ focusPause: { until: Date.now() + FOCUS_PAUSE_MINUTES * 60000 } });
       focusBox.info = root.querySelector('.info');
       document.documentElement.appendChild(focusBox);
+      darkStyle(true);
       document.querySelectorAll('video, audio').forEach((m) => { try { m.pause(); } catch {} });
     }
     const left = Math.max(1, Math.ceil((pomodoro.endsAt - Date.now()) / 60000));
-    focusBox.info.textContent = `${pomodoro.task ? `"${pomodoro.task}" ` : ''}집중 모드 진행 중. 잔여 ${left}분.`;
+    const leftText = left >= 60 ? `${Math.floor(left / 60)}시간${left % 60 ? ` ${left % 60}분` : ''}` : `${left}분`;
+    focusBox.info.textContent = `${pomodoro.task ? `"${pomodoro.task}" ` : ''}집중 모드 진행 중. 잔여 ${leftText}.${pomodoro.allowLabel ? ` ${pomodoro.allowLabel}은 열립니다.` : ''}`;
   }
 
   function hideFocus() {
+    if (focusBox && !overlay) darkStyle(false);
     focusBox?.remove();
     focusBox = null;
   }
 
   async function checkFocus() {
     clearTimeout(focusTimer);
-    const { pomodoro, settings, focusPause, strictFocus, timer } = await chrome.storage.local.get(['pomodoro', 'settings', 'focusPause', 'strictFocus', 'timer']);
+    const { pomodoro, settings, focusPause, strictFocus, timer, focusPlan } = await chrome.storage.local.get(['pomodoro', 'settings', 'focusPause', 'strictFocus', 'timer', 'focusPlan']);
     const on = settings?.focusBlock !== false;
     const working = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
     const paused = focusPause?.until > Date.now();
@@ -129,6 +139,19 @@ if (window.top === window) {
     // 긴 글 집중 모드에서 "다른 웹페이지 막기"를 골랐으면: 딴짓 사이트만이 아니라 모든 웹페이지를 덮는다
     const strictRun = strictFocus?.until > Date.now() && (strictFocus.kind === 'timer' ? timer?.endsAt > Date.now() : working);
     const strict = strictRun && !paused && !(strictFocus.allow || []).some((s) => store.matchSite(host, s));
+    // 말로 예약한 집중 (background/focus-plan.js): from~until 동안 허용 사이트 말고 모두 덮는다
+    const now = Date.now();
+    const planRun = focusPlan?.until > now && focusPlan.from <= now;
+    const planBlock = planRun && !paused && (focusPlan.block?.length
+      ? focusPlan.block.some((s) => store.matchSite(host, s)) // 말한 사이트만 막기 ("유튜브랑 인스타 들어가면 막아 줘")
+      : !(focusPlan.allow || []).some((s) => store.matchSite(host, s)));
+    if (planBlock && !strict) {
+      if (focusBox && focusBox.strict !== 'plan') hideFocus();
+      showFocus({ endsAt: focusPlan.until, task: focusPlan.task, allowLabel: focusPlan.allowLabel });
+      focusBox.strict = 'plan';
+      focusTimer = setTimeout(() => checkFocus().catch(() => {}), 30000);
+      return;
+    }
     if (strict || (on && working && !paused && !allowed && FOCUS_BLOCK_SITES.some((s) => store.matchSite(host, s)))) {
       if (focusBox && focusBox.strict !== strict) hideFocus();
       showFocus(strict ? { endsAt: strictFocus.kind === 'timer' ? timer.endsAt : pomodoro.endsAt, task: strictFocus.task } : pomodoro);
@@ -137,7 +160,9 @@ if (window.top === window) {
     } else {
       hideFocus();
       // 잠깐 풀기가 끝나면 다시 덮기
-      if ((on && working && paused) || (strictRun && paused)) focusTimer = setTimeout(() => checkFocus().catch(() => {}), focusPause.until - Date.now() + 500);
+      if ((on && working && paused) || ((strictRun || planRun) && paused)) focusTimer = setTimeout(() => checkFocus().catch(() => {}), focusPause.until - Date.now() + 500);
+      // 예약이 아직 시작 전이면 시작 시각에 다시 본다 (탭을 열어 둔 채로 넘어가도 덮이게)
+      else if (focusPlan?.from > now && focusPlan.from - now < 2 * 86400000) focusTimer = setTimeout(() => checkFocus().catch(() => {}), focusPlan.from - now + 500);
     }
   }
 
@@ -154,7 +179,7 @@ if (window.top === window) {
 
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.limits || changes.released || (changes.usage && hasLimits)) check().catch(() => {});
-    if (changes.pomodoro || changes.settings || changes.focusPause || changes.strictFocus || (changes.timer && !changes.timer.newValue)) checkFocus().catch(() => {});
+    if (changes.pomodoro || changes.settings || changes.focusPause || changes.strictFocus || changes.focusPlan || (changes.timer && !changes.timer.newValue)) checkFocus().catch(() => {});
   });
   checkFocus().catch(() => {});
   check();

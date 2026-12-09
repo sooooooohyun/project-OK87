@@ -49,7 +49,9 @@ export function weekdayOf(str) {
 // "12월 4일 (금)"
 export function formatKo(str) {
   const d = parseDateStr(str);
-  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAY_KO[d.getDay()]})`;
+  // 반년보다 멀면 연도도 붙인다 ("2027년 3월 5일 (금)")
+  const far = Math.abs(d - parseDateStr(todayStr())) > 180 * 86400000 && d.getFullYear() !== new Date().getFullYear();
+  return `${far ? d.getFullYear() + '년 ' : ''}${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAY_KO[d.getDay()]})`;
 }
 
 // "HH:MM" 검사. 맞으면 두 자리로 맞춰서, 틀리면 ""

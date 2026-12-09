@@ -1,0 +1,58 @@
+/* 타로 카드. 색은 system.css 역할 토큰 + 남색 단계만 → 다크 모드는 토큰이 알아서 바꾼다. (카드를 열 때만 불러온다) */
+html:root .tr { display: flex; flex-direction: column; gap: 12px; }
+html:root .tr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+html:root .tr-head h2 { margin: 0; white-space: nowrap; }
+html:root .hidden-module .tr-head { padding-right: 30px; }
+html:root .tr-seg { margin: 0; flex: 0 1 auto; }
+html:root .tr-seg button { white-space: nowrap; }
+html:root .tr-ask { margin: 0; }
+
+/* 카드 줄 */
+html:root .tr-row { display: grid; gap: 10px; justify-content: center; }
+html:root .tr-row.n1 { grid-template-columns: 128px; }
+html:root .tr-row.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html:root .tr-card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; perspective: 700px; min-width: 0; }
+html:root .tr-card:focus-visible .tr-in { box-shadow: 0 0 0 2px var(--ok-ring); border-radius: var(--r-md); }
+html:root .tr-in { position: relative; display: block; width: 100%; aspect-ratio: 5 / 8; transform-style: preserve-3d; transition: transform 220ms var(--ease); }
+html:root .tr-card.open .tr-in { transform: rotateY(180deg); }
+html:root .tr-back, html:root .tr-face { position: absolute; inset: 0; border-radius: var(--r-md); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+
+/* 뒷면: 남색 + 가는 흰 선 무늬 */
+html:root .tr-back { background: #243556; border: 1px solid #2f4470; transition: border-color var(--dur) var(--ease); }
+html:root .tr-back::before { content: ''; position: absolute; inset: 5px; border: 1px solid rgba(255, 255, 255, .28); border-radius: var(--r-sm); }
+html:root .tr-back i { position: absolute; inset: 0; background: center / 44% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23ffffff' stroke-opacity='.75' stroke-width='1.2' stroke-linejoin='round'%3E%3Cpath d='M24 4 28 20 44 24 28 28 24 44 20 28 4 24 20 20Z'/%3E%3Ccircle cx='24' cy='24' r='7'/%3E%3Ccircle cx='24' cy='24' r='17' stroke-opacity='.35'/%3E%3C/svg%3E"); }
+html:root .tr-card:not(.open):hover .tr-back { border-color: #7b90bb; }
+
+/* 앞면: 흰 카드 + 글자 */
+html:root .tr-face { transform: rotateY(180deg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 10px 6px;
+  background: var(--surface); border: 1px solid var(--line-2); text-align: center; }
+html:root .tr-face::before { content: ''; position: absolute; inset: 5px; border: 1px solid var(--line); border-radius: var(--r-sm); pointer-events: none; }
+html:root .tr-no { position: absolute; top: 11px; left: 0; right: 0; font: 600 10.5px/1 ui-serif, Georgia, serif; letter-spacing: .08em; color: var(--faint); }
+html:root .tr-name { font-size: 14px; font-weight: 650; letter-spacing: -.02em; color: var(--ink); line-height: 1.25; word-break: keep-all; }
+html:root .tr-row.n1 .tr-name { font-size: 17px; }
+html:root .tr-en { font-size: 10px; color: var(--mute); line-height: 1.2; }
+html:root .tr-dir { position: absolute; bottom: 10px; left: 0; right: 0; font-style: normal; font-size: 10.5px; font-weight: 600; color: var(--mute); }
+html:root .tr-card.rev .tr-dir { color: var(--accent-text); }
+html:root .tr-pos { font-size: 11.5px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+html:root .tr-empty { all: unset; box-sizing: border-box; cursor: pointer; grid-column: 1 / -1; transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); margin: 0; padding: 18px 10px; text-align: center; font-size: 12.5px; color: var(--mute); border: 1px dashed var(--line-2); border-radius: var(--r-md); }
+
+html:root .tr-empty:hover { border-color: var(--n-400, #7b90bb); color: var(--ink-2); }
+
+/* 풀이 */
+html:root .tr-out:empty { display: none; }
+html:root .tr-out { display: flex; flex-direction: column; gap: 10px; animation: ok-fade 180ms var(--ease); }
+html:root .tr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+html:root .tr-list li { display: flex; gap: 10px; padding: 10px 12px; }
+html:root .tr-list li + li { border-top: 1px solid var(--line); }
+html:root .tr-lp { flex: none; width: 38px; font-size: 11.5px; font-weight: 600; color: var(--mute); padding-top: 1px; }
+html:root .tr-list b { display: block; font-size: 13px; font-weight: 650; color: var(--ink); }
+html:root .tr-list b small { margin-left: 4px; font-size: 11px; font-weight: 550; color: var(--mute); }
+html:root .tr-list p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); word-break: keep-all; }
+html:root .tr-say { display: flex; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); }
+html:root .tr-who { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+html:root .tr-say p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; word-break: keep-all; }
+html:root .tr-acts { flex-wrap: wrap; }
+html:root .tr-acts .lk-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .tr-acts .busy { opacity: .6; }
+
+@media (prefers-reduced-motion: reduce) { html:root .tr-in { transition: none; } html:root .tr-out { animation: none; } }
