@@ -1,0 +1,85 @@
+/* 가계부 카드. 색은 system.css 역할 토큰 + 남색 단계만 → 다크 모드는 토큰이 알아서 바꾼다. */
+html:root .lg { display: flex; flex-direction: column; gap: 10px; }
+html:root .lg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+html:root .lg-head h2 { margin: 0; white-space: nowrap; }
+html:root .hidden-module .lg-head { padding-right: 30px; }
+html:root .lg-month { display: flex; align-items: center; gap: 2px; font-size: 12.5px; color: var(--ink-2); }
+html:root .lg-month b { min-width: 30px; text-align: center; font-weight: 600; }
+html:root .lg .lg-nav { width: 26px; height: 26px; min-height: 0; padding: 0; border: none; background: transparent; color: var(--mute); border-radius: var(--r-sm); font-size: 15px;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+html:root .lg .lg-nav:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+html:root .lg .lg-nav:disabled { opacity: .35; cursor: default; }
+
+/* 큰 합계 + 예산 막대 */
+html:root .lg-hero { display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); }
+html:root .lg-label { font-size: 11.5px; color: var(--mute); font-weight: 550; }
+html:root .lg-total { font-size: 26px; font-weight: 650; letter-spacing: -.03em; color: var(--ink); line-height: 1.1; font-variant-numeric: tabular-nums; animation: lg-in 200ms var(--ease); }
+html:root .lg-total small { margin-left: 2px; font-size: 13px; font-weight: 550; color: var(--mute); }
+html:root .lg-meter { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+html:root .lg-meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 220ms var(--ease); }
+html:root .lg-hero.over .lg-meter i { background: var(--danger); }
+html:root .lg-brow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--mute); }
+html:root .lg-hero.over .lg-brow span { color: var(--danger); font-weight: 600; }
+html:root .lg .lg-bset { min-height: 0; padding: 2px 6px; margin-left: -6px; border: none; background: transparent; color: var(--ink-2); font-size: 11.5px; font-weight: 550; border-radius: var(--r-sm);
+  transition: background var(--dur) var(--ease); }
+html:root .lg .lg-bset:hover { background: var(--hover); }
+html:root .lg-bform { display: flex; gap: 6px; animation: lg-in 180ms var(--ease); }
+html:root .lg-bform input { flex: 1; min-width: 0; }
+html:root .lg-bform .ok-primary { min-height: 32px; padding: 0 12px; }
+
+/* 카테고리별 */
+html:root .lg-stack { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+html:root .lg-stack i { display: block; min-width: 3px; transition: flex 220ms var(--ease); }
+html:root .lg-cats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+html:root .lg-cats li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--ink-2); padding: 3px 0; }
+html:root .lg-cats li i, html:root .lg-cat i { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+html:root .lg-cats li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .lg-cats li b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+html:root .lg-cats li em { font-style: normal; color: var(--faint); font-size: 11px; width: 30px; text-align: right; }
+
+html:root .lg-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+html:root .lg-tools .small { margin: 0; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 날짜별 목록 */
+html:root .lg-day { display: flex; justify-content: space-between; padding: 6px 2px 2px; font-size: 11.5px; color: var(--mute); font-weight: 550; }
+html:root .lg-day span:last-child { font-variant-numeric: tabular-nums; }
+html:root .lg-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+html:root .lg-list li { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); animation: lg-in 180ms var(--ease);
+  transition: background var(--dur) var(--ease); }
+html:root .lg-list li:last-child { border-bottom: none; }
+html:root .lg-list li:hover { background: var(--surface-2); }
+html:root .lg .lg-cat { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 0; height: 22px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--ink-2); font-size: 11px; font-weight: 550; transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
+html:root .lg .lg-cat:hover, html:root .lg .lg-cat.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+html:root .lg-txt { flex: 1; min-width: 0; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .lg-list li b { font-size: 13px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+html:root .lg-list .row-del { flex: none; }
+html:root .lg-list li.lg-pick { flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--surface-2); }
+html:root .lg-pick .chip { min-height: 24px; padding: 0 9px; font-size: 11.5px; }
+html:root .lg-pick .chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+@keyframes lg-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  html:root .lg *, html:root .lg { animation: none !important; transition: none !important; }
+}
+
+/* 일정 연동: 여행 지출 · 일정 금액 추천 */
+html:root .lg-trips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+html:root .lg-trips li { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); animation: lg-in 180ms var(--ease); }
+html:root .lg-trip-top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink); }
+html:root .lg-trip-top svg { flex: none; color: var(--accent-text); }
+html:root .lg-trip-top b { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .lg-trip-top span { flex: none; font-size: 11px; color: var(--faint); }
+html:root .lg .lg-tset { margin-left: auto; flex: none; min-height: 0; padding: 2px 6px; border: none; background: transparent; color: var(--ink-2); font-size: 11.5px; font-weight: 600;
+  font-variant-numeric: tabular-nums; border-radius: var(--r-sm); transition: background var(--dur) var(--ease); }
+html:root .lg .lg-tset:hover { background: var(--hover); }
+html:root .lg-trips li.over .lg-tset { color: var(--danger); }
+html:root .lg-trips li.over .lg-meter i { background: var(--danger); }
+html:root .lg-sugg { margin: 0; }
+html:root .lg-sugg .lk-chip.go { opacity: .4; pointer-events: none; transition: opacity var(--dur) var(--ease); }
+/* 메모로 내보내기 · 리포트의 "쓴 돈" 칸 */
+html:root .lg .lg-memo { min-height: 0; height: 26px; padding: 0 8px; margin-right: 4px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 550; transition: background var(--dur) var(--ease); }
+html:root .lg .lg-memo:hover:not(:disabled) { background: var(--hover); }
+html:root .lg .lg-memo:disabled { color: var(--faint); }
+html:root .rp-stats.has-money { grid-template-columns: repeat(2, 1fr); }

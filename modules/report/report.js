@@ -13,7 +13,9 @@ const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 
 // 패널·서비스 워커 공용: 오늘 숫자 모으기
 export async function todayReport() {
   const today = todayStr();
-  const { studyLog = {}, doneLog = {}, todos = [], usage } = await chrome.storage.local.get(['studyLog', 'doneLog', 'todos', 'usage']);
+  const { studyLog = {}, doneLog = {}, todos = [], usage, ledger = [] } = await chrome.storage.local.get(['studyLog', 'doneLog', 'todos', 'usage', 'ledger']);
+  // 가계부 연동: 오늘 쓴 돈
+  const spent = (Array.isArray(ledger) ? ledger : []).filter((e) => e.date === today).reduce((n, e) => n + (Number(e.amount) || 0), 0);
   const study = studyLog[today] || { min: 0, count: 0 };
   const done = [...new Set([...(doneLog[today] || []), ...todos.filter((t) => t.done && t.date === today).map((t) => t.text)])];
   const domains = usage?.date === today ? Object.entries(usage.domains || {}) : [];
@@ -26,7 +28,7 @@ export async function todayReport() {
   const sites = Object.entries(merged).map(([site, sec]) => ({ site, min: Math.round(sec / 60) })).filter((s) => s.min >= 1)
     .sort((a, b) => b.min - a.min);
   const webMin = sites.reduce((n, s) => n + s.min, 0);
-  return { focusMin: Math.round(study.min || 0), sessions: study.count || 0, done, sites: sites.slice(0, 5), webMin };
+  return { focusMin: Math.round(study.min || 0), sessions: study.count || 0, done, sites: sites.slice(0, 5), webMin, spent };
 }
 
 // 비서가 할 짧은 한마디 (긴 내용은 카드가 보여 준다)
@@ -34,6 +36,7 @@ export function reportLine(r) {
   const parts = [];
   parts.push(r.focusMin ? `집중 ${fmtMin(r.focusMin)}` : '집중 기록은 아직 없고');
   parts.push(`할 일 ${r.done.length}개 끝`);
+  if (r.spent) parts.push(`쓴 돈 ${r.spent.toLocaleString('ko-KR')}원`);
   if (r.sites[0]) parts.push(`제일 많이 간 곳은 ${r.sites[0].site}(${fmtMin(r.sites[0].min)})`);
   return `오늘은 ${parts.join(', ')}이에요.`;
 }
@@ -71,10 +74,11 @@ async function render() {
   box.innerHTML = `
     <div class="rp">
       <div class="rp-head"><h2>오늘의 리포트</h2><span class="rp-date">${d.getMonth() + 1}월 ${d.getDate()}일</span></div>
-      <div class="rp-stats">
+      <div class="rp-stats${r.spent ? ' has-money' : ''}">
         <div><span>집중</span><b>${fmtMin(r.focusMin)}</b><i>${r.sessions ? `${r.sessions}번` : '–'}</i></div>
         <div><span>끝낸 할 일</span><b>${r.done.length}개</b><i>&nbsp;</i></div>
         <div><span>웹 사용</span><b>${fmtMin(r.webMin)}</b><i>${r.sites.length ? `${r.sites.length}곳 이상` : '–'}</i></div>
+        ${r.spent ? `<div><span>쓴 돈</span><b>${r.spent.toLocaleString('ko-KR')}원</b><i>가계부</i></div>` : ''}
       </div>
       <h3 class="rp-sub">많이 간 사이트</h3>
       ${r.sites.length ? `<ul class="rp-sites">${r.sites.map((s) => `
@@ -93,7 +97,7 @@ export default {
     box = container;
     if (!listening) {
       listening = true;
-      chrome.storage.onChanged.addListener((c) => { if (c.studyLog || c.doneLog || c.todos || c.usage || c.patterns || c.settings) render(); });
+      chrome.storage.onChanged.addListener((c) => { if (c.studyLog || c.doneLog || c.todos || c.ledger || c.usage || c.patterns || c.settings) render(); });
     }
     render();
   },

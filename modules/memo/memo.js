@@ -10,6 +10,8 @@ import { icon } from '../../ui/icons.js';
 import { sendTo, memoText } from '../link.js';
 import { dragHasImage, imagesFromDrop, imagesFromPaste, ingestImage, downloadAs, forAI, fmtLabel } from './image.js';
 import { renderWritingList, countWritings } from '../writing/panel.js';
+import { openWriting } from '../writing/store.js';
+import { buildGraph, neighborsOf, addLink, removeLink, buildLinkMap, LINK_RE } from './links.js';
 
 // "보내기"로 이어 줄 기능들 (메모 글은 꾸밈을 뺀 맨 글자로 보낸다)
 const SEND_TO = [
@@ -24,10 +26,11 @@ const PAGE = 40; // 한 번에 그리는 개수 (더 보기로 늘림)
 let box = null;
 let listening = false;
 // 화면 상태 (패널을 다시 그려도 유지)
-const view = { mode: 'short', folder: '', query: '', sort: 'new', limit: PAGE, open: new Set(), big: new Set(), moving: '', sending: '', saving: '', editing: '', addingFolder: false, selecting: false, picked: new Set() };
+const view = { mode: 'short', folder: '', query: '', sort: 'new', limit: PAGE, open: new Set(), big: new Set(), moving: '', sending: '', linking: '', linkQ: '', saving: '', editing: '', addingFolder: false, selecting: false, picked: new Set() };
 const imgs = new Map(); // 사진 저장 키 → dataURL (한 번 읽으면 기억)
 let composer = null;
 let deferred = false;
+let graph = null; // 메모 연결 (links.js buildGraph)
 
 // ── 시간 표시: 방금 · n분 전 · 오늘 14:05 · 어제 09:10 · 12월 3일 14:05 · 2025. 3. 1.
 function when(ts) {
@@ -81,6 +84,7 @@ function buildShell() {
       <div class="mm-head">
         <h2>메모 <span class="mm-n"></span></h2>
         <span class="mm-head-btns">
+          <button type="button" class="ok-ghost mm-zkmap" title="이어진 메모·긴 글로 마인드맵 만들기">${icon('mindmap', 15)}연결 지도</button>
           <button type="button" class="ok-ghost mm-table" title="웹페이지 표 가져오기 (그림 표는 AI로 읽기)">${icon('table', 15)}표</button>
           <button type="button" class="ok-ghost mm-shot" title="화면 일부를 잘라 메모로">${icon('camera', 15)}스크린샷</button>
         </span>
@@ -130,6 +134,7 @@ function buildShell() {
     await addMemo({ text, name, html: plainish(html) ? '' : html, folder: view.folder });
   };
 
+  box.querySelector('.mm-zkmap').onclick = () => openLinkMap('');
   box.querySelector('.mm-table').onclick = async () => {
     const r = await chrome.runtime.sendMessage({ type: 'TABLE_PICK_START', folder: view.folder }).catch(() => null);
     say(r?.ok ? '페이지에서 가져올 표를 눌러 주세요. 그림으로 된 표는 AI가 칸째 읽어요.' : r?.reason || '표 고르기를 시작하지 못했어요.');
@@ -237,6 +242,7 @@ async function renderNow() {
   // 고치는 중이면 다시 그리지 않는다 (끝나면 그림)
   if (view.editing && box.querySelector(`.mm-item[data-id="${view.editing}"]`)) { deferred = true; return; }
   const [memos, folders] = await Promise.all([loadMemos(), loadFolders()]);
+  graph = await buildGraph(memos).catch(() => null);
   if (view.folder && !folders.some((f) => f.id === view.folder)) view.folder = '';
   const fname = Object.fromEntries(folders.map((f) => [f.id, f.name]));
   box.querySelector('.mm-n').textContent = memos.length || '';
@@ -314,6 +320,8 @@ async function renderNow() {
   ul.querySelector('.mm-more')?.addEventListener('click', () => { view.limit += PAGE; render(); });
   for (const li of ul.querySelectorAll('.mm-item')) wireItem(li, memos.find((m) => m.id === li.dataset.id), folders);
   if (q) for (const el of ul.querySelectorAll('.mm-text:not(.mm-ph), .mm-name')) markDom(el, q);
+  for (const el of ul.querySelectorAll('.mm-text:not(.mm-ph)')) markRefs(el);
+  if (view.flash) { const el = ul.querySelector(`.mm-item[data-id="${view.flash}"]`); view.flash = ''; if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('zk-flash'); setTimeout(() => el.classList.remove('zk-flash'), 1200); } }
 
   // 사진은 따로 읽는다 (처음 한 번만)
   const need = shown.flatMap((m) => shotsOf(m).map((x) => x.key)).filter((k) => !imgs.has(k));
@@ -383,6 +391,7 @@ function itemHTML(m, i, q, fname, folders) {
         ${host ? `<a class="mm-src" target="_blank" title="${esc(m.title || m.url)}">${mark(host, q)}</a>` : ''}
         <span class="mm-acts">
         <button type="button" class="mm-ib mm-pin${m.pinned ? ' on' : ''}" title="${m.pinned ? '고정 풀기' : '맨 위에 고정'}">${icon('pin', 15)}</button>
+        <button type="button" class="mm-ib mm-link${view.linking === m.id ? ' on' : ''}" title="다른 메모·긴 글과 잇기">${icon('link', 15)}</button>
         <button type="button" class="mm-ib mm-edit" title="고치기">${icon('edit', 15)}</button>
         ${folders.length ? `<button type="button" class="mm-ib mm-mv" title="폴더 옮기기">${icon('move', 15)}</button>` : ''}
         <button type="button" class="mm-ib mm-addshot" title="스크린샷 붙이기">${icon('camera', 15)}</button>
@@ -397,6 +406,12 @@ function itemHTML(m, i, q, fname, folders) {
         <button type="button" class="mm-chip" data-as="png">${icon('image', 12)}PNG로 받기</button>
         <button type="button" class="mm-chip" data-as="jpeg">${icon('image', 12)}JPG로 받기</button>
         <button type="button" class="mm-chip" data-as="table" title="그림 속 표를 AI가 칸째 읽어 새 메모로">${icon('table', 12)}표로 읽기</button>
+      </div>` : ''}
+      ${linksHTML(m)}
+      ${view.linking === m.id ? `<div class="mm-move zk-pick">
+        <label class="zk-q">${icon('search', 13)}<input type="search" maxlength="40" placeholder="이을 메모·긴 글 찾기" value="${esc(view.linkQ)}"></label>
+        <div class="zk-res"></div>
+        <button type="button" class="mm-chip zk-mymap">${icon('mindmap', 12)}이 메모 중심 지도</button>
       </div>` : ''}
       ${view.sending === m.id ? `<div class="mm-move mm-sendto">${SEND_TO.map((x, i) =>
         `<button type="button" class="mm-chip" data-send="${x.id}" style="--i:${i}">${icon(x.id, 12)}${x.label}</button>`).join('')}</div>` : ''}
@@ -419,6 +434,9 @@ function wireItem(li, m, folders) {
   // 끌기: 폴더 칩으로 옮기기 + 열려 있는 긴 글 탭 본문에 놓으면 그 자리에 들어감 (ok87/memo = 메모 id)
   li.ondragstart = (e) => {
     e.dataTransfer.setData('ok87/memo', m.id);
+    // 그림 하나를 집어 끌면 그 그림만 (마인드맵 가지에 그림으로)
+    const pic = e.target.closest?.('img.mm-img');
+    if (pic?.dataset.k) e.dataTransfer.setData('ok87/memo-img', pic.dataset.k);
     e.dataTransfer.setData('text/plain', m.text || '');
     if (m.html) e.dataTransfer.setData('text/html', m.html);
     e.dataTransfer.effectAllowed = 'copyMove';
@@ -431,9 +449,13 @@ function wireItem(li, m, folders) {
       const ck = checkHit(e);
       if (ck) {
         if (ck.dataset.done) delete ck.dataset.done; else ck.dataset.done = '1';
-        updateMemo(m.id, { html: sanitize(text.innerHTML.replace(/<\/?mark>/g, '')) });
+        const c = text.cloneNode(true);
+        for (const r of c.querySelectorAll('a.zk-ref')) r.replaceWith(`[[${r.dataset.t}]]`);
+        updateMemo(m.id, { html: sanitize(c.innerHTML.replace(/<\/?mark>/g, '')) });
         return;
       }
+      const ref = e.target.closest?.('.zk-ref');
+      if (ref) { e.preventDefault(); const k = graph?.find(ref.dataset.t); if (k) goNote(k); else createFromRef(ref.dataset.t); return; }
       if (getSelection().toString() || text.classList.contains('mm-ph')) return;
       clearTimeout(clickT); // 두 번 누르기와 헷갈리지 않게 살짝 기다렸다가 펼치기
       clickT = setTimeout(() => { toggle(view.open, m.id); li.classList.toggle('open'); }, 220);
@@ -482,6 +504,94 @@ function wireItem(li, m, folders) {
   li.querySelector('.mm-mv')?.addEventListener('click', () => { view.moving = view.moving === m.id ? '' : m.id; view.sending = ''; view.saving = ''; render(); });
   for (const b of li.querySelectorAll('.mm-move [data-to]')) b.onclick = () => { view.moving = ''; updateMemo(m.id, { folder: b.dataset.to }); };
   li.querySelector('.mm-edit').onclick = () => startEdit(li, m);
+  li.querySelector('.mm-link').onclick = () => { view.linking = view.linking === m.id ? '' : m.id; view.linkQ = ''; view.sending = ''; view.moving = ''; view.saving = ''; render(); };
+  for (const b of li.querySelectorAll('.zk-chip')) b.onclick = (e) => { e.stopPropagation(); goNote(b.dataset.k); };
+  for (const b of li.querySelectorAll('.zk-new')) b.onclick = (e) => { e.stopPropagation(); createFromRef(b.dataset.t); };
+  for (const b of li.querySelectorAll('.zk-x')) b.onclick = (e) => { e.stopPropagation(); removeLink(`m:${m.id}`, b.dataset.k); };
+  const pick = li.querySelector('.zk-pick');
+  if (pick) {
+    const inp = pick.querySelector('input');
+    const res = pick.querySelector('.zk-res');
+    const draw = () => {
+      view.linkQ = inp.value;
+      const me = `m:${m.id}`;
+      const near = neighborsOf(graph, me);
+      const have = new Set([...near.out, ...near.back].map((x) => x.key));
+      const q = inp.value.trim().toLowerCase();
+      const list = [...(graph?.notes.values() || [])].filter((n) => n.key !== me && !have.has(n.key) &&
+        (!q || n.title.toLowerCase().includes(q) || n.sub.toLowerCase().includes(q))).slice(0, 10);
+      res.innerHTML = list.length ? list.map((n) => `<button type="button" class="mm-chip zk-add" data-k="${n.key}" title="${esc(n.sub || n.title)}">${icon(n.kind === 'w' ? 'writing' : 'memo', 12)}${esc(n.title)}</button>`).join('')
+        : `<span class="zk-none">${q ? '찾는 메모가 없어요' : '이을 메모가 없어요'}</span>`;
+      for (const b of res.querySelectorAll('.zk-add')) b.onclick = async () => { view.linkQ = ''; await addLink(me, b.dataset.k); };
+    };
+    inp.oninput = draw;
+    inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); res.querySelector('.zk-add')?.click(); } if (e.key === 'Escape') { view.linking = ''; render(); } };
+    draw();
+    if (!view.linkQ) inp.focus({ preventScroll: true });
+    pick.querySelector('.zk-mymap').onclick = () => openLinkMap(`m:${m.id}`);
+  }
+}
+
+// ── 연결 (제텔카스텐) ──
+const noteChip = (n, x = false) => `<span class="zk-c"><button type="button" class="zk-chip" data-k="${n.key}" title="${esc(n.sub || n.title)}">${icon(n.kind === 'w' ? 'writing' : 'memo', 12)}${esc(n.title)}</button>${x ? `<button type="button" class="zk-x" data-k="${n.key}" title="연결 끊기">✕</button>` : ''}</span>`;
+function linksHTML(m) {
+  if (!graph) return '';
+  const key = `m:${m.id}`;
+  const { out, back } = neighborsOf(graph, key);
+  // 직접 이은 건 방향 없이 "연결", [[ ]] 로 가리킨 건 방향대로
+  const linked = [...out, ...back.filter((x) => x.via === 'button')];
+  const pointed = back.filter((x) => x.via === 'typed' && !out.some((o) => o.key === x.key));
+  const missing = (graph.typed.get(key) || []).filter((t) => !graph.find(t));
+  if (!linked.length && !pointed.length && !missing.length) return '';
+  return `<div class="zk">
+    ${linked.length || missing.length ? `<div class="zk-row"><span class="zk-h">${icon('link', 12)}연결</span>${linked.map((n) => noteChip(n, n.via === 'button')).join('')}${missing.map((t) => `<button type="button" class="zk-new" data-t="${esc(t)}" title="이 제목으로 새 메모 만들기">+ ${esc(t)}</button>`).join('')}</div>` : ''}
+    ${pointed.length ? `<div class="zk-row"><span class="zk-h">이 메모를 가리키는 글 <i>${pointed.length}</i></span>${pointed.map((n) => noteChip(n)).join('')}</div>` : ''}
+  </div>`;
+}
+// 글 속 [[제목]] 을 누를 수 있는 링크로 (글자 마디만 감싼다)
+function markRefs(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.includes('[[')) hits.push(n);
+  for (const n of hits) {
+    const t = n.textContent;
+    const frag = document.createDocumentFragment();
+    let i = 0;
+    for (const x of t.matchAll(LINK_RE)) {
+      frag.append(t.slice(i, x.index));
+      const a = document.createElement('a');
+      const name = x[1].trim();
+      a.className = `zk-ref${graph?.find(name) ? '' : ' none'}`;
+      a.dataset.t = name;
+      a.textContent = name;
+      a.title = graph?.find(name) ? '눌러서 열기' : '아직 없는 메모예요. 누르면 만들어요';
+      frag.append(a);
+      i = x.index + x[0].length;
+    }
+    if (i) { frag.append(t.slice(i)); n.replaceWith(frag); }
+  }
+}
+async function goNote(key) {
+  if (key.startsWith('w:')) return openWriting(key.slice(2));
+  const id = key.slice(2);
+  view.mode !== 'short' && setMode('short');
+  view.query = ''; view.folder = ''; view.limit = Math.max(view.limit, PAGE);
+  const q = box.querySelector('.mm-search input'); if (q) q.value = '';
+  const all = await loadMemos();
+  const at = all.findIndex((x) => x.id === id);
+  if (at < 0) return;
+  view.limit = Math.max(view.limit, at + 1);
+  view.open.add(id);
+  view.flash = id;
+  render();
+}
+async function createFromRef(t) {
+  const m = await addMemo({ text: '', name: t, folder: view.folder });
+  if (m) { view.flash = m.id; say(`"${t}" 메모를 만들었어요. 두 번 눌러서 내용을 쓰세요.`); }
+}
+async function openLinkMap(center) {
+  const r = await buildLinkMap(center);
+  if (r?.error) say(r.error);
 }
 
 // 그림 받기: 저장된 원본(webp·gif·avif·svg …)을 PNG 또는 JPG로 바꿔서 내려받는다
@@ -658,7 +768,7 @@ export default {
     if (!listening) {
       listening = true;
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === 'local' && (changes.memos || changes.memoFolders)) render();
+        if (areaName === 'local' && (changes.memos || changes.memoFolders || changes.noteLinks || changes.writings)) render();
         if (areaName === 'local' && changes.writings) countWritings().then((n) => { const el = box?.querySelector('.mm-long-n'); if (el) el.textContent = n || ''; });
         // /긴글 → 긴 글 쪽으로 열기
         if (areaName === 'local' && changes.memoTab?.newValue) { setMode(changes.memoTab.newValue); chrome.storage.local.remove('memoTab'); }

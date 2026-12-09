@@ -19,3 +19,5 @@ export async function setTheme(t) {
   if (t === 'dark') await chrome.storage.local.set({ pageDark: { all: true, sites: [], except: [] } });
   if (t === 'light') await chrome.storage.local.set({ pageDark: { all: false, sites: [], except: [] } });
 }
+
+import './bluelight.js'; // 블루라이트 차단 막 (패널·설정·긴 글·마인드맵 공통)

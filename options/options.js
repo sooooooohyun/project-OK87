@@ -2,6 +2,7 @@
 import { getSettings, saveSettings, maskKey as mask } from '../config/settings.js';
 import { MODULES } from '../modules/index.js';
 import { setTheme } from '../ui/theme.js';
+import { getBlue, setBlue, blueActive, scheduleEnd } from '../config/bluelight.js';
 import { okConfirm } from '../modules/ui.js';
 import { usageView } from '../background/ai-usage.js';
 import { AI_DAILY_LIMIT, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from '../config/defaults.js';
@@ -327,3 +328,36 @@ $('page-dark').addEventListener('change', async (e) => {
 });
 chrome.storage.onChanged.addListener((c) => { if (c.theme || c.pageDark) drawTheme(); });
 drawTheme();
+
+// ── 블루라이트 차단 (config/bluelight.js) ──
+const blAlpha = (lv) => Math.min(0.72, Math.max(0.04, lv / 100 * 0.8)); // content/bluelight.js 와 같은 계산
+async function drawBlue() {
+  const bl = await getBlue();
+  const on = blueActive(bl);
+  $('bl-on').checked = on;
+  $('bluelight').classList.toggle('on', on);
+  if (document.activeElement !== $('bl-level')) $('bl-level').value = bl.level;
+  $('bl-level-v').textContent = `${bl.level}%`;
+  document.querySelector('.bl-preview').style.setProperty('--a', blAlpha(bl.level));
+  $('bl-auto').checked = bl.auto;
+  $('bl-from').value = bl.from; $('bl-to').value = bl.to;
+  document.querySelector('.bl-auto').classList.toggle('off', !bl.auto);
+  const sched = bl.auto ? scheduleEnd(bl) : 0;
+  $('bl-state').textContent = on
+    ? (bl.on ? '켜져 있어요. 끌 때까지 계속 따뜻한 색이에요.' : `예약으로 켜져 있어요. ${bl.to}에 저절로 꺼져요.`)
+    : (bl.auto ? (sched ? `오늘은 꺼 뒀어요. 다음 ${bl.from}에 다시 켜져요.` : `${bl.from}에 저절로 켜져요.`) : '꺼져 있어요. /블루라이트 나 동그라미 버튼으로도 켤 수 있어요.');
+}
+$('bl-on').addEventListener('change', (e) => setBlue({ on: e.target.checked }));
+let blRaf = 0;
+$('bl-level').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  $('bl-level-v').textContent = `${v}%`;
+  document.querySelector('.bl-preview').style.setProperty('--a', blAlpha(v));
+  cancelAnimationFrame(blRaf);
+  blRaf = requestAnimationFrame(() => setBlue({ level: v }));
+});
+$('bl-auto').addEventListener('change', (e) => setBlue(e.target.checked ? { auto: true, on: false } : { auto: false }).then(() => e.target.checked && setBlue({ skipUntil: 0 })));
+for (const id of ['bl-from', 'bl-to']) $(id).addEventListener('change', () => setBlue({ from: $('bl-from').value || '21:00', to: $('bl-to').value || '07:00', skipUntil: 0 }));
+chrome.storage.onChanged.addListener((c) => { if (c.blueLight) drawBlue(); });
+setInterval(drawBlue, 60 * 1000);
+drawBlue();

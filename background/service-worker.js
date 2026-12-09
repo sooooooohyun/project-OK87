@@ -1,4 +1,5 @@
 // 서비스 워커: 메시지 허브, 패널 상태 관리
+import { ledgerAction } from './ledger-actions.js';
 import { DEFAULT_SETTINGS, FEATURES, POMODORO_WORK_MINUTES, FOCUS_BLOCK_SITES } from '../config/defaults.js';
 import { getSettings } from '../config/settings.js';
 import { callAI, testKey, summarizePage } from './ai.js';
@@ -308,6 +309,7 @@ async function handleMessage(msg, sender) {
       return { ok: true, past: await pastSummary() };
     case 'CHOICE':
       if (String(msg.action || '').startsWith('pattern:')) return { ok: true, ...(await patternChoice(String(msg.action))) };
+      if (String(msg.action || '').startsWith('ledger:')) return { ok: true, ...(await ledgerAction(String(msg.action))) };
       return { ok: true, ...(await handleChoice(String(msg.action || ''))) };
     case 'POMODORO_START':
       await startPomodoro(msg.task || '', msg.minutes);
@@ -433,12 +435,20 @@ async function runLocalActions(local) {
     local.reply = TIMER_LINES.started(label, formatDuration(real));
   }
   // 공부 기능 (단어장·퀴즈·D-day·공부 기록)
-  const studyAct = local.actions.find((a) => /^(quiz|vocab|dday|study|vol|theme|pagedark|dragfree|set):/.test(a));
+  const studyAct = local.actions.find((a) => /^(quiz|vocab|dday|study|vol|theme|pagedark|bluelight|dragfree|set):/.test(a));
   if (studyAct) {
-    const r = /^(vol|theme|pagedark|dragfree|set):/.test(studyAct) ? await deviceAction(studyAct) : await studyAction(studyAct);
+    const r = /^(vol|theme|pagedark|bluelight|dragfree|set):/.test(studyAct) ? await deviceAction(studyAct) : await studyAction(studyAct);
     if (r?.reply != null) local.reply = r.reply;
     if (r?.choices) local.choices = r.choices;
     if (r?.open) local.intent = r.open;
+  }
+  // 가계부 (물어보기 · 기록 · 이번 달 합계)
+  const ledgerAct = local.actions.find((a) => a.startsWith('ledger:'));
+  if (ledgerAct) {
+    const r = await ledgerAction(ledgerAct);
+    local.reply = r.reply;
+    if (r.choices) local.choices = r.choices;
+    if (r.open) local.intent = r.open;
   }
   if (has('timer:stop')) local.reply = (await stopTimer()) ? TIMER_LINES.stopped : TIMER_LINES.none;
   // 데이터를 바꾸는 동작은 여기서 (local-intents는 말만 정한다)

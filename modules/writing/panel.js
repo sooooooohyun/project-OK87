@@ -17,7 +17,7 @@ const render = serial(async () => {
   box.innerHTML = `
     ${barHTML('wr-new', [{ cls: 'wr-title', ph: '새 글 제목 (비워도 돼요)', max: 120 }], 'plus', '만들고 열기')}
     <ul class="mp-list wr-list">${list.length ? list.map((x) => `
-      <li class="mp-row" data-id="${x.id}">
+      <li class="mp-row" data-id="${x.id}" draggable="true" title="마인드맵에 끌어다 놓으면 가지로 들어가요">
         <button type="button" class="mp-open" title="새 탭에서 열기">
           <span class="mp-ic">${icon('writing', 16, 1.8)}</span>
           <span class="mp-txt"><b>${esc(x.title)}</b><small>${(x.chars || 0).toLocaleString()}자 · ${ago(x.updatedAt)}</small></span>
@@ -41,6 +41,12 @@ const render = serial(async () => {
   for (const li of box.querySelectorAll('.mp-row')) {
     const id = li.dataset.id;
     li.querySelector('.mp-open').onclick = () => openWriting(id);
+    // 끌기: 마인드맵 탭에 놓으면 글 모양 그대로 가지로 들어간다
+    li.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('ok87/writing', id);
+      e.dataTransfer.setData('text/plain', li.querySelector('b').textContent);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
     li.querySelector('.wr-dup').onclick = () => duplicateWriting(id);
     li.querySelector('.wr-del').onclick = async () => {
       const t = li.querySelector('b').textContent;

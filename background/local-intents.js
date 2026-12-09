@@ -18,14 +18,15 @@ import { TIMER_LINES } from '../config/fallback-lines.js';
 import { calcFromChat, formatNumber } from '../modules/calc/evaluate.js';
 import { unitFromChat } from '../modules/units/convert.js';
 import { ddayLabel } from '../modules/dday/store.js';
+import { parseExpense, parseAmount, loadLedgerSettings } from '../modules/ledger/store.js';
 
 // 아무것도 안 붙여도 되는 명령어
 // 내용 없이 써도 되는 명령어 (없으면 카드를 연다)
 const NO_BODY = ['포모', '그만', '오늘', '날씨', '나중에', '밥', '도움', '타이머', '단어장', '디데이', '계산', '단위', '퀴즈',
   '투두', '일정', '메모', '습관', '준비물', '오늘의단어', '복습', '오답노트', '공부기록', '글자수', '출처', '요약',
   '볼륨', '음소거', '시간제한', '다크', '라이트', '자동테마', '페이지다크', '탭정리', '북마크', '세션', '다운로드', '시메지',
-  '환율', '사전', '번역', '열기', '켜기', '끄기', '스크린샷', '즐찾', '색', '읽기모드', '드래그프리', '형광펜', '클립보드', '리포트', '패턴',
-  '마인드맵', '표', '그림', '긴글', '메일', '메일정리'];
+  '환율', '사전', '번역', '열기', '켜기', '끄기', '스크린샷', '즐찾', '색', '읽기모드', '드래그프리', '블루라이트', '형광펜', '클립보드', '리포트', '패턴',
+  '마인드맵', '표', '그림', '긴글', '메일', '메일정리', '가계부'];
 // /열기 처럼 카드만 여는 명령어 → 모듈과 안내 말
 const OPEN_ONLY = {
   준비물: ['packing', '준비물 체크를 열었습니다.'], 오답노트: ['wrongnote', '오답노트입니다. 틀린 문제를 적어 두면 퀴즈로 다시 풀 수 있습니다.'],
@@ -274,6 +275,7 @@ async function slashCommand(t, ctx) {
   if (id === '즐찾') return favIntent(body, { slash: true });
   if (id === '색') return colorAnswer();
   if (id === '읽기모드') return answer('chat', '', { actions: ['reader:toggle'] });
+  if (id === '블루라이트') return answer('chat', '', { actions: [blueFromText(body, { slash: true })] });
   if (id === '드래그프리') return answer('chat', '', { actions: [`dragfree:site:${/(끄|꺼|해제|원래|되돌|그만)/.test(body) ? 'off' : body ? 'on' : 'toggle'}`] });
   if (id === '형광펜') return /(모아|모으|메모|합쳐)/.test(body) ? answer('highlights', '', { actions: ['hl:memo'] }) : answer('highlights', '칠한 문장 모음입니다.');
   if (id === '클립보드') return answer('clipboard', '최근에 복사한 글입니다. 누르면 다시 복사됩니다.');
@@ -358,6 +360,12 @@ async function slashCommand(t, ctx) {
     return answer('vocab', '', { actions: [`vocab:add:${w}|${ko.join(' ')}`] });
   }
   if (id === '디데이') return ddayAnswer(body);
+  if (id === '가계부') {
+    // /가계부 → 이번 달 합계, /가계부 점심 9000 → 바로 기록 (물어보지 않음)
+    if (!body) return answer('ledger', '', { actions: ['ledger:month'] });
+    const ex = parseExpense(body) || (() => { const m = /^(.*?)\s*([\d,.]+\s*[만천]?\s*(?:\d+\s*천)?)\s*원?$/.exec(body); const a = m && parseAmount(m[2]); return a > 0 ? { text: m[1].trim() || '지출', amount: a } : null; })();
+    return ex ? answer('ledger', '', { actions: [`ledger:add:${ex.amount}|${ex.text}`] }) : answer('ledger', '금액을 못 읽었습니다. 예: /가계부 점심 9000');
+  }
   if (id === '퀴즈') return quizAnswer(body);
   if (id === '그만') return answer('pomodoro', '포모도로를 정지했습니다. …수고하셨습니다.', { actions: ['pomodoro:stop'] });
   if (id === '나중에') return answer('readlater', '', { actions: ['readlater:current'] });
@@ -519,6 +527,42 @@ function volumeIntent(t) {
   return null;
 }
 
+// ── 블루라이트 차단: "블루라이트 켜 줘", "블루라이트 60%", "블루라이트 밤 10시부터 7시까지 예약", "눈 보호 모드 꺼" ──
+// 돌려줌: device-actions.js 의 bluelight: 동작 하나
+function blueFromText(b, { slash = false } = {}) {
+  const off = /(끄|꺼|해제|원래|그만|없애)/.test(b);
+  if (/(예약|자동|매일|밤마다|시간|부터|까지)/.test(b) || /\d\s*[:시].*\d\s*[:시]/.test(b)) {
+    if (off) return 'bluelight:auto:off';
+    // "21:00-07:00", "밤 10시~아침 7시", "22시부터 6시 반까지"
+    const times = [...b.matchAll(/(오전|오후|아침|저녁|밤|새벽)?\s*(\d{1,2})\s*(?::\s*(\d{2})|시\s*(반|\d{1,2}\s*분)?)/g)];
+    if (times.length >= 2) {
+      const hm = (m, isEnd) => {
+        let h = Number(m[2]) % 24;
+        const mm = m[3] ? Number(m[3]) : m[4] === '반' ? 30 : parseInt(m[4] || '0', 10);
+        if (/(오후|저녁|밤)/.test(m[1] || '') && h < 12) h += 12;
+        if (!m[1] && !m[3] && !isEnd && h >= 6 && h <= 11) h += 12; // "10시부터 7시" → 밤 10시부터
+        return `${String(h).padStart(2, '0')}:${String(Math.min(59, mm)).padStart(2, '0')}`;
+      };
+      return `bluelight:sched:${hm(times[0], false)}-${hm(times[1], true)}`;
+    }
+    return 'bluelight:auto:on';
+  }
+  if (off) return 'bluelight:off';
+  const pct = /(\d{1,3})\s*%?/.exec(b);
+  if (pct) return `bluelight:level:${pct[1]}`;
+  if (/(약하게|살짝|조금|연하게)/.test(b)) return 'bluelight:level:20';
+  if (/(강하게|진하게|세게|많이)/.test(b)) return 'bluelight:level:65';
+  if (/(보통|중간)/.test(b)) return 'bluelight:level:40';
+  if (/(켜|on|시작)/i.test(b)) return 'bluelight:on';
+  return slash ? 'bluelight:toggle' : 'bluelight:on';
+}
+function blueIntent(t) {
+  if (t.length > 40) return null;
+  const m = /(블루\s*라이트(\s*차단)?|눈\s*보호\s*(모드)?|야간\s*조명|나이트\s*(라이트|쉬프트|시프트)|night\s*(light|shift)|blue\s*light)/i.exec(t);
+  if (!m) return null;
+  return answer('chat', '', { actions: [blueFromText(t.replace(m[0], ' '))] });
+}
+
 // ── 다크 모드: "다크모드로 바꿔줘", "밝게", "이 페이지도 어둡게", "일반 모드" ──
 function themeIntent(t) {
   const page = /(페이지|사이트|웹|이\s*창|화면\s*전체)/.test(t);
@@ -672,6 +716,8 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
   if (!t.startsWith('/')) {
     const vol = volumeIntent(t);
     if (vol) return vol;
+    const bl = blueIntent(t);
+    if (bl) return bl;
     const th = themeIntent(t);
     if (th) return th;
   }
@@ -710,6 +756,16 @@ export async function localAnswer(text, { todos = [], schedules = [], limits = [
         return answer('exchange', `${r.amount.toLocaleString('ko-KR')} ${r.from}는 약 ${r.value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ${r.to}입니다. (${r.date} 환율${r.stale ? ', 오프라인이라 옛 값' : ''})`);
       }
       return answer('exchange', `환율을 못 가져왔어요. ${r.reason}`);
+    }
+  }
+
+  // 가계부: "점심 9000", "커피 4,500원" → 가계부 스위치가 켜져 있으면 바로 기록, 아니면 가계부/메모 중 물어보기
+  if (/^(이번\s*달|이달|요번\s*달)?\s*(얼마\s*썼|지출|가계부)/.test(t) && t.length <= 20) return answer('ledger', '', { actions: ['ledger:month'] });
+  {
+    const ex = parseExpense(t);
+    if (ex) {
+      const { direct } = await loadLedgerSettings();
+      return answer('ledger', '', { actions: [`ledger:${direct ? 'add' : 'ask'}:${ex.amount}|${ex.text}`] });
     }
   }
 

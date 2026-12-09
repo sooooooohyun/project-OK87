@@ -3,6 +3,7 @@ import { getSettings, saveSettings } from '../config/settings.js';
 import { FEATURE_WORDS } from '../config/slash-commands.js';
 import { pickTab, setVolume, getVolume, setMuted, resetVolume, loadVolumes, MAX_VOLUME } from '../modules/volume/service.js';
 import { activeTab, hostOf } from '../modules/ui.js';
+import { getBlue, setBlue, blueActive, BLUE_LEVELS } from '../config/bluelight.js';
 
 const short = (t) => { const s = String(t?.title || t?.url || '이 탭'); return s.length > 24 ? `${s.slice(0, 24)}…` : s; };
 const quick = (id, v = 100) => [
@@ -63,6 +64,9 @@ export async function deviceAction(action) {
     if (t === 'light') return { reply: '밝은 모드로 돌아왔어요. 웹페이지도 원래대로예요.' };
     return { reply: '컴퓨터 설정에 맞춰 패널 밝기가 바뀌어요.' };
   }
+
+  // bluelight:on | off | toggle | level:N | auto:on|off | sched:HH:MM-HH:MM  (블루라이트 차단, content/bluelight.js 가 적용)
+  if (action.startsWith('bluelight:')) return blueAction(action.slice(10));
 
   // pagedark:site:on|off  pagedark:all:on|off  (웹페이지 어둡게)
   if (action.startsWith('pagedark:')) {
@@ -143,6 +147,45 @@ export async function deviceAction(action) {
       return { reply: on ? `${name} 카드를 패널에 늘 띄워 둘게요.` : `${name} 카드를 내렸어요. 필요하면 "/열기 ${name}"로 불러요.`, open: on ? a : undefined };
     }
     return null;
+  }
+  return null;
+}
+
+// ── 블루라이트 차단 ──
+const blueChoices = (bl) => [
+  ...BLUE_LEVELS.map((l) => ({ label: `${l.label}${Math.abs(bl.level - l.v) < 3 ? ' ✓' : ''}`, action: `bluelight:level:${l.v}` })),
+  bl.auto ? { label: '예약 끄기', action: 'bluelight:auto:off' } : { label: `밤 ${bl.from}~${bl.to} 자동`, action: 'bluelight:auto:on' },
+  { label: '끄기', action: 'bluelight:off' }
+];
+async function blueAction(cmd) {
+  const cur = await getBlue();
+  const [kind, val = ''] = cmd.split(/:(.*)/s);
+  let bl;
+  if (kind === 'on' || kind === 'off' || kind === 'toggle') {
+    const on = kind === 'toggle' ? !blueActive(cur) : kind === 'on';
+    bl = await setBlue({ on });
+    if (!on) {
+      const note = bl.auto ? (bl.skipUntil ? ` 예약은 그대로라 다음 ${bl.from}에 다시 켜져요.` : ` 예약(${bl.from}~${bl.to})은 그대로예요.`) : '';
+      return { reply: `블루라이트 차단을 껐어요.${note}`, choices: [{ label: '다시 켜기', action: 'bluelight:on' }] };
+    }
+    return { reply: `블루라이트 차단을 켰어요. 세기 ${bl.level}%예요. 웹페이지랑 Ok87 화면 전부 따뜻한 색으로 보여요.`, choices: blueChoices(bl) };
+  }
+  if (kind === 'level') {
+    bl = await setBlue({ level: Number(val), ...(blueActive(cur) ? {} : { on: true }) });
+    return { reply: `블루라이트 차단 세기를 ${bl.level}%로 맞췄어요.`, choices: blueChoices(bl) };
+  }
+  if (kind === 'auto' || kind === 'sched') {
+    const m = kind === 'sched' ? /^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/.exec(val) : null;
+    if (kind === 'sched' && !m) return { reply: '이렇게 쓰십시오: /블루라이트 예약 21:00-07:00' };
+    const pad = (h, mm) => `${String(Number(h) % 24).padStart(2, '0')}:${mm}`;
+    const patch = m ? { auto: true, from: pad(m[1], m[2]), to: pad(m[3], m[4]) } : { auto: val !== 'off' };
+    // 예약을 켜면 예약이 켜고 끄는 걸 맡는다 (늘 켜 둔 것은 풀고, 예약 시간 중에 꺼 둔 것도 풀기)
+    if (patch.auto) { patch.on = false; patch.skipUntil = 0; }
+    bl = await setBlue(patch);
+    if (patch.auto) bl = await setBlue({ skipUntil: 0 }); // on:false 처리로 생긴 쉬는 시간 지우기
+    if (!bl.auto) return { reply: blueActive(bl) ? '블루라이트 차단 예약을 껐어요. 지금 켜 둔 건 그대로예요.' : '블루라이트 차단 예약을 껐어요.' };
+    const now = blueActive(bl) ? '지금이 그 시간이라 바로 켰어요.' : `지금은 꺼 두고 ${bl.from}에 켤게요.`;
+    return { reply: `매일 ${bl.from}부터 ${bl.to}까지 블루라이트 차단이 저절로 켜져요. ${now}`, choices: blueChoices(bl) };
   }
   return null;
 }

@@ -6,7 +6,7 @@
 // 새 기능을 만들면 둘 중 한 곳에 꼭 넣는다. (어디에도 없으면 판에도 안 뜨고 비서도 모른다)
 
 export const BOARD_GROUPS = [
-  { name: '계획', ids: ['todo', 'habits', 'schedule', 'dday'] },
+  { name: '계획', ids: ['todo', 'habits', 'schedule', 'dday', 'ledger'] },
   { name: '공부', ids: ['vocab', 'calc', 'dictionary', 'studylog', 'mindmap'] },
   { name: '도구', ids: ['color', 'summary', 'memo', 'timer', 'volume', 'weather'] }
 ];

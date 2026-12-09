@@ -8,6 +8,7 @@ import '../ui/theme.js';
 import { icon } from '../ui/icons.js';
 import { loadMap, saveMap, loadMaps, createMap, putMapImg, loadMapImgs, removeMapImgs, takeInbox, openMap } from '../modules/mindmap/store.js';
 import { loadMemos, loadMemoImgs, shotsOf } from '../modules/memo/store.js';
+import { loadWriting } from '../modules/writing/store.js';
 import { dragHasImage, imagesFromDrop, imagesFromPaste, ingestImage, downloadAs } from '../modules/memo/image.js';
 import { MINDMAP_NODE_MAX, MINDMAP_TEXT_MAX, MINDMAP_NOTE_MAX, MINDMAP_NODE_IMG_MAX } from '../config/defaults.js';
 import { esc, hostOf } from '../modules/ui.js';
@@ -202,6 +203,7 @@ function positionTools() {
       <button type="button" data-a="child" title="아래 가지 (Tab)">${icon('child', 16)}</button>
       ${n.parent ? `<button type="button" data-a="sibling" title="옆 가지 (Enter)">${icon('sibling', 16)}</button>` : ''}
       <i class="sep"></i>
+      <button type="button" data-a="focus" title="크게 보기 (한 번 누르기)">${icon('eye', 16)}</button>
       <button type="button" data-a="note" title="메모 · 자세히">${icon('memo', 16)}<span>메모</span></button>
       <button type="button" data-a="link" title="메모장의 메모 붙이기">${icon('link', 16)}</button>
       <button type="button" data-a="shot" title="스크린샷 붙이기">${icon('camera', 16)}</button>
@@ -228,6 +230,7 @@ function toolAction(a, btn) {
   if (a === 'child') addNode(n.id, { edit: true });
   else if (a === 'sibling') addNode(n.parent || n.id, { edit: true, after: n.id });
   else if (a === 'note') { openSide(true); }
+  else if (a === 'focus') focusView(n.id);
   else if (a === 'link') memoPicker();
   else if (a === 'shot') shotPicker(btn);
   else if (a === 'image') { $('file').dataset.node = n.id; $('file').click(); }
@@ -805,6 +808,72 @@ async function renderSide(focusNote = false) {
   if (focusNote) note.focus();
 }
 
+// ── 가지 크게 보기: 가지 이름, 메모, 그림, 붙인 메모, 딸린 가지를 한 화면에 크게 ──
+let focusT = 0;
+const hasStuff = (n) => Boolean(n && (n.note || (n.imgs || []).length || (n.memos || []).some((id) => memos.some((m) => m.id === id))));
+async function focusView(id) {
+  const n = byId.get(id);
+  if (!n || document.querySelector('.focus-wrap')) return;
+  closePop();
+  const linked = (n.memos || []).map((mid) => memos.find((m) => m.id === mid)).filter(Boolean);
+  const children = kids(n.id);
+  const parent = n.parent ? byId.get(n.parent) : null;
+  const wrap = document.createElement('div');
+  wrap.className = 'modal focus-wrap';
+  wrap.innerHTML = `<article class="focus" role="dialog" aria-label="가지 크게 보기" style="--b:var(--br-${Math.max(0, branchIdx(n))})">
+    <header class="fc-h">
+      <div class="fc-path">${parent ? `<button type="button" class="fc-crumb" data-go="${parent.id}">${esc(parent.text || '빈 가지')}</button>${icon('right', 12, 2.2)}` : ''}<span class="fc-dot"></span></div>
+      <button type="button" class="fc-edit" title="고치기">${icon('edit', 15)}고치기</button>
+      <button type="button" class="x" title="닫기 (Esc)">${icon('close', 16)}</button>
+    </header>
+    <div class="fc-body">
+      <h2 class="fc-title">${esc(n.text || '빈 가지')}</h2>
+      ${n.note ? `<p class="fc-note">${esc(n.note)}</p>` : ''}
+      ${(n.imgs || []).length ? `<div class="fc-imgs${n.imgs.length === 1 ? ' one' : ''}">${n.imgs.map((x, i) => `<button type="button" class="fc-img" data-i="${i}"><img data-k="${esc(x.key)}" alt=""></button>`).join('')}</div>` : ''}
+      ${linked.length ? `<section class="fc-sec"><h3>${icon('link', 14)}붙인 메모 <i>${linked.length}</i></h3>
+        ${linked.map((m) => `<div class="fc-memo">${m.name ? `<b>${esc(m.name)}</b>` : ''}
+          ${m.html ? `<div class="fc-mt rich">${sanitizeMemo(m.html)}</div>` : `<div class="fc-mt">${esc(m.text || '')}</div>`}
+          ${shotsOf(m).length ? `<div class="fc-mi">${shotsOf(m).map((x) => `<img data-k="${esc(x.key)}" alt="">`).join('')}</div>` : ''}
+          ${hostOf(m.url) ? `<a class="fc-src" href="${esc(m.url)}" target="_blank">${esc(hostOf(m.url))}</a>` : ''}</div>`).join('')}</section>` : ''}
+      ${children.length ? `<section class="fc-sec"><h3>${icon('child', 14)}딸린 가지 <i>${children.length}</i></h3>
+        <div class="fc-kids">${children.map((c) => `<button type="button" class="fc-kid" data-go="${c.id}">${esc(c.text || '빈 가지')}${hasStuff(c) ? `<span class="fc-has"></span>` : ''}</button>`).join('')}</div></section>` : ''}
+      ${!hasStuff(n) && !children.length ? '<p class="sd-empty">아직 붙은 것이 없어요. 고치기에서 메모나 그림을 붙여 보세요.</p>' : ''}
+    </div></article>`;
+  document.body.appendChild(wrap);
+  const close = (then) => {
+    wrap.classList.add('out');
+    document.removeEventListener('keydown', onKey, true);
+    setTimeout(() => { wrap.remove(); then?.(); }, 170);
+  };
+  const onKey = (e) => {
+    if (document.querySelector('.lightbox')) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  wrap.querySelector('.x').onclick = () => close();
+  wrap.onclick = (e) => { if (e.target === wrap) close(); };
+  wrap.querySelector('.fc-edit').onclick = () => close(() => { sel = n.id; renderSel(); openSide(); });
+  for (const b of wrap.querySelectorAll('[data-go]')) b.onclick = () => {
+    const go = b.dataset.go;
+    sel = go; renderSel(); ensureVisible(byId.get(go));
+    wrap.remove(); document.removeEventListener('keydown', onKey, true);
+    focusView(go);
+  };
+  for (const b of wrap.querySelectorAll('.fc-img')) b.onclick = () => viewer(n, Number(b.dataset.i));
+  const memoKeys = [...wrap.querySelectorAll('.fc-mi img')].map((x) => x.dataset.k);
+  const got = memoKeys.length ? await loadMemoImgs(memoKeys) : {};
+  for (const im of wrap.querySelectorAll('img[data-k]')) im.src = imgs.get(im.dataset.k) || got[im.dataset.k] || '';
+}
+// 붙인 메모의 꾸민 글(표·목록)을 그대로 보여 주되 위험한 건 뺀다
+function sanitizeMemo(html) {
+  const d = new DOMParser().parseFromString(String(html), 'text/html');
+  for (const el of d.querySelectorAll('script, style, iframe, object, embed, link, meta, form, input, button')) el.remove();
+  for (const el of d.body.querySelectorAll('*')) for (const a of [...el.attributes]) {
+    if (/^on/i.test(a.name) || a.name === 'style' || a.name === 'class' || a.name === 'id' || (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
+  }
+  return d.body.innerHTML;
+}
+
 // 그림 크게 보기 (PNG · JPG 로 받기)
 function viewer(n, i) {
   const list = n.imgs || [];
@@ -983,6 +1052,11 @@ function wire() {
     dragging = null;
     stage.classList.remove('panning');
     for (const el of nodesEl.querySelectorAll('.node.lift, .node.target')) el.classList.remove('lift', 'target');
+    if (d.kind === 'node' && !d.moved && e && hasStuff(byId.get(d.id))) {
+      // 한 번 누르기 = 붙은 것 크게 보기 (두 번 누르기(글 고치기)와 헷갈리지 않게 살짝 기다림)
+      clearTimeout(focusT);
+      focusT = setTimeout(() => { if (!editing && sel === d.id) focusView(d.id); }, 260);
+    }
     if (d.kind === 'pan' && !d.moved) { if (sel) { sel = ''; renderSel(); } if (sideOpen) closeSide(); }
     else if (d.kind === 'node' && d.moved) {
       undoStack.push(snapshotPending); redoStack.length = 0; syncUndo();
@@ -1001,6 +1075,7 @@ function wire() {
   stage.addEventListener('pointerup', end);
   stage.addEventListener('pointercancel', () => end(null));
   stage.addEventListener('dblclick', (e) => {
+    clearTimeout(focusT);
     const nodeEl = e.target.closest('.node');
     if (nodeEl) {
       if (e.target.closest('.n-img')) { const n = byId.get(nodeEl.dataset.id); return viewer(n, 0); }
@@ -1021,20 +1096,33 @@ function wire() {
   // 그림 끌어다 놓기: 가지 위 = 그 가지에, 빈 곳 = 새 가지
   let depth = 0;
   const hint = $('drop-hint');
-  document.addEventListener('dragenter', (e) => { if (!dragHasImage(e.dataTransfer)) return; depth++; document.body.classList.add('dropping'); });
+  // 패널 메모를 끌어 오면 ok87/memo(메모 id)가 같이 온다 → 그림이 아니라 메모로 받는다
+  const isMemo = (dt) => [...(dt?.types || [])].some((t) => t === 'ok87/memo' || t === 'ok87/writing');
+  const isWriting = (dt) => [...(dt?.types || [])].includes('ok87/writing');
+  document.addEventListener('dragenter', (e) => { if (!isMemo(e.dataTransfer) && !dragHasImage(e.dataTransfer)) return; depth++; document.body.classList.add('dropping'); });
   document.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; document.body.classList.remove('dropping'); } });
   document.addEventListener('dragover', (e) => {
-    if (!dragHasImage(e.dataTransfer)) return;
+    const memo = isMemo(e.dataTransfer);
+    if (!memo && !dragHasImage(e.dataTransfer)) return;
     e.preventDefault();
+    if (memo) e.dataTransfer.dropEffect = 'copy';
     const over = nodeAt(e.clientX, e.clientY);
     for (const el of nodesEl.querySelectorAll('.node.target')) if (el.dataset.id !== over) el.classList.remove('target');
     if (over) nodesEl.querySelector(`.node[data-id="${over}"]`)?.classList.add('target');
+    if (memo) { const w = isWriting(e.dataTransfer); hint.querySelector('span').textContent = over ? `이 가지 아래에 ${w ? '긴 글' : '메모'} 넣기` : `놓은 자리에 ${w ? '긴 글' : '메모'} 가지 만들기`; return; }
     hint.querySelector('span').textContent = over ? '이 가지에 그림 붙이기' : side.contains(e.target) && sel ? '고른 가지에 그림 붙이기' : '놓은 자리에 그림 가지 만들기';
   });
   document.addEventListener('drop', async (e) => {
     depth = 0;
     document.body.classList.remove('dropping');
     for (const el of nodesEl.querySelectorAll('.node.target')) el.classList.remove('target');
+    if (isMemo(e.dataTransfer)) {
+      e.preventDefault();
+      let over = nodeAt(e.clientX, e.clientY);
+      if (!over && side.contains(e.target) && sel) over = sel;
+      if (isWriting(e.dataTransfer)) return dropWriting(e.dataTransfer.getData('ok87/writing'), over, over ? null : toWorld(e.clientX, e.clientY));
+      return dropMemo(e.dataTransfer.getData('ok87/memo'), e.dataTransfer.getData('ok87/memo-img'), over, over ? null : toWorld(e.clientX, e.clientY));
+    }
     const list = imagesFromDrop(e.dataTransfer);
     if (!list.length) return;
     e.preventDefault();
@@ -1073,6 +1161,127 @@ function wire() {
   addEventListener('hashchange', () => location.reload());
 }
 let snapshotPending = '';
+
+// 패널 메모 → 마인드맵 가지
+//  짧은 한 줄 = 그 글이 가지 이름, 짧은 줄 몇 개 = 줄마다 가지, 긴 글·표 = 제목(첫 줄)이 가지 이름 + 나머지는 가지 메모
+//  메모에 붙은 그림은 그 가지에 그림으로 들어간다. imgKey가 있으면(그림 하나만 끌었을 때) 그 그림만.
+async function dropMemo(memoId, imgKey, overId, at) {
+  memos = await loadMemos();
+  const m = memos.find((x) => x.id === memoId);
+  if (!m) return toast('메모를 찾지 못했어요.');
+  const parentId = overId || rootOf().id; // 빈 곳에 놓으면 가운데 주제에 딸린 가지
+  const pos = (i) => (at ? { x: at.x, y: at.y + i * 46 } : null);
+  const picData = async (keys) => {
+    const got = keys.length ? await loadMemoImgs(keys) : {};
+    return keys.map((k) => ({ url: got[k], name: shotsOf(m).find((x) => x.key === k)?.name || '' })).filter((x) => x.url);
+  };
+  if (imgKey) {
+    const list = await picData([imgKey]);
+    if (!list.length) return toast('그림을 찾지 못했어요.');
+    const n = overId ? byId.get(overId) : addNode(parentId, { at, text: m.name || firstLine(m.text) || '그림' });
+    if (n) addImages(n.id, list);
+    return;
+  }
+  const text = String(m.text || '').replace(/\r/g, '').trim();
+  const lines = text.split('\n').map((x) => x.replace(/^\s*(?:[•\-*☐☑✓]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  const table = /<table/i.test(m.html || '');
+  const short = (x) => x.length <= 60;
+  const pics = shotsOf(m).map((x) => x.key);
+  let n;
+  if (!m.name && lines.length === 1 && short(lines[0])) {
+    n = addNode(parentId, { at, text: lines[0] });
+  } else if (!table && lines.length <= 12 && lines.every(short) && (m.name || lines.length > 1)) {
+    // 짧은 줄 몇 개: 제목이 있으면 제목 가지 아래에 줄마다, 없으면 놓은 곳 아래에 줄마다
+    const head = m.name ? addNode(parentId, { at, text: m.name }) : null;
+    const base = head ? head.id : parentId;
+    let first = head;
+    lines.forEach((l, i) => { const c = addNode(base, { text: l, at: head ? null : pos(i) }); if (!first) first = c; });
+    n = first;
+  } else {
+    const title = m.name || firstLine(text) || (pics.length ? '그림' : '메모');
+    n = addNode(parentId, { at, text: title });
+    // 제목이 있으면 글 전체, 없으면 첫 줄이 이름이 됐으니 나머지 (첫 줄이 잘렸거나 표면 전체)
+    const cut = !m.name && title.endsWith('…');
+    const note = m.name || table || cut ? text : text.split('\n').slice(1).join('\n').trim();
+    if (n && note) { n.note = note.slice(0, MINDMAP_NOTE_MAX); renderAll(); renderSel(); changed(); }
+  }
+  if (!n) return;
+  if (pics.length) addImages(n.id, await picData(pics.slice(0, MINDMAP_NODE_IMG_MAX)));
+  else toast('메모를 가지로 넣었어요. 메모는 패널에 그대로 남아 있어요.');
+}
+// 패널의 긴 글 → 마인드맵: 글 모양 그대로 가지로
+//  글 제목 = 큰 가지, 제목1·2·3 = 그 아래 단계 가지, 목록 칸 = 가지(들여쓴 목록은 한 단계 더),
+//  접기 블록 = 가지 + 속 글은 가지 메모, 문단·인용·표 = 그 위 가지의 메모, 그림 = 그 위 가지에 그림
+async function dropWriting(id, overId, at) {
+  const w = await loadWriting(id);
+  if (!w) return toast('긴 글을 찾지 못했어요.');
+  const box = document.createElement('div');
+  box.innerHTML = w.html || '';
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+  const root = addNode(overId || rootOf().id, { at, text: clean(w.title) || firstLine(box.innerText || box.textContent) || '긴 글' });
+  if (!root) return;
+  const notes = new Map(); // 가지 id → 메모 줄들
+  const pics = new Map(); // 가지 id → 그림
+  const addNote = (nid, t) => { if (t) { if (!notes.has(nid)) notes.set(nid, []); notes.get(nid).push(t); } };
+  const stack = [{ lv: 0, id: root.id }];
+  const cur = () => stack[stack.length - 1].id;
+  let full = false;
+  const node = (pid, text) => {
+    if (full) return null;
+    const n = addNode(pid, { text: text.slice(0, MINDMAP_TEXT_MAX) });
+    if (!n) full = true;
+    return n;
+  };
+  const list = (ul, pid) => {
+    for (const li of ul.children) {
+      if (li.tagName !== 'LI') continue;
+      const own = [...li.childNodes].filter((c) => !(c.nodeType === 1 && /^(UL|OL)$/.test(c.tagName))).map((c) => c.textContent).join(' ');
+      const n = node(pid, clean(own) || '·');
+      if (!n) return;
+      for (const sub of li.querySelectorAll(':scope > ul, :scope > ol')) list(sub, n.id);
+    }
+  };
+  const imgsIn = (el) => [...(el.tagName === 'IMG' ? [el] : el.querySelectorAll('img'))].filter((i) => /^data:image\//.test(i.src || i.getAttribute('src') || ''));
+  for (const el of box.children) {
+    const tag = el.tagName;
+    const h = /^H([1-3])$/.exec(tag);
+    for (const im of imgsIn(el)) { const k = cur(); if (!pics.has(k)) pics.set(k, []); pics.get(k).push({ url: im.getAttribute('src'), name: im.alt || '' }); }
+    if (h) {
+      const lv = Number(h[1]);
+      while (stack.length > 1 && stack[stack.length - 1].lv >= lv) stack.pop();
+      const n = node(cur(), clean(el.textContent) || '제목');
+      if (n) stack.push({ lv, id: n.id });
+    } else if (tag === 'UL' || tag === 'OL') list(el, cur());
+    else if (tag === 'DETAILS') {
+      const sum = el.querySelector('summary');
+      const n = node(cur(), clean(sum?.textContent) || '접기');
+      if (n) addNote(n.id, [...el.children].filter((c) => c !== sum).map((c) => c.innerText || c.textContent).join('\n').trim());
+    } else if (tag === 'TABLE') {
+      addNote(cur(), [...el.rows].map((r) => [...r.cells].map((c) => clean(c.textContent)).join(' | ')).join('\n'));
+    } else if (tag === 'HR') continue;
+    else {
+      const t = (el.innerText || el.textContent || '').trim();
+      if (t) addNote(cur(), tag === 'BLOCKQUOTE' ? `“${t}”` : t);
+    }
+    if (full) break;
+  }
+  for (const [nid, arr] of notes) { const n = byId.get(nid); if (n) n.note = [n.note, arr.join('\n\n')].filter(Boolean).join('\n\n').slice(0, MINDMAP_NOTE_MAX); }
+  sel = root.id;
+  renderAll(); renderSel();
+  // 메모 아이콘이 붙어 커진 가지까지 재고 나서, 딸린 가지들이 겹치지 않게 펴 준다
+  for (const n of [...subtree(root.id)].reverse()) settle(n, false);
+  renderAll(); renderSel(); changed();
+  for (const [nid, list2] of pics) await addImages(nid, list2.slice(0, MINDMAP_NODE_IMG_MAX));
+  setTimeout(() => ensureVisible(root), 400);
+  toast(full ? `가지가 ${MINDMAP_NODE_MAX}개가 넘어 일부만 넣었어요.` : '긴 글을 가지로 넣었어요. 글은 그대로 남아 있어요.');
+}
+function firstLine(t) {
+  const l = String(t || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
+  if (l.length <= 40) return l;
+  // 긴 줄은 첫 문장까지(짧으면), 아니면 앞부분만
+  const sent = /^.{6,40}?[.?!。](?=\s|$)/.exec(l)?.[0];
+  return sent ? `${sent.replace(/[.。]$/, '')}…` : `${l.slice(0, 28).trim()}…`;
+}
 
 function onKey(e) {
   if (e.isComposing || editing) return;

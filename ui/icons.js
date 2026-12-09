@@ -19,6 +19,7 @@ const P = {
   todo: '<rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="m8.5 12.2 2.4 2.4 4.6-4.9"/>',
   habits: '<path d="M12 3.2c.9 3.3 5.2 5.3 5.2 9.9a5.2 5.2 0 0 1-10.4 0c0-2.4 1.3-4 2.4-5 .3 1.6 1.1 2.6 2.1 2.6-.1-2.8.7-5.2.7-7.5z"/>',
   schedule: '<rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  ledger: '<rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M16 14.5h1.5"/><path d="M6.5 6l9-2.5 1 2.5"/>',
   dday: '<path d="M5.5 21V4.5"/><path d="M5.5 4.5h11.5l-2.4 4.2 2.4 4.3H5.5"/>',
   packing: '<path d="M6.5 10a5.5 5.5 0 0 1 11 0v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z"/><path d="M9.5 5V4a2.5 2.5 0 0 1 5 0v1M9.5 14.5h5"/>',
   tabs: '<rect x="3" y="7.5" width="13.5" height="13" rx="3"/><path d="M7.5 3.5h9a4 4 0 0 1 4 4v9"/>',

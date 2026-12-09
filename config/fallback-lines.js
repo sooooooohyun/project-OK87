@@ -124,3 +124,22 @@ export const FOCUS_LINES = {
   block: '……',
   start: '집중 모드 개시. 저는 데이터 정리를 하겠습니다.'
 };
+
+// 가계부 (AI 없이). 예산 넘으면 잔소리 — 걱정하는 티는 끝까지 안 낸다
+export const LEDGER_LINES = {
+  ask: (text, amt) => `${text} ${amt}. 가계부에 기억할까요, 아니면 메모로 기억할까요?`,
+  saved: (text, amt, cat, total) => `${text} ${amt}, ${cat}${((cat.charCodeAt(cat.length - 1) - 0xac00) % 28 || 0) > 0 && (cat.charCodeAt(cat.length - 1) - 0xac00) % 28 !== 8 ? '으로' : '로'} 기록했습니다. 이번 달 지출은 ${total}입니다.`,
+  left: (amt) => `예산까지 ${amt} 남았습니다.`,
+  warn: (pct, amt) => `예산의 ${pct}%를 썼습니다. 남은 돈은 ${amt}. …지갑 상태를 점검하시기 바랍니다.`,
+  over: [
+    (amt) => `이번 달 예산을 ${amt} 넘었습니다. …제 계산은 틀리지 않았습니다. 지갑이 우는 소리가 들립니다.`,
+    (amt) => `예산 초과 ${amt}. 이것은 잔소리가 아니라 시스템 알림입니다. …정말입니다.`,
+    (amt) => `예산을 ${amt} 넘었습니다. 다음 커피는 제가 대신 마신 것으로 하겠습니다. 로봇이라 못 마시지만.`,
+    (amt) => `또 쓰셨습니다. 초과 ${amt}. …걱정해서 하는 말 아닙니다. 설정값입니다.`,
+    (amt) => `경고. 예산 ${amt} 초과. 이번 달 남은 날은 전기만 드시는 걸 권장합니다. 저처럼.`
+  ],
+  month: (total, top, budget) => `이번 달 지출은 ${total}입니다.${top ? ` 많이 쓴 곳은 ${top}.` : ''}${budget ? ` 예산은 ${budget}입니다.` : ''}`,
+  trip: (title, spent, rest) => `${title} 지출은 지금까지 ${spent}입니다.${rest ? ` ${rest}.` : ''}`,
+  skip: '확인. 기록하지 않았습니다.',
+  fail: '기록하지 못했습니다. 금액을 다시 확인하십시오.'
+};

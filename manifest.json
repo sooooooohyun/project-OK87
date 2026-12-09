@@ -94,6 +94,16 @@
     },
     {
       "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content/bluelight.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
         "https://mail.google.com/*",
         "https://mail.naver.com/*"
       ],
@@ -112,6 +122,7 @@
         "modules/date-utils.js",
         "modules/limiter/store.js",
         "modules/pet/store.js",
+        "modules/pet/kindness.js",
         "config/fallback-lines.js"
       ],
       "matches": [

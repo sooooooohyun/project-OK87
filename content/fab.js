@@ -51,6 +51,9 @@
       .menu button:hover { background:#f0f3f9; color:#172238; }
       .menu button:active { transform: scale(.9); transition-duration:.08s; }
       .menu button.on { background:#e4e9f3; color:#172238; }
+      .menu button.warm { background:#fff1e3; color:#b4581b; }
+      .menu button.warm svg { animation: glow .5s cubic-bezier(.32,.72,0,1); }
+      @keyframes glow { from { transform: translateY(3px) scale(.85); opacity:.4; } to { transform:none; opacity:1; } }
       .menu button.close { width:26px; height:26px; color:#7b90bb; }
       .menu button.close svg { width:14px; height:14px; }
       /* 빠른 기능 줄: 남색 아이콘 */
@@ -294,9 +297,10 @@
     count: '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>',
     pick: '<path d="m13.5 6.5 4 4"/><path d="M16.2 3.8a2.3 2.3 0 0 1 3.3 0l.7.7a2.3 2.3 0 0 1 0 3.3l-2.6 2.6-4-4z"/><path d="M13.8 8.2 5.5 16.5 4.5 19.5l3-1 8.3-8.3"/>',
     hl: '<path d="m9 11-5 5v3.5h3.5l5-5"/><path d="m9 11 6.5-6.5a2.1 2.1 0 0 1 3 0l1 1a2.1 2.1 0 0 1 0 3L13 15z"/><path d="M14 20.5h6"/>',
+    blue: '<path d="M12 2.8v2.4M4.9 6.4l1.6 1.6M19.1 6.4l-1.6 1.6M2.8 15h18.4"/><path d="M7 15a5 5 0 0 1 10 0"/><path d="M6.5 19h11M9.5 22h5"/>',
     free: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"/><path d="M12 15v2"/>'
   };
-  const PAGE_ACTS = [['shot', '스크린샷 메모: 화면 일부를 잘라 메모에 담기'], ['pick', '색 추출: 화면에서 색을 찍으면 HEX 복사'], ['sum', 'AI로 이 페이지 요약'], ['later', '나중에 읽기에 넣기'], ['free', '드래그 프리: 이 사이트의 드래그·복사·우클릭 막힘 풀기 (다음에도 기억)']];
+  const PAGE_ACTS = [['shot', '스크린샷 메모: 화면 일부를 잘라 메모에 담기'], ['pick', '색 추출: 화면에서 색을 찍으면 HEX 복사'], ['sum', 'AI로 이 페이지 요약'], ['later', '나중에 읽기에 넣기'], ['free', '드래그 프리: 이 사이트의 드래그·복사·우클릭 막힘 풀기 (다음에도 기억)'], ['blue', '블루라이트 차단: 화면을 따뜻한 색으로 (모든 사이트)']];
   const SEL_ACTS = [['memo', '고른 글을 메모에 저장'], ['hl', '형광펜 칠하기 (다시 와도 남아요)'], ['trans', '뜻 찾기 / 번역'], ['count', '글자 수 세기']];
   let selText = '';
   let quickMode = '';
@@ -316,7 +320,11 @@
   function markFree() {
     const b = quick.querySelector('[data-q="free"]');
     if (b) { b.classList.toggle('on', freeOn); b.setAttribute('aria-pressed', String(freeOn)); }
+    const bb = quick.querySelector('[data-q="blue"]');
+    const blueOn = Boolean(window.__ok87Blue?.active?.());
+    if (bb) { bb.classList.toggle('on', blueOn); bb.classList.toggle('warm', blueOn); bb.setAttribute('aria-pressed', String(blueOn)); }
   }
+  chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.blueLight) setTimeout(markFree, 30); });
   async function loadFree() {
     const { dragFree } = await chrome.storage.local.get('dragFree');
     freeOn = (dragFree?.sites || []).includes(siteHost);
@@ -392,6 +400,11 @@
     if (q === 'free') {
       const on = await toggleFree();
       say(on ? '이 사이트의 드래그·복사·우클릭을 풀었어요. 다음에 와도 풀려 있어요.' : '이 사이트를 원래대로 돌렸어요.', 3200);
+      return;
+    }
+    if (q === 'blue') {
+      const r = await send({ type: 'CHOICE', action: 'bluelight:toggle' });
+      say(r?.reply ? r.reply.split(/(?<=요\.)\s/)[0] : '바꾸지 못했어요.', 2600);
       return;
     }
     if (q === 'pick') { pickColor(); return; } // 스포이드는 누른 그 순간에 열어야 해서 기다리지 않고 바로

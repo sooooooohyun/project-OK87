@@ -210,3 +210,48 @@ body.side-on #zoom { right: 346px; }
 #toast button { padding: 0; border: none; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; opacity: .8; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ── 가지 크게 보기 ── */
+.focus-wrap { place-items: center; padding: 4vh 16px; background: rgba(15, 22, 38, .4); backdrop-filter: blur(3px); }
+.focus { position: relative; width: min(820px, 94vw); max-height: 88vh; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--r-lg); box-shadow: var(--sh-pop); overflow: hidden; animation: focus-in 460ms var(--spring) both; }
+.focus::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: var(--b, var(--accent)); }
+.focus-wrap.out .focus { transform: scale(.98); opacity: 0; transition: transform 170ms var(--ease), opacity 170ms var(--ease); }
+@keyframes focus-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+.fc-h { display: flex; align-items: center; gap: 8px; padding: 14px 12px 6px 24px; }
+.fc-path { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; color: var(--faint); }
+.fc-crumb { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 26px; padding: 0 8px; border: none; border-radius: var(--r-sm); background: transparent; color: var(--mute); font: inherit; font-size: 12px; cursor: pointer; }
+.fc-crumb:hover { background: var(--hover); color: var(--ink); }
+.fc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--b, var(--accent)); margin-left: 4px; }
+.fc-edit { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface); color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 160ms var(--ease); }
+.fc-edit:hover { background: var(--hover); color: var(--ink); }
+.fc-body { overflow-y: auto; padding: 6px 28px 28px; display: flex; flex-direction: column; gap: 20px; }
+html:root .focus .fc-title { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 700; letter-spacing: -.4px; color: var(--ink); overflow-wrap: anywhere; }
+.fc-note { margin: 0; font-size: 15px; line-height: 1.75; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fc-imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.fc-imgs.one { grid-template-columns: 1fr; }
+.fc-img { display: block; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--hover); overflow: hidden; cursor: zoom-in;
+  animation: up-in 380ms var(--spring) both; transition: transform 260ms var(--spring), box-shadow 200ms var(--ease); }
+.fc-img:hover { transform: translateY(-2px); box-shadow: var(--sh-pop); }
+.fc-img img { display: block; width: 100%; max-height: 260px; object-fit: cover; }
+.fc-imgs.one .fc-img img { max-height: 56vh; object-fit: contain; }
+.fc-sec { display: flex; flex-direction: column; gap: 10px; }
+.fc-sec h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.fc-sec h3 i { font-style: normal; color: var(--faint); }
+.fc-memo { padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2, var(--surface)); display: flex; flex-direction: column; gap: 8px; animation: up-in 380ms var(--spring) both; }
+.fc-memo > b { font-size: 14.5px; font-weight: 650; color: var(--ink); }
+.fc-mt { font-size: 14px; line-height: 1.7; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fc-mt.rich { white-space: normal; }
+.fc-mt.rich p, .fc-mt.rich ul, .fc-mt.rich ol { margin: 0 0 6px; }
+.fc-mt table { border-collapse: collapse; margin: 4px 0; font-size: 13px; }
+.fc-mt td, .fc-mt th { border: 1px solid var(--line-2); padding: 6px 10px; color: var(--ink); background: transparent; }
+.fc-mt img { max-width: 100%; border-radius: var(--r-sm); }
+.fc-mi { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.fc-mi img { width: 100%; max-height: 200px; object-fit: cover; border-radius: var(--r-sm); background: var(--hover); }
+.fc-src { align-self: flex-start; font-size: 11.5px; color: var(--mute); text-decoration: none; } .fc-src:hover { text-decoration: underline; }
+.fc-kids { display: flex; flex-wrap: wrap; gap: 6px; }
+.fc-kid { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  color: var(--ink); font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 160ms var(--ease), transform 260ms var(--spring); }
+.fc-kid:hover { background: var(--accent-soft); transform: translateY(-1px); }
+.fc-has { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+@media (prefers-reduced-motion: reduce) { .focus, .fc-img, .fc-memo { animation: none; } }

@@ -43,6 +43,29 @@
     .theme-seg button { min-height: 30px; border: none !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; margin: 0 !important; }
     .theme-seg button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     .theme-seg button.on { background: var(--surface) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(23, 34, 56, .06); }
+    /* 블루라이트 차단: 스위치 + 세기 막대(차가운 흰색 → 따뜻한 색) + 예약 */
+    .bl { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .bl-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+    .bl-title svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--accent-text); transition: color 400ms var(--ease); }
+    .bl.on .bl-title svg { color: #d0731f; }
+    .bl-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
+    .bl-k { color: var(--mute); font-size: 12px; flex: none; }
+    #bl-level-v { min-width: 3.2em; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+    #bl-level { flex: 1; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 999px; margin: 0; cursor: pointer;
+      background: linear-gradient(90deg, #e8eefb 0%, #ffd9b0 55%, #ffab5e 100%); box-shadow: inset 0 0 0 1px rgba(23, 34, 56, .08); }
+    #bl-level::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--accent, #3b5287);
+      box-shadow: 0 1px 3px rgba(16, 26, 52, .25); transition: transform 260ms var(--spring-pop, cubic-bezier(.34, 1.56, .64, 1)); }
+    #bl-level:active::-webkit-slider-thumb { transform: scale(1.18); }
+    #bl-level:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 4px; }
+    .bl-preview { position: relative; height: 34px; border-radius: 10px; overflow: hidden; margin: 0 0 8px; border: 1px solid var(--line);
+      background: linear-gradient(90deg, #ffffff 0 34%, #3b5287 34% 67%, #172238 67%); }
+    .bl-preview i { position: absolute; inset: 0; background: rgb(255, 146, 48); mix-blend-mode: multiply; opacity: var(--a, .32); transition: opacity 500ms var(--ease); }
+    .bl-preview span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 11.5px; font-weight: 600; color: #172238; }
+    .bl-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; line-height: 1.6; }
+    .bl-auto input[type=time] { width: 9em; }
+    .bl-auto.off input[type=time] { opacity: .45; }
+    #bl-state { margin: 6px 0 0; min-height: 1.5em; transition: color 300ms var(--ease); }
+    .bl.on #bl-state { color: #b4581b; }
     /* 크롬 알림: 큰 스위치 + 미리보기 카드 */
     .nt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .nt-head .note { margin: 0; }
@@ -119,6 +142,23 @@
       <button type="button" data-t="auto"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg>자동</button>
     </div>
     <label class="theme-page"><input id="page-dark" type="checkbox"> 웹페이지도 모두 어둡게 (사진·영상은 그대로)</label>
+    <div class="bl" id="bluelight">
+      <div class="nt-head">
+        <div>
+          <b class="bl-title"><svg viewBox="0 0 24 24"><path d="M12 2.8v2.4M4.9 6.4l1.6 1.6M19.1 6.4l-1.6 1.6M2.8 15h18.4"/><path d="M7 15a5 5 0 0 1 10 0"/><path d="M6.5 19h11M9.5 22h5"/></svg>블루라이트 차단</b>
+          <p class="note">화면에 따뜻한 색을 살짝 씌워 밤에 눈이 덜 피곤해요. 웹페이지와 Ok87 화면(긴 글·마인드맵 포함) 전부에 적용돼요.</p>
+        </div>
+        <label class="nt-switch" title="블루라이트 차단 켜기"><input id="bl-on" type="checkbox"><span></span></label>
+      </div>
+      <div class="bl-row">
+        <span class="bl-k">세기</span>
+        <input id="bl-level" type="range" min="5" max="90" step="1" aria-label="블루라이트 차단 세기">
+        <output id="bl-level-v">40%</output>
+      </div>
+      <div class="bl-preview" aria-hidden="true"><i></i><span>미리 보기</span></div>
+      <label class="bl-auto"><input id="bl-auto" type="checkbox"> 매일 <input id="bl-from" type="time"> 부터 <input id="bl-to" type="time"> 까지 저절로 켜기</label>
+      <p id="bl-state" class="note"></p>
+    </div>
   </section>
 
   <section>

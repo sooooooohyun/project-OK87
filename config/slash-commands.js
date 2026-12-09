@@ -12,6 +12,7 @@ export const SLASH_COMMANDS = [
   { g: '계획', icon: '🔥', ic: 'habits', names: ['습관', 'habit'], hint: '/습관 물 마시기', desc: '습관 체크에 추가 (그냥 /습관 은 카드 열기)' },
   { g: '계획', icon: '📈', ic: 'report', names: ['리포트', '오늘리포트', '오늘의리포트', 'report'], hint: '/리포트', desc: '오늘 집중 시간 · 끝낸 할 일 · 많이 간 사이트' },
   { g: '계획', icon: '🕘', ic: 'report', names: ['패턴', '내패턴', '사용패턴', 'pattern'], hint: '/패턴', desc: '요즘 주로 쓰는 시간 · 공부 시간 · 자주 쓰는 기능' },
+  { g: '계획', icon: '💰', ic: 'ledger', names: ['가계부', '지출', 'ledger', 'money'], hint: '/가계부 점심 9000', desc: '가계부에 바로 기록 (그냥 /가계부 는 이번 달 합계)' },
   { g: '계획', icon: '🎒', ic: 'packing', names: ['준비물', 'pack'], hint: '/준비물', desc: '준비물 체크 열기' },
   // 공부
   { g: '공부', icon: '🍅', ic: 'pomodoro', names: ['포모', '포모도로', '뽀모', '뽀모도로', 'pomodoro'], hint: '/포모 영어 숙제', desc: '25분 집중 시작' },
@@ -49,6 +50,7 @@ export const SLASH_COMMANDS = [
   { g: '화면', icon: '☀️', ic: 'sun', names: ['라이트', '밝게', '일반모드', 'light'], hint: '/라이트', desc: '밝은 모드로 돌아가기' },
   { g: '화면', icon: '🌗', ic: 'contrast', names: ['자동테마', '테마자동', 'auto'], hint: '/자동테마', desc: '컴퓨터 설정 따라 밝기 바꾸기' },
   { g: '화면', icon: '🌚', ic: 'moon', names: ['페이지다크', 'pagedark'], hint: '/페이지다크 끄기', desc: '이 사이트만 어둡게 / 원래대로' },
+  { g: '화면', icon: '🌅', ic: 'sun', names: ['블루라이트', '블루라이트차단', '눈보호', '야간조명', 'bluelight', 'nightlight'], hint: '/블루라이트 40', desc: '블루라이트 차단: 화면을 따뜻한 색으로 (/블루라이트 60, /블루라이트 예약 21:00-07:00, /블루라이트 끄기)' },
   { g: '화면', icon: '🔓', ic: 'dragfree', names: ['드래그프리', '드래그', '복사풀기', '우클릭', 'dragfree', 'free'], hint: '/드래그프리', desc: '이 사이트의 드래그·복사·우클릭 막힘 풀기 (기억, /드래그프리 끄기)' },
   { g: '화면', icon: '📰', ic: 'reader', names: ['읽기모드', '읽기', '본문', 'reader'], hint: '/읽기모드', desc: '지금 페이지를 본문만 깨끗하게 (한 번 더 쓰면 끄기)' },
   // 정리
@@ -83,7 +85,7 @@ export const FEATURE_WORDS = {
   cite: ['출처', 'cite'], units: ['단위변환', '단위', 'unit'], dday: ['디데이', 'd-day', 'dday'], volume: ['볼륨', '탭볼륨', 'volume'],
   color: ['색추출', '스포이드', '색', 'color'], highlights: ['형광펜', '하이라이트', 'highlight'],
   clipboard: ['클립보드', '복사기록', 'clipboard'], report: ['리포트', '오늘의리포트', 'report'],
-  mindmap: ['마인드맵', '마맵', 'mindmap'], dragfree: ['드래그프리', '드래그', 'dragfree'], mail: ['메일', '메일묶음', '이메일', 'mail']
+  mindmap: ['마인드맵', '마맵', 'mindmap'], dragfree: ['드래그프리', '드래그', 'dragfree'], mail: ['메일', '메일묶음', '이메일', 'mail'], ledger: ['가계부', '지출', '용돈', 'ledger']
 };
 export function featureFromWord(word) {
   const w = String(word || '').replace(/\s+/g, '').toLowerCase();

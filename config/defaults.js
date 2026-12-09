@@ -19,7 +19,7 @@ export const FEATURES = [
   'todo', 'schedule', 'limiter', 'weather', 'pomodoro', 'memo', 'packing', 'tabs', 'bookmarks',
   'sessions', 'readlater', 'exchange', 'dictionary', 'downloads', 'habits', 'timer',
   'vocab', 'calc', 'wrongnote', 'studylog', 'charcount', 'cite', 'units', 'dday', 'volume',
-  'color', 'highlights', 'clipboard', 'report', 'mindmap', 'mail'
+  'color', 'highlights', 'clipboard', 'report', 'mindmap', 'mail', 'ledger'
 ];
 
 // Gmail 정리: 최근 며칠 받은편지함을 몇 통까지 볼지, AI에 넘길 최대 개수, 자동 정리 간격(분), 광고 라벨 이름
