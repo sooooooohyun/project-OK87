@@ -1,8 +1,8 @@
 // 서비스 워커: 메시지 허브, 패널 상태 관리
 import { ledgerAction } from './ledger-actions.js';
-import { DEFAULT_SETTINGS, FEATURES, POMODORO_WORK_MINUTES, FOCUS_BLOCK_SITES } from '../config/defaults.js';
+import { DEFAULT_SETTINGS, FEATURES, POMODORO_WORK_MINUTES, FOCUS_BLOCK_SITES, TALK_HISTORY_LINES, TALK_HISTORY_CHARS } from '../config/defaults.js';
 import { getSettings } from '../config/settings.js';
-import { callAI, testKey, summarizePage } from './ai.js';
+import { callAI, callTalk, testKey, summarizePage } from './ai.js';
 import { localAnswer } from './local-intents.js';
 import { initScheduler, clearSpeech, speak, handleChoice, pastSummary } from './scheduler.js';
 import { initNotify, notify } from './notify.js';
@@ -27,9 +27,13 @@ import { studyAction, saveVocab } from './study-actions.js';
 import { deviceAction } from './device-actions.js';
 import { downloadFind } from './download-actions.js';
 import { draftPlan, planChoice } from './focus-plan.js';
+import { ytGateAction } from './yt-gate.js';
+import { limitAction } from './limit-off.js';
 import { todoAction } from './todo-actions.js';
 import { namedDateAction, initNamedDates } from './named-dates.js';
 import { repeatAlarmAction, initRepeatAlarms } from './repeat-alarm.js';
+import { siteOpenAction, initSiteOpen, loadUserSites } from './site-open.js';
+import { activeAction, pomoChoice } from './active-off.js';
 import { watchDraft, watchChoice, initWatch } from './watch.js';
 import { initVolume, getVolume, setVolume, setMuted, resetVolume } from '../modules/volume/service.js';
 import { matchSite, loadLimits } from '../modules/limiter/store.js';
@@ -44,6 +48,7 @@ import { addHighlight, removeHighlight, highlightsToMemo } from '../modules/high
 import { addColor } from '../modules/color/store.js';
 import { todayReport, reportLine } from '../modules/report/report.js';
 import { mailMessage } from './mail.js';
+import { syncMessage } from './sync.js';
 import { initPatterns, notePatternUse, notePatternMsg, patternForAI, patternSpeech, patternChoice } from './patterns.js';
 import { activeTab } from '../modules/ui.js';
 import { initCleanup } from './cleanup.js';
@@ -233,6 +238,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 async function handleMessage(msg, sender) {
+  if (String(msg?.type).startsWith('SYNC_')) return syncMessage(msg); // 구글 계정 동기화 (background/sync.js)
   if (String(msg?.type).startsWith('MAIL_')) return mailMessage(msg); // 메일 묶음·Gmail 정리 (background/mail.js)
   if (String(msg?.type).startsWith('TTS_')) return ttsMessage(msg, sender); // 읽어 주기 소리 (background/read-aloud.js)
   notePatternMsg(msg.type); // 사용 패턴: 페이지 버튼 등으로 쓴 기능도 센다
@@ -400,6 +406,22 @@ async function handleMessage(msg, sender) {
       return { ok: Boolean(await highlightsToMemo(sender.tab?.url || '')) };
     case 'COLOR_SAVE':
       return { ok: await addColor(msg.hex) };
+    case 'TALK': {
+      // 대화 모드 (또는 명령 모드에서 맨 앞 ?): 규칙 해석·기능 실행 없이 AI와 자유 대화
+      const text = String(msg.text || '').trim();
+      const ka = await chatAffection(text).catch(() => null); // 호감도·욕설 거르기는 명령 모드와 같다
+      if (ka?.rude) return { ok: true, local: true, data: { intent: 'chat', reply: RUDE_REPLY, todos: [], schedules: [], limits: [], actions: [] } };
+      const settings = await getSettings();
+      if (!settings.apiKey) return { ok: true, local: true, data: { intent: 'chat', todos: [], schedules: [], limits: [], actions: [],
+        reply: '대화 모드는 AI 키가 있어야 합니다. 설정에서 키를 등록하시거나 명령 모드로 바꾸십시오.' } };
+      // 흐름을 잇도록 최근 대화 몇 줄만 같이 보낸다 (패널이 방금 넣은 이번 말은 뺀다)
+      const { chatLog = [], weather } = await chrome.storage.local.get(['chatLog', 'weather']);
+      const log = Array.isArray(chatLog) ? chatLog.slice() : [];
+      if (log.length && log[log.length - 1].who === 'user') log.pop();
+      const history = log.slice(-TALK_HISTORY_LINES).map((m) => ({ who: m.who === 'user' ? 'user' : 'bot',
+        text: String(m.text || '').replace(/^[?？]\s*/, '').slice(0, TALK_HISTORY_CHARS) })).filter((m) => m.text);
+      return aiThinking(() => callTalk({ apiKey: settings.apiKey, userText: text, history, weather: weather || null }), { tellShimeji: true });
+    }
     case 'CHAT': {
       // "좀 더 생각해 봐", "못 알아듣네", "답답해" → 방금 한 부탁을 AI에게 다시 (규칙으로 답한 게 틀렸을 때)
       const esc = await escalateToAI(String(msg.text || ''));
@@ -419,7 +441,7 @@ async function handleMessage(msg, sender) {
       }
       const settings = await getSettings();
       const activeModules = FEATURES; // AI는 모든 기능을 쓸 수 있다 (패널 카드 고정과 상관없음)
-      const { todos, schedules, weather, pomodoro, pendingAsk, namedDates, ndateAsk } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'pomodoro', 'pendingAsk', 'namedDates', 'ndateAsk']);
+      const { todos, schedules, weather, pomodoro, pendingAsk, namedDates, ndateAsk, siteOpenAsk, lastDone } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'pomodoro', 'pendingAsk', 'namedDates', 'ndateAsk', 'siteOpenAsk', 'lastDone']);
       const ctx = {
         activeModules,
         todos: Array.isArray(todos) ? todos : [],
@@ -427,7 +449,10 @@ async function handleMessage(msg, sender) {
         limits: await loadLimits(),
         weather: weather || null,
         namedDates: Array.isArray(namedDates) ? namedDates : [],
-        ndateAsk: ndateAsk || null
+        ndateAsk: ndateAsk || null,
+        siteOpenAsk: siteOpenAsk || null, // 모르는 사이트라 주소를 되물은 예약 (한 마디 동안)
+        userSites: await loadUserSites().catch(() => []), // 채팅으로 등록한 사이트
+        lastDone: lastDone || null // 바로 전에 넣은 일 ("방금 넣은 거 할 일에도")
       };
       // 1) 기본 질문은 코드로 바로 답한다 (AI 사용 안 함, 키 없어도 됨)
       const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
@@ -435,6 +460,7 @@ async function handleMessage(msg, sender) {
       // 되묻기 기억은 다음 한 마디까지만 (답했든 딴말했든 지운다)
       if (pendingAsk) await chrome.storage.local.remove('pendingAsk');
       if (ndateAsk) await chrome.storage.local.remove('ndateAsk'); // "생신이 언제입니까" 되묻기도 한 마디까지만
+      if (siteOpenAsk) await chrome.storage.local.remove('siteOpenAsk'); // 사이트 주소 되묻기도 한 마디까지만 (주소를 받으면 action이 먼저 읽어 둠)
       if (local?.parts) {
         // 한 문장에 여러 가지: 조각마다 실행하고 답을 합친다
         const done = [];
@@ -445,13 +471,16 @@ async function handleMessage(msg, sender) {
         const main = done.find((p) => p.intent !== 'chat');
         if (main) local.intent = main.intent;
         delete local.parts;
+        await rememberLast(local);
         return { ok: true, data: local, local: true };
       }
-      if (local) return { ok: true, data: await runLocalActions(local), local: true };
+      if (local) { const data = await runLocalActions(local); await rememberLast(data); return { ok: true, data, local: true }; }
       // 2) 나머지만 AI에게
       const { condition } = await chrome.storage.local.get('condition');
       const patterns = await patternForAI().catch(() => ''); // 사용 패턴 요약 몇 줄 (꺼져 있거나 아직 모자라면 '')
-      return aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns }), { tellShimeji: true });
+      const ai = await aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns }), { tellShimeji: true });
+      await rememberLast(ai?.data).catch(() => {});
+      return ai;
     }
     case 'GET_WEATHER':
       return { ok: true, weather: await getWeather({ force: Boolean(msg.force) }) };
@@ -497,6 +526,10 @@ async function handleMessage(msg, sender) {
       if (String(msg.action || '').startsWith('todo:')) return { ok: true, ...((await todoAction(String(msg.action))) || { reply: '' }) };
       if (String(msg.action || '').startsWith('watch:')) return { ok: true, ...(await watchChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('focusplan:')) return { ok: true, ...(await planChoice(String(msg.action))) };
+      if (String(msg.action || '').startsWith('ytgate:')) return { ok: true, ...((await ytGateAction(String(msg.action))) || { reply: '' }) };
+      if (String(msg.action || '').startsWith('limit:')) return { ok: true, ...((await limitAction(String(msg.action))) || { reply: '' }) };
+      if (/^(active|recent):/.test(String(msg.action || ''))) return { ok: true, ...((await activeAction(String(msg.action))) || { reply: '' }) };
+      if (String(msg.action || '').startsWith('pomo:')) return { ok: true, ...(await pomoChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('ledger:')) return { ok: true, ...(await ledgerAction(String(msg.action))) };
       return { ok: true, ...(await handleChoice(String(msg.action || ''))) };
     case 'POMODORO_START':
@@ -610,6 +643,17 @@ async function handleMessage(msg, sender) {
   }
 }
 
+// 방금 넣은 할 일·일정을 적어 둔다 → "방금 넣은 거 일정에도 넣어 줘"가 가리킬 수 있게 (local-intents.js refIntent)
+async function rememberLast(data) {
+  const sc = Array.isArray(data?.schedules) ? data.schedules.find((x) => x?.title && x.type === 'date') : null;
+  const td = Array.isArray(data?.todos) ? data.todos.find((x) => x?.text) : null;
+  if (sc) await chrome.storage.local.set({ lastDone: { kind: 'schedule', title: sc.title, date: sc.date, start: sc.start || '', end: sc.end || '', at: Date.now() } });
+  else if (td) {
+    const m = /^(.*?)\s*\(~(\d{2}:\d{2})\)$/.exec(td.text);
+    await chrome.storage.local.set({ lastDone: { kind: 'todo', title: m ? m[1] : td.text, date: td.date || todayStr(), start: td.time || '', end: m ? m[2] : '', at: Date.now() } });
+  }
+}
+
 // 코드로 바로 답한 말(local-intents)에 붙은 동작을 실제로 한다. 데이터를 바꾸는 일은 여기서만 (local-intents는 말만 정한다)
 async function runLocalActions(local) {
   const has = (a) => local.actions.includes(a);
@@ -651,6 +695,18 @@ async function runLocalActions(local) {
     if (r.choices) local.choices = r.choices;
   }
   if (has('focusplan:off')) local.reply = (await planChoice('focusplan:off')).reply;
+  // 집중 중 유튜브 분류 ("강의만 볼래", "이 채널은 허용") → background/yt-gate.js
+  const ytAct = local.actions.find((a) => a.startsWith('ytgate:'));
+  if (ytAct) {
+    const r = await ytGateAction(ytAct);
+    if (r) { local.reply = r.reply; if (r.choices) local.choices = r.choices; }
+  }
+  // 사이트 시간 제한 지우기·오늘만 풀기 ("유튜브 120분 제한 없애줘") → background/limit-off.js
+  const limAct = local.actions.find((a) => a.startsWith('limit:'));
+  if (limAct) {
+    const r = await limitAction(limAct);
+    if (r) { local.reply = r.reply; if (r.choices) local.choices = r.choices; if (r.open) local.intent = r.open; }
+  }
   // 기억해 둘 날 (생일·기념일): 저장·목록·지우기 확인·되묻기
   for (const a of local.actions.filter((x) => x.startsWith('ndate:'))) {
     const r = await namedDateAction(a);
@@ -660,6 +716,11 @@ async function runLocalActions(local) {
   for (const a of local.actions.filter((x) => x.startsWith('repalarm:'))) {
     const r = await repeatAlarmAction(a);
     if (r) local.reply = r.reply;
+  }
+  // 정한 시각에 사이트 탭 열기 · 사이트 등록 · 예약 목록/취소 (background/site-open.js)
+  for (const a of local.actions.filter((x) => x.startsWith('siteopen:'))) {
+    const r = await siteOpenAction(a);
+    if (r) local.reply = [local.reply, r.reply].filter(Boolean).join('\n');
   }
   // 할 일 끝내기 ("장보기 다 했어"). 지우기는 확인 카드 → CHOICE todo:del:
   for (const a of local.actions.filter((x) => x.startsWith('todo:done:'))) {
@@ -695,7 +756,10 @@ async function runLocalActions(local) {
     await startPomodoro(task, min);
     local.reply = POMODORO_LINES.started(task, min);
   }
-  if (has('pomodoro:stop')) await stopPomodoro();
+  if (has('pomodoro:stop')) local.reply = (await pomoChoice('pomo:stop')).reply;
+  // 한꺼번에 끄기·지우기: 목록 + 확인 버튼만 (끄고 지우는 건 버튼을 누른 뒤)
+  const bulkAct = local.actions.find((a) => a === 'active:list' || a === 'recent:list');
+  if (bulkAct) { const r = await activeAction(bulkAct); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
   const allowAct = arg('focus:allow:');
   if (allowAct != null) local.reply = await allowSite(allowAct);
   if (has('pet:feed')) {
@@ -817,6 +881,7 @@ initNotify(async (action) => {
 initPatterns(); // 사용 패턴 기록 (같은 1분 알람)
 initVolume(); // 닫힌 탭의 볼륨 기록 지우기
 initRepeatAlarms();
+initSiteOpen(); // 정한 시각에 사이트 탭 열기
 initNamedDates();
 initWatch(); // 조건 알림 (비 오면, 영하면, 예산 넘으면)
 

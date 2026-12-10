@@ -6,7 +6,7 @@ Ok87 작업 유형별 절차 모음이다. 해당 작업을 할 때 그 절의 �
 |---|---|
 | [add-module](#add-module) | Ok87 확장 프로그램에 새 기능 모듈(투두, 메모, 날씨, 탭 정리 등)을 추가하거나 기존 모듈 구조를 바꿀 때 사용한다. |
 | [add-ai-feature](#add-ai-feature) | Gemini를 호출하는 기능(대화, 일정 추출, 요약, 탭·북마크 분류 등)을 만들거나 AI 응답 스키마, 프롬프트, 폴백을 수정할 때 사용한다. |
-| [connect-images](#connect-images) | assets 폴더의 이미지(아이콘, 사이드패널 초상화 body/face/prop, 시메지 스프라이트 시트)를 코드에 연결하거나 파일명·프레임 수를 바꿀 때 사용한다. |
+| [connect-images](#connect-images) | 원본 폴더의 PNG 그림을 WebP로 바꿔 assets에 영어 이름으로 넣고 `config/images.js`에 연결할 때 사용한다 (시메지 프레임, 초상화 body/face/prop). |
 | [check-in-chrome](#check-in-chrome) | 기능 구현을 마친 뒤 Chrome에 압축해제 확장 프로그램으로 로드해 동작을 확인하거나, 시연 전 점검 목록을 만들 때 사용한다. |
 
 ---
@@ -73,21 +73,35 @@ Ok87 작업 유형별 절차 모음이다. 해당 작업을 할 때 그 절의 �
 
 ### 이미지 연결
 
-이미지는 개발자가 직접 그려 `assets/`에 넣는다. 에이전트는 이미지를 만들거나 대체 이미지를 커밋하지 않는다.
+개발자는 그림을 PNG로 그려 확장 폴더 밖 `../프로젝트ok87들어갈이미지원본/`(시메지는 `시메지/`)에 한글 이름으로 넣는다. 에이전트는 그 PNG를 WebP로 바꿔 `assets/`에 영어 이름으로 넣고 코드에 연결한다. 원본 PNG는 옮기거나 이름을 바꾸지 않는다. 에이전트가 그림을 새로 만들지는 않는다.
 
-#### 파일 규칙
+#### 이름 정하기
 
-- 투명 배경 PNG, 영어 소문자 파일명, `assets/` 바로 아래.
-- 아이콘: `icon16.png`, `icon32.png`, `icon48.png`, `icon128.png` → `manifest.json`의 `icons`와 `action.default_icon`.
-- 초상화: `body_*.png`(옷), `face_*.png`(표정), `prop_*.png`(소품). 세 레이어는 같은 캔버스(권장 512×512)로 겹쳐 그린다.
-- 시메지: 상태별 시트 `idle.png`, `walk.png`, `drag.png`, `fall.png`, `sit.png`, `talk.png`, `happy.png`, `sleep.png`. 한 칸 128×128, 가로 한 줄. 오른쪽을 보는 그림이고 왼쪽은 CSS `scaleX(-1)`.
+- 영어 소문자 + 숫자 + `.`만. 형식은 `<상태>.<번호>.webp`. 번호 1 = 눈 뜸(기본), 2 = 눈 감음(깜빡임), 3부터 그 밖의 프레임.
+- 한글 이름 → 영어 상태: 서 있음 `idle`, 걸음 `walk`, 걷기 중간 동작 `walkmid`, 앉음 `sit`, 책 봄(포모도로) `study`, 먹음 `eat`, 잡힘·들림 `drag`, 잡고 흔듦(어지러움) `dizzy`, 떨어짐 `fall`. 예) `앉음(눈뜸).png` → `sit.1.webp`, `앉음(눈감음).png` → `sit.2.webp`.
+- 초상화: `body_*.webp`(옷), `face_*.webp`(표정), `prop_*.webp`(소품). 같은 캔버스(512×512)로 겹쳐 그린 그림.
+- 어디에 쓰는 그림인지 이름으로 알 수 없으면 추측하지 말고 개발자에게 묻는다.
+
+#### 변환 (WebP, 화질 85, 투명 배경 유지)
+
+- 도구: `../ok87-extras/webp/convert.mjs` (확장 폴더 밖이라 npm 금지 규칙과 상관없음. 처음이면 그 폴더에서 `npm install sharp`).
+- `node ../ok87-extras/webp/convert.mjs "../프로젝트ok87들어갈이미지원본/시메지/앉음(눈뜸).png" sit.1.webp` → `assets/sit.1.webp`가 생긴다. 픽셀 아트면 끝에 `--lossless`.
+- `node`가 없으면 같은 기준으로 `cwebp -q 85 -alpha_q 100 -m 6 "<원본 PNG>" -o assets/<이름>.webp` (설치: `winget install --id Google.Libwebp -e`, 설치 후 터미널을 새로 연다).
+- 같은 이름이 이미 `assets/`에 있으면 덮어쓴다(그림을 고친 경우). `assets/` 바로 아래에만 둔다.
+- 예외: 툴바 아이콘(`assets/icons/icon16~128.png`)과 알림 그림(`assets/notify.png`)은 PNG만 받으므로 PNG 그대로 둔다.
 
 #### 연결 순서
 
-1. 파일명, 상태별 프레임 수, 날씨 → 옷(`body`) 매핑은 **코드 한 곳의 매핑 객체**에만 적는다.
-2. 파일이 없으면 이모지나 색 블록으로 대체 표시한다. 없는 시메지 상태는 쓰지 않는다.
-3. 콘텐츠 스크립트에서 이미지를 쓸 때는 `chrome.runtime.getURL()`로 경로를 만들고, `manifest.json`의 `web_accessible_resources`에 필요한 파일만 추가한다.
-4. 개발자가 알려 준 프레임 수와 실제 시트 가로 크기(프레임 수 × 128)가 맞는지 확인한다.
+1. 파일명·프레임 시간·날씨 → 옷 매핑은 `config/images.js` 한 곳에만 적는다. 시메지 프레임은 `[파일명, ms]` 목록 (서 있기: 눈 뜸 3000 → 눈 감음 150).
+2. 앉은 그림처럼 발끝이 엉덩이보다 아래인 그림은 떠 보이면 그 상태에 `sinkY`(크기 비율, 예 0.08)를 준다.
+3. 파일이 없으면 이모지나 색 블록으로 대체 표시된다(코드가 처리). 없는 그림 이름을 적어 둬도 오류로 멈추지 않는다.
+4. `manifest.json`의 `web_accessible_resources`에는 `assets/*.webp`, `assets/*.png`가 이미 있다. 다른 폴더에 넣을 때만 추가한다.
+5. 적어 둔 이름이 실제로 있는지 확장 폴더에서 PowerShell로 확인한다. 방금 넣은 그림이 "없음"이면 이름을 고친다(아직 안 그린 그림은 "없음"이어도 된다).
+   ```powershell
+   Select-String -Path config\images.js -Pattern "'([\w.]+\.(webp|png))'" -AllMatches | % { $_.Matches } | % { $_.Groups[1].Value } | Sort-Object -Unique | % { if (Test-Path "assets\$_") { "OK    $_" } else { "없음  $_" } }
+   ```
+6. `chrome://extensions`에서 Ok87을 새로고침하고 웹페이지를 새로 고쳐, 시메지가 새 그림으로 움직이는지(눈 깜빡임 순서 포함), 콘솔에 새 "파일 없음" 오류가 없는지 확인한다.
+7. 개발자에게 "원본 이름 → assets 이름" 목록과 확인할 것을 알려 준다.
 
 ---
 

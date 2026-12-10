@@ -17,3 +17,4 @@
 - 외부 API 실패나 키가 없을 때도 죽지 않고 캐시, 기본값, 고정 대사로 동작한다.
 - PRD에 없는 기능, 파일, 의존성은 추가하지 않는다. 모호하면 먼저 묻는다.
 - 주석과 UI 문구는 한국어, 식별자는 영어로 쓴다.
+- 그림을 넣어 달라고 하면 [skills.md](../skills.md)의 connect-images 순서를 따른다: 원본 PNG(`../프로젝트ok87들어갈이미지원본/`)를 `../ok87-extras/webp/convert.mjs`로 WebP로 바꿔 `assets/`에 영어 이름(`sit.1.webp` 등)으로 넣고 `config/images.js`에 연결한다. 아이콘과 알림 그림만 PNG.

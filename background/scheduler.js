@@ -75,8 +75,9 @@ export async function checkTriggers() {
     return;
   }
   // 포모도로 집중 중에는 조용히 (일정 시작 전 알림만 한다)
-  const { pomodoro } = await chrome.storage.local.get('pomodoro');
-  const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
+  // 집중 예약(focusPlan)이 걸려 있는 동안도 조용히 (예약 직후에 하루 마무리가 끼어들던 문제)
+  const { pomodoro, focusPlan } = await chrome.storage.local.get(['pomodoro', 'focusPlan']);
+  const focusing = (pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now()) || (focusPlan && focusPlan.from <= Date.now() && focusPlan.until > Date.now());
 
   // 날씨 캐시 갱신 (새것이면 네트워크 안 씀)
   getWeather().catch(() => {});
@@ -139,7 +140,8 @@ export async function checkTriggers() {
   // 5) 저녁: 하루 마무리 리포트 + 이월 제안 + 내일 준비 묻기
   if (!focusing && t.evening.on && now >= timeToMin(t.evening.time)) {
     if (await firedOnce('evening')) {
-      const { text, leftCount } = await buildDailyReport();
+      const { text, leftCount, empty } = await buildDailyReport();
+      if (empty) return; // 오늘 할 일·습관·사용 기록이 하나도 없으면 "0건 중 0건" 마무리는 보내지 않는다
       const choices = leftCount
         ? [{ label: '내일로 옮기기', action: 'carry:tomorrow' }, { label: '그대로 둘래요', action: 'none' }]
         : [];
@@ -192,7 +194,7 @@ export async function buildDailyReport() {
   const mine = todos.filter((x) => x.date === today);
   const done = mine.filter((x) => x.done).length;
   const left = mine.filter((x) => !x.done && !x.deadline);
-  const lines = [`금일 마무리: 할 일 ${mine.length}건 중 ${done}건 처리.${mine.length ? ` 처리율 ${Math.round((done / mine.length) * 100)}%입니다.` : ''}`];
+  const lines = mine.length ? [`금일 마무리: 할 일 ${mine.length}건 중 ${done}건 처리. 처리율 ${Math.round((done / mine.length) * 100)}%입니다.`] : ['금일 마무리.'];
   if (usage?.date === today) {
     const top = Object.entries(usage.domains || {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
       .filter(([, sec]) => sec >= 60);
@@ -209,8 +211,9 @@ export async function buildDailyReport() {
     }
   }
   if (left.length) lines.push(`미처리 ${left.length}건(${left.slice(0, 3).map((x) => x.text).join(', ')}). 내일로 이월하시겠습니까?`);
+  const empty = lines.length === 1 && !mine.length; // 할 일도, 사용 기록도, 습관도 없음
   lines.push(TRIGGER_LINES.evening);
-  return { text: lines.join('\n'), leftCount: left.length };
+  return { text: lines.join('\n'), leftCount: left.length, empty };
 }
 
 // 선택 버튼을 눌렀을 때 (패널 → 서비스 워커)

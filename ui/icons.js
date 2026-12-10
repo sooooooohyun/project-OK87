@@ -93,6 +93,7 @@ const P = {
   download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15"/>',
   pen: '<path d="M12 3.5 6.5 9l1.8 8.2h7.4L17.5 9z"/><path d="M12 3.5v7.2"/><circle cx="12" cy="12" r="1.3"/><path d="M8.3 20.5h7.4"/>',
   cursor: '<path d="m5.5 4 13 6.2-5.6 1.7-1.7 5.6z"/>',
+  cloud: '<path d="M7 18.5a4.5 4.5 0 0 1-.7-8.9 6 6 0 0 1 11.5 1.5 3.7 3.7 0 0 1-.3 7.4z"/>',
   spell: '<path d="m3.5 16 4-11 4 11M5 12h5"/><path d="m13.5 15 2.5 2.5 5-5.5"/>'
 };
 export function icon(name, size = 18, width = 2) {

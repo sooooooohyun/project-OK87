@@ -129,7 +129,23 @@ if (window.top === window) {
     focusBox = null;
   }
 
+  // 집중 중 유튜브 분류 거르기 (content/ytgate.js). 유튜브가 덮이지 않고 열려 있는 집중이면 그 끝 시각, 아니면 0
+  const isYT = /(^|\.)youtube\.com$/.test(host) && host !== 'music.youtube.com';
+  let ytEnds = 0;
+  let ytTimer = null;
   async function checkFocus() {
+    ytEnds = 0;
+    try { await checkFocusInner(); } finally {
+      if (isYT) {
+        const on = ytEnds > Date.now() && !focusBox;
+        globalThis.__ok87YtGate?.update(on ? { endsAt: ytEnds } : null);
+        clearTimeout(ytTimer);
+        if (on) ytTimer = setTimeout(() => checkFocus().catch(() => {}), Math.min(ytEnds - Date.now() + 500, 60000));
+      }
+    }
+  }
+
+  async function checkFocusInner() {
     clearTimeout(focusTimer);
     const { pomodoro, settings, focusPause, strictFocus, timer, focusPlan } = await chrome.storage.local.get(['pomodoro', 'settings', 'focusPause', 'strictFocus', 'timer', 'focusPlan']);
     const on = settings?.focusBlock !== false;
@@ -142,9 +158,16 @@ if (window.top === window) {
     // 말로 예약한 집중 (background/focus-plan.js): from~until 동안 허용 사이트 말고 모두 덮는다
     const now = Date.now();
     const planRun = focusPlan?.until > now && focusPlan.from <= now;
-    const planBlock = planRun && !paused && (focusPlan.block?.length
+    // ytOnly: "2시간 동안 유튜브 강의만" → 다른 사이트는 그대로 두고 유튜브만 거른다
+    const planBlock = planRun && !paused && !focusPlan.ytOnly && (focusPlan.block?.length
       ? focusPlan.block.some((s) => store.matchSite(host, s)) // 말한 사이트만 막기 ("유튜브랑 인스타 들어가면 막아 줘")
       : !(focusPlan.allow || []).some((s) => store.matchSite(host, s)));
+    if (isYT && !paused) {
+      const ytAllowed = (list) => (list || []).some((s) => store.matchSite(host, s));
+      if (planRun && (focusPlan.ytOnly || focusPlan.ytGate || (!focusPlan.block?.length && ytAllowed(focusPlan.allow)))) ytEnds = focusPlan.until;
+      else if (strictRun && ytAllowed(strictFocus.allow)) ytEnds = strictFocus.kind === 'timer' ? timer.endsAt : pomodoro.endsAt;
+      else if (on && working && allowed) ytEnds = pomodoro.endsAt;
+    }
     if (planBlock && !strict) {
       if (focusBox && focusBox.strict !== 'plan') hideFocus();
       showFocus({ endsAt: focusPlan.until, task: focusPlan.task, allowLabel: focusPlan.allowLabel });

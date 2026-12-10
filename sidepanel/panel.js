@@ -6,7 +6,7 @@ import { loadPet, levelOf } from '../modules/pet/store.js';
 import { PORTRAIT, WEATHER_OUTFIT } from '../config/images.js';
 import { MODULES } from '../modules/index.js';
 import { addMemo } from '../modules/memo/store.js';
-import { okConfirm, activeTab, hostOf } from '../modules/ui.js';
+import { okConfirm, activeTab, hostOf, matchText } from '../modules/ui.js';
 import { icon as iconSvg, hasIcon } from '../ui/icons.js';
 import { featureFromWord } from '../config/slash-commands.js';
 import { SLASH_COMMANDS } from '../config/slash-commands.js';
@@ -888,11 +888,17 @@ function slashMatches() {
   const typed = m[1].toLowerCase();
   const byUse = (x, y) => (slashUse[y.names[0]] || 0) - (slashUse[x.names[0]] || 0);
   if (!typed) return slashFull ? SLASH_COMMANDS : [...SLASH_COMMANDS].sort(byUse);
-  const head = SLASH_COMMANDS.filter((c) => c.names.some((n) => n.toLowerCase().startsWith(typed))).sort(byUse);
-  // 이름 중간이나 설명에 들어 있는 것도 뒤에 붙인다 ("/어둡" → 다크)
-  const more = SLASH_COMMANDS.filter((c) => !head.includes(c) &&
-    (c.names.some((n) => n.toLowerCase().includes(typed)) || c.desc.toLowerCase().includes(typed)));
-  return [...head, ...more];
+  // 이름: 한글 · 초성("/ㅌㄷ" → 투두) · 치는 중인 글자("/툳") · 영어. 설명에 들어 있는 것도 뒤에 붙인다 ("/어둡" → 다크)
+  const scored = [];
+  SLASH_COMMANDS.forEach((c, i) => {
+    let s = -1;
+    for (const n of c.names) { const m = matchText(typed, n); if (m) s = Math.max(s, m.score); }
+    const d = c.desc.toLowerCase().includes(typed) ? 30 : -1;
+    s = Math.max(s, d);
+    if (s >= 0) scored.push({ c, i, s });
+  });
+  scored.sort((x, y) => y.s - x.s || byUse(x.c, y.c) || x.i - y.i);
+  return scored.map((x) => x.c);
 }
 let slashSel = 0; // 화살표로 고른 것
 let slashFull = false; // / 버튼으로 연 전체 목록인지
@@ -1024,6 +1030,43 @@ $('user-input').addEventListener('keydown', (e) => {
   $('input-area').requestSubmit();
 });
 
+// ---- 명령 / 대화 모드 ----
+// 명령: 지금처럼 규칙(자연어 명령)이 먼저 처리하고 나머지만 AI. 대화: 모든 말을 AI가 대화로 답한다 (기능 실행 안 함)
+// 명령 모드에서도 맨 앞에 ?를 붙이면 그 한 번만 대화로. 대화 모드에서도 / 명령어는 명령으로 처리한다
+const ASK_ONCE = /^[?？]\s*/;
+const MODE_PLACEHOLDER = { cmd: '메시지 보내기…', talk: 'AI에게 물어보기…' };
+let chatMode = 'cmd';
+function applyChatMode(mode, { announce = false } = {}) {
+  chatMode = mode === 'talk' ? 'talk' : 'cmd';
+  const btn = $('btn-mode');
+  btn.classList.toggle('on', chatMode === 'talk');
+  btn.setAttribute('aria-checked', String(chatMode === 'talk'));
+  document.querySelector('.compose').classList.toggle('talk', chatMode === 'talk');
+  $('user-input').placeholder = MODE_PLACEHOLDER[chatMode];
+  markAskOnce();
+  if (announce) say(chatMode === 'talk'
+    ? '대화 모드. 모든 말에 AI가 답합니다. 기능은 / 명령어로 쓰십시오.'
+    : '명령 모드. 할 일·일정 같은 말은 바로 처리합니다. 맨 앞에 ?를 붙이면 AI에게 묻습니다.', { talking: false });
+}
+async function setChatMode(mode) {
+  applyChatMode(mode, { announce: true });
+  await chrome.storage.local.set({ chatMode });
+  $('user-input').focus();
+}
+// 명령 모드에서 ?로 시작하면 입력창이 잠깐 대화 모드 모양이 된다 (이번 한 번만 AI에게 간다는 표시)
+function markAskOnce() {
+  const once = chatMode === 'cmd' && ASK_ONCE.test($('user-input').value);
+  document.querySelector('.compose').classList.toggle('ask-once', once);
+  $('btn-mode').classList.toggle('peek', once);
+}
+$('btn-mode').addEventListener('click', () => setChatMode(chatMode === 'talk' ? 'cmd' : 'talk'));
+$('user-input').addEventListener('input', markAskOnce);
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === '.' && !e.isComposing) { e.preventDefault(); setChatMode(chatMode === 'talk' ? 'cmd' : 'talk'); }
+});
+chrome.storage.local.get('chatMode').then(({ chatMode: m }) => applyChatMode(m));
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.chatMode && c.chatMode.newValue !== chatMode) applyChatMode(c.chatMode.newValue); });
+
 // ---- 대화 ----
 $('user-input').maxLength = MAX_INPUT_LENGTH;
 $('input-area').addEventListener('submit', async (e) => {
@@ -1035,10 +1078,17 @@ $('input-area').addEventListener('submit', async (e) => {
   fitInput();
   $('slash-menu').hidden = true;
   countSlashUse(text);
+  // 어디로 보낼지: 대화 모드 또는 ?로 시작 → AI 대화, / 명령어는 모드와 상관없이 명령
+  let send = text;
+  let talk = chatMode === 'talk';
+  if (ASK_ONCE.test(text)) { send = text.replace(ASK_ONCE, '').trim(); talk = true; }
+  if (send.startsWith('/')) talk = false;
+  markAskOnce();
+  if (!send) return;
   await addLog('user', text);
   let res;
   try {
-    res = await chrome.runtime.sendMessage({ type: 'CHAT', text });
+    res = await chrome.runtime.sendMessage({ type: talk ? 'TALK' : 'CHAT', text: send });
   } catch (err) {
     res = { ok: false, reason: `확장 프로그램 내부 오류 (${err.message})` };
   }
@@ -1046,9 +1096,11 @@ $('input-area').addEventListener('submit', async (e) => {
   if (res?.ok) {
     // 답이 비어 오면(드물게 AI가 빈 답을 줄 때) 그냥 넘어가지 않고 다시 물어본다
     if (!String(res.data.reply || '').trim()) res.data.reply = '…입력 해석 불가. 조금 더 구체적으로 말씀하십시오.';
-    say(res.data.reply, { note: res.local ? '이 정도는 간단.' : '' });
+    say(res.data.reply, { note: res.local && !talk ? '이 정도는 간단.' : '' });
     if (Array.isArray(res.data.choices) && res.data.choices.length) showChoices(res.data.choices); // 예: 준비물 만들까요?
     await addLog('bot', res.data.reply);
+    // 대화 모드의 긴 답은 말풍선(4줄)에 다 안 들어가니 메신저 창을 펼쳐 전부 보여 준다
+    if (res.data.talk && (res.data.reply.length > 110 || res.data.reply.split('\n').length > 4)) setLogOpen(true);
     // 대화에서 쓴 기능의 카드를 대화 아래에 붙인다 (고정된 카드는 이미 보임)
     const settings = await getSettings();
     const used = new Set([res.data.intent]);

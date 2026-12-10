@@ -44,7 +44,8 @@
     "https://api.bigdatacloud.net/*",
     "https://api.bareun.ai/*",
     "https://gmail.googleapis.com/*",
-    "https://oauth2.googleapis.com/*"
+    "https://oauth2.googleapis.com/*",
+    "https://www.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",
@@ -64,6 +65,29 @@
   },
   "options_page": "options/options.html",
   "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://youtube.com/*"
+      ],
+      "js": [
+        "content/yt-meta.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://youtube.com/*"
+      ],
+      "js": [
+        "content/ytgate.js"
+      ],
+      "run_at": "document_idle"
+    },
     {
       "matches": [
         "http://*/*",
@@ -126,7 +150,8 @@
         "modules/limiter/store.js",
         "modules/pet/store.js",
         "modules/pet/kindness.js",
-        "config/fallback-lines.js"
+        "config/fallback-lines.js",
+        "modules/limiter/yt-gate.js"
       ],
       "matches": [
         "http://*/*",

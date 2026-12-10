@@ -9,7 +9,7 @@ export const GEMINI_MODEL = 'gemini-flash-lite-latest';
 export const GEMINI_FALLBACK_MODEL = 'gemini-flash-latest';
 
 // 답 길이 상한 (토큰). 생각 단계 토큰도 여기 들어간다. 너무 길게 새는 답을 막아 비용을 묶는다.
-export const AI_MAX_OUTPUT = { chat: 2048, summary: 1536, quiz: 3072, group: 2048, table: 4096, tarot: 600 };
+export const AI_MAX_OUTPUT = { chat: 2048, talk: 3072, summary: 1536, quiz: 3072, group: 2048, table: 4096, tarot: 600 };
 
 // 같은 요청 다시 쓰기(캐시): 같은 페이지 요약, 같은 탭·북마크 분류는 이 시간(분) 동안 AI를 다시 부르지 않는다
 export const AI_CACHE_MINUTES = { summary: 360, group: 30, table: 1440, tarot: 1440 };
@@ -27,6 +27,9 @@ export const MAIL_SORT = { days: 14, max: 60, aiMax: 25, everyMinutes: 60, promo
 
 // 사용자 입력 최대 글자 수
 export const MAX_INPUT_LENGTH = 300;
+// 대화 모드(AI 자유 대화)에 같이 보내는 지난 대화 줄 수와 한 줄 길이 (토큰 절약)
+export const TALK_HISTORY_LINES = 8;
+export const TALK_HISTORY_CHARS = 400;
 
 // chrome.storage.local에 처음 저장되는 설정
 export const DEFAULT_SETTINGS = {
@@ -163,11 +166,24 @@ export const FOCUS_SITE_ALIASES = {
   '아카라이브': 'arca.live', '82쿡': '82cook.com', '오유': 'todayhumor.co.kr', '보배드림': 'bobaedream.co.kr', '엠팍': 'mlbpark.donga.com'
 };
 
+// 정한 시각에 사이트 탭 열기 (background/site-open.js)
+// "미리 열어 줘"처럼 몇 분 전인지 안 말하면 이만큼 먼저 연다(분). 예약은 최대 몇 개, 늦게 울린 알람은 몇 분까지 연다(그 뒤는 놓친 걸로 보고 안 연다)
+export const SITE_OPEN_LEAD_MIN = 10;
+export const SITE_OPEN_MAX = 20;
+export const SITE_OPEN_LATE_MIN = 2;
+// 사용자가 채팅으로 등록하는 사이트 ("티켓베이는 ticketbay.co.kr 이야") 최대 개수
+export const USER_SITES_MAX = 50;
+
 // 시메지 명령 버튼의 "잠깐 숨기기" 시간(분)
 export const SHIMEJI_HIDE_MINUTES = 30;
 // 시메지가 돌아다니다 가끔 앉아 쉬기: 다음 동작을 고를 때 앉을 확률, 앉아 있는 시간(ms)
 export const SHIMEJI_SIT_CHANCE = 0.12;
 export const SHIMEJI_SIT_MS = [5000, 20000];
+// 시메지를 잡고 마구 흔들면 어지러운 얼굴: 이 시간(ms) 안에 좌우로 이만큼 방향을 바꾸면 흔든 것으로 본다
+export const SHIMEJI_SHAKE_TURNS = 4;
+export const SHIMEJI_SHAKE_WINDOW_MS = 900;
+export const SHIMEJI_SHAKE_MIN_PX = 20;     // 한 번 흔들 때 최소 이동(px)
+export const SHIMEJI_DIZZY_MS = 1500;       // 마지막으로 흔든 뒤 어지러운 얼굴을 유지하는 시간
 
 // 집중 차단 화면의 "잠깐 풀기" 시간(분)
 export const FOCUS_PAUSE_MINUTES = 5;

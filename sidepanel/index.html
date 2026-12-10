@@ -55,6 +55,12 @@
   <!-- ② 입력 영역 (고정) -->
   <form id="input-area">
     <div class="compose">
+      <!-- 명령 / 대화 모드: 대화 모드면 모든 말을 AI가 답한다 (규칙 해석 안 함). 명령 모드에서도 맨 앞 ?는 한 번만 AI에게 -->
+      <button id="btn-mode" class="chat-mode" type="button" role="switch" aria-checked="false" title="명령 / 대화 바꾸기 (Ctrl+.)" aria-label="명령 대화 모드 바꾸기">
+        <span class="cm-knob" aria-hidden="true"></span>
+        <span class="cm-opt cm-cmd">명령</span>
+        <span class="cm-opt cm-talk">대화</span>
+      </button>
       <button id="btn-slash" type="button" title="/ 명령어 목록" aria-label="명령어 목록">/</button>
       <textarea id="user-input" rows="1" placeholder="메시지 보내기…" autocomplete="off"></textarea>
       <button id="btn-send" type="submit" title="보내기 (Enter)" aria-label="보내기" disabled>

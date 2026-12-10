@@ -72,7 +72,7 @@ export async function setLimit(site, minutes, todayOnly = false) {
   const limits = await loadLimits();
   let item = limits.find((l) => l.site === site);
   if (!item) {
-    item = { id: crypto.randomUUID(), site, minutes };
+    item = { id: crypto.randomUUID(), site, minutes, createdAt: Date.now() };
     limits.push(item);
   }
   if (todayOnly) {

@@ -99,6 +99,20 @@ html[data-theme="dark"] #doc mark { background: #273858; box-shadow: none; }
 .mi .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mi .tx small { font-size: 11.5px; font-weight: 500; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mi kbd { margin-left: auto; }
+/* / 메뉴 검색: 맞은 글자 남색 강조 · 영어 별칭 꼬리표 · 결과 없음 */
+#slash { width: 288px; }
+#slash h6 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#slash h6 span { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; color: var(--faint); letter-spacing: 0; }
+#slash .mi { transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+#slash .mi.on { box-shadow: inset 2px 0 0 var(--accent); }
+#slash .mi.on .ic { border-color: var(--accent); color: var(--accent-text); }
+#slash .mi .ic { transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+#slash mark { background: transparent; color: var(--accent-text); font-weight: 700; box-shadow: inset 0 -.32em 0 var(--accent-soft); border-radius: 2px; }
+#slash .mi .al { flex: none; margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 11px; font-weight: 550; color: var(--faint); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+#slash .mi .al mark { box-shadow: none; font-weight: 650; }
+#slash .sl-empty { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 2px 2px 4px; padding: 14px 10px; border: 1px dashed var(--line-2); border-radius: var(--r-md); text-align: center; }
+#slash .sl-empty b { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+#slash .sl-empty small { font-size: 11.5px; color: var(--faint); }
 .mi .sw { margin-left: auto; width: 30px; height: 18px; border-radius: 9px; background: var(--line-2); position: relative; flex: none; transition: background 200ms var(--ease); }
 .mi .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: transform 220ms var(--spring); }
 .mi .sw.on { background: var(--accent); }

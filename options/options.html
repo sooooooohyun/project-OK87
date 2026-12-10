@@ -100,6 +100,51 @@
     .kma-pill.wait { color: var(--accent-text, #3b5287); background: var(--surface-2, #eef1f8); box-shadow: inset 0 0 0 1px var(--line-2); }
     @keyframes kma-beat { 50% { transform: scale(.6); opacity: .5; } }
     #kma-result:empty, #kma-status:empty { display: none; }
+    /* 구글 계정 동기화 카드 */
+    .sy-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .sy-badge { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent); color: var(--on-accent); }
+    .sy-badge svg { width: 20px; height: 20px; }
+    .sy-head b { display: block; font-size: 13.5px; font-weight: 650; color: var(--ink); letter-spacing: -.01em; }
+    .sy-head .note { margin: 0; }
+    .sy-head .kma-pill { margin-left: auto; flex: none; }
+    .kma-pill.warn { color: var(--danger); background: var(--danger-soft); }
+    .sy-body { animation: sy-in 360ms var(--spring) both; }
+    @keyframes sy-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .sy-cid { display: block; margin: 0 0 10px; }
+    .sy-cid span { display: block; font-size: 12px; color: var(--mute); line-height: 1.6; }
+    .sy-cid input { width: 100%; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; }
+    .sy-go { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+    .sy-go svg, .sy-now svg { width: 16px; height: 16px; }
+    .sy-steps { margin: 10px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; line-height: 1.75; }
+    .sy-steps li { margin-bottom: 4px; }
+    .sy-uri { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 4px; padding: 4px 8px !important; min-height: 0 !important; border-radius: var(--r-sm) !important; background: var(--surface-2) !important; border: 1px solid var(--line-2) !important; color: var(--ink) !important; cursor: copy; }
+    .sy-uri code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sy-uri.done { border-color: var(--accent) !important; }
+    .sy-acct { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); }
+    .sy-avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: 13px; box-shadow: inset 0 0 0 1px var(--line-2); }
+    .sy-acct-t { min-width: 0; flex: 1; }
+    .sy-acct-t b { display: block; font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sy-acct-t span { display: block; font-size: 11.5px; color: var(--mute); }
+    .sy-acct-t span.bad { color: var(--danger); }
+    .sy-now { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; }
+    .sy-now.spin svg { animation: sy-spin 900ms linear infinite; }
+    @keyframes sy-spin { to { transform: rotate(360deg); } }
+    .sy-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+    .sy-row:last-of-type { border-bottom: none; }
+    .sy-row b { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+    .sy-row .note { margin: 0; }
+    .sy-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+    .sy-choice { display: grid; gap: 6px; margin: 4px 0 10px; }
+    .sy-choice button { display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 10px 12px !important; min-height: 0 !important; border-radius: var(--r-md) !important; border: 1px solid var(--line-2) !important; background: var(--surface) !important; color: var(--ink) !important; transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease); }
+    .sy-choice button:hover { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
+    .sy-choice button:active { transform: scale(.985); }
+    .sy-choice button i { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--line-2); }
+    .sy-choice button.rec i { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .sy-choice b { display: block; font-size: 12.5px; font-weight: 650; }
+    .sy-choice span { display: block; font-size: 11.5px; color: var(--mute); line-height: 1.5; }
+    #sync-msg:empty { display: none; }
+    #sync-msg { margin: 8px 0 0; font-size: 12px; color: var(--mute); }
+    #sync-msg.bad { color: var(--danger); }
   </style>
   <link rel="stylesheet" href="../ui/dark.css">
   <link rel="stylesheet" href="../ui/system.css">
@@ -135,6 +180,20 @@
       <p class="note">하루 한도는 직접 정하지 않아도 돼요. 구글이 "한도 넘었어요"(429)라고 답할 때 진짜 한도를 같이 알려 주는데, 그 값을 기억해서 자동으로 써요. 그 전까지는 추정값을 보여 줘요.</p>
       <p class="note">이 기능이 생기기 전에 쓴 양이나, 같은 키를 다른 곳(AI Studio 등)에서 쓴 양은 안 잡혀요. 정확한 값은 <a href="https://aistudio.google.com/" target="_blank">AI Studio</a>에서 볼 수 있어요.</p>
     </details>
+  </section>
+
+  <section id="sync">
+    <h2>구글 계정 동기화</h2>
+    <div class="sy-head">
+      <span class="sy-badge" id="sync-badge"></span>
+      <div>
+        <b>여러 컴퓨터에서 같은 Ok87</b>
+        <p class="note">할 일·일정·메모·설정을 내 구글 드라이브의 숨김 폴더에 저장해요. 서버 없이 내 계정에만 있어요.</p>
+      </div>
+      <span class="kma-pill" id="sync-pill">꺼짐</span>
+    </div>
+    <div id="sync-body"></div>
+    <p id="sync-msg" role="status"></p>
   </section>
 
   <section id="theme">

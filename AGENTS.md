@@ -15,8 +15,8 @@ AI 코딩 에이전트(Claude, GitHub Copilot 등)가 이 저장소에서 작업
 1. **PRD에 없는 기능·파일·의존성은 임의로 추가하지 않는다.** 모호하면 구현 전에 질문한다.
 2. 우선순위 순서(P0 → P1 → P2)로 만든다. 한 단계를 끝내면 Chrome에 실제로 로드해 동작을 확인한다.
 3. 변경은 작게 유지하고, 기존 코드를 크게 갈아엎기 전에 먼저 묻는다.
-4. 이미지 파일(`assets/`)은 개발자가 직접 넣는다. 에이전트가 이미지를 만들거나 대체 이미지를 커밋하지 않는다.
-5. **그림은 WebP로 넣는다.** 개발자는 PNG로 작업한다(원본은 확장 폴더 밖 "프로젝트ok87들어갈이미지원본" 폴더). 에이전트가 그림을 확장에 연결할 때는 직접 WebP로 바꿔 `assets/`에 넣고(화질 약 85, 투명 배경 유지, 픽셀 아트면 무손실), `config/images.js`에도 `.webp` 이름으로 적는다. 원본 PNG는 확장 폴더에 두지 않는다. 예외: 툴바 아이콘(`assets/icons/icon*.png`)과 알림(`chrome.notifications`)에 쓰는 그림(`assets/notify.png`)은 PNG만 받으므로 PNG로 둔다.
+4. 그림은 개발자가 PNG로 직접 그린다. 에이전트는 그림을 새로 만들거나 대체 그림을 넣지 않는다.
+5. **그림은 WebP로 넣는다.** 개발자가 원본 PNG를 확장 폴더 밖 `../프로젝트ok87들어갈이미지원본/`에 넣으면, 에이전트가 이름을 정하고 `../ok87-extras/webp/convert.mjs`로 WebP(화질 85, 투명 유지)로 바꿔 `assets/`에 넣은 뒤 `config/images.js`에 `.webp` 이름으로 연결한다. 원본 PNG는 확장 폴더에 두지 않는다. 예외: 툴바 아이콘(`assets/icons/icon*.png`)과 알림 그림(`assets/notify.png`)은 PNG. 이름 규칙과 순서는 [`skills.md`](./skills.md)의 connect-images 절 하나만 따른다.
 
 ## 기술 제약 (반드시 준수)
 
@@ -92,7 +92,7 @@ AI 코딩 에이전트(Claude, GitHub Copilot 등)가 이 저장소에서 작업
   - 사이드패널이 열려 있으면 숨긴다. 패널은 `chrome.runtime.connect()` 포트를 서비스 워커에 연결하고, 서비스 워커가 `onDisconnect`로 닫힘을 감지한다.
   - 캐릭터 클릭 → 서비스 워커를 통해 `chrome.sidePanel.open()`.
   - `chrome://` 등 콘텐츠 스크립트가 못 도는 페이지는 무시한다.
-- **이미지 연동**: 파일이 없으면 이모지/색 블록으로 대체 표시한다. 파일명 매핑(초상화 `body_*/face_*/prop_*.webp`, 시메지 상태별 스프라이트, 날씨 → 옷 매핑)은 **코드 한 곳**에서 관리한다. 좌향은 CSS `scaleX(-1)`.
+- **이미지 연동**: 파일이 없으면 이모지/색 블록으로 대체 표시한다. 파일명 매핑(초상화 `body_*/face_*/prop_*.webp`, 시메지 상태별 프레임 `상태.번호.webp`, 날씨 → 옷 매핑)은 `config/images.js` 한 곳에서 관리한다. 좌우는 `SHIMEJI.facing` + CSS `scaleX(-1)`.
 
 ## 디자인 원칙 (사용자 요청: 반드시 명심)
 

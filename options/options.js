@@ -8,6 +8,7 @@ import { usageView } from '../background/ai-usage.js';
 import { AI_DAILY_LIMIT, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from '../config/defaults.js';
 import { loadPatterns, clearPatterns } from '../modules/patterns/store.js';
 import { chromeUserName } from '../config/user-name.js';
+import './sync-card.js'; // 구글 계정 동기화 카드
 
 const $ = (id) => document.getElementById(id);
 

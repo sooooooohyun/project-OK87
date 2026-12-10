@@ -4,6 +4,8 @@
 // 미리 알림: 한 시간마다 확인, 오전 9시~밤 10시 사이에 한 번씩 (크롬 알림 + 캐릭터 한마디).
 import { todayStr, addDays, daysBetween, formatKo } from '../modules/date-utils.js';
 import { addDday } from '../modules/dday/store.js';
+import { notify } from './notify.js';
+import { speak } from './scheduler.js';
 
 const KEY = 'namedDates';
 const ALARM = 'ok87-ndates';
@@ -153,8 +155,6 @@ async function checkNamedDates() {
   const list = await load();
   const today = todayStr();
   let changed = false;
-  const { notify } = await import('./notify.js');
-  const { speak } = await import('./scheduler.js');
   for (const e of list) {
     if (!e.remind) continue;
     const next = nextOccurrence(e);

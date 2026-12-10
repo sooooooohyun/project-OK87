@@ -14,13 +14,14 @@ import { normWho, normKind, nameOf, nextOccurrence } from './named-dates.js';
 import { holidaysOf, upcomingHolidays, nextLongBreak } from '../modules/holidays/holidays.js';
 
 import { SLASH_COMMANDS, featureFromWord, FEATURE_WORDS } from '../config/slash-commands.js';
-import { FOCUS_BLOCK_SITES, FOCUS_SITE_ALIASES } from '../config/defaults.js';
+import { FOCUS_BLOCK_SITES, FOCUS_SITE_ALIASES, SITE_OPEN_LEAD_MIN } from '../config/defaults.js';
 import { parseDuration, stripDuration, formatDuration } from '../modules/timer/duration.js';
 import { TIMER_LINES } from '../config/fallback-lines.js';
 import { calcFromChat, formatNumber } from '../modules/calc/evaluate.js';
 import { unitFromChat } from '../modules/units/convert.js';
 import { ddayLabel } from '../modules/dday/store.js';
 import { parseExpense, parseAmount, loadLedgerSettings } from '../modules/ledger/store.js';
+import { parseGate, kindsIn, YT_WORD, KIND_ORDER } from '../modules/limiter/yt-gate.js';
 
 // 아무것도 안 붙여도 되는 명령어
 // 내용 없이 써도 되는 명령어 (없으면 카드를 연다)
@@ -527,6 +528,47 @@ export function downloadIntent(text, { slash = false } = {}) {
 // 이미 열린 탭이 있으면 그 탭으로 간다 (service-worker 의 web:open). "구글에서 ○○ 검색해 줘"는 검색 결과를 연다.
 // [이름들, 주소, 부를 이름]. 긴 이름이 먼저 맞게 순서대로 본다.
 const SITES = [
+  // 예매 (티켓·기차·영화) — "내일 3시 티켓팅 10분 전에 티켓링크 켜 줘" 같은 예약에 자주 쓰인다
+  [['예스24 티켓', '예스24티켓', 'yes24 티켓', '예스 티켓', '예스티켓'], 'https://ticket.yes24.com/', '예스24 티켓'],
+  [['멜론 티켓', '멜론티켓', 'melon ticket'], 'https://ticket.melon.com/', '멜론티켓'],
+  [['인터파크 티켓', '인터파크티켓', '놀 티켓', '놀티켓', 'nol 티켓', 'nol티켓', '인팍 티켓', '인터파크', '인팍', 'interpark'], 'https://tickets.interpark.com/', '인터파크(NOL) 티켓'],
+  [['티켓링크', '티켓 링크', '티링', 'ticketlink'], 'https://www.ticketlink.co.kr/', '티켓링크'],
+  [['티켓베이', 'ticketbay'], 'https://www.ticketbay.co.kr/', '티켓베이'],
+  [['위버스 샵', '위버스샵', 'weverse shop'], 'https://shop.weverse.io/', '위버스샵'],
+  [['위버스', 'weverse'], 'https://weverse.io/', '위버스'],
+  [['레츠코레일', '코레일톡', '코레일', 'korail', 'ktx'], 'https://www.letskorail.com/', '코레일'],
+  [['srt', '에스알티', '수서 ?고속철'], 'https://etk.srail.kr/', 'SRT'],
+  [['고속버스', '코버스', 'kobus'], 'https://www.kobus.co.kr/', '고속버스'],
+  [['cgv', '씨지비', 'CGV'], 'https://www.cgv.co.kr/', 'CGV'],
+  [['메가박스', '메박', 'megabox'], 'https://www.megabox.co.kr/', '메가박스'],
+  [['롯데시네마', '롯데 시네마', '롯시'], 'https://www.lottecinema.co.kr/', '롯데시네마'],
+  [['캐치테이블', '캐치 테이블'], 'https://app.catchtable.co.kr/', '캐치테이블'],
+  // 여행
+  [['대한항공', 'korean ?air'], 'https://www.koreanair.com/', '대한항공'],
+  [['아시아나'], 'https://flyasiana.com/', '아시아나항공'],
+  [['제주항공'], 'https://www.jejuair.net/', '제주항공'],
+  [['진에어'], 'https://www.jinair.com/', '진에어'],
+  [['티웨이'], 'https://www.twayair.com/', '티웨이항공'],
+  [['스카이스캐너', '스카이 스캐너', 'skyscanner'], 'https://www.skyscanner.co.kr/', '스카이스캐너'],
+  [['야놀자'], 'https://www.yanolja.com/', '야놀자'],
+  [['여기어때'], 'https://www.yeogi.com/', '여기어때'],
+  [['에어비앤비', 'airbnb'], 'https://www.airbnb.co.kr/', '에어비앤비'],
+  [['아고다', 'agoda'], 'https://www.agoda.com/ko-kr/', '아고다'],
+  // 쇼핑·한정판
+  [['올리브영', '올영'], 'https://www.oliveyoung.co.kr/', '올리브영'],
+  [['29cm', '이구씨엠'], 'https://www.29cm.co.kr/', '29CM'],
+  [['마켓컬리', '마켓 컬리', '컬리', 'kurly'], 'https://www.kurly.com/', '컬리'],
+  [['ssg', '쓱닷컴', '쓱'], 'https://www.ssg.com/', 'SSG닷컴'],
+  [['옥션', 'auction'], 'https://www.auction.co.kr/', '옥션'],
+  [['크림', 'kream'], 'https://kream.co.kr/', 'KREAM'],
+  [['번개장터', '번장'], 'https://m.bunjang.co.kr/', '번개장터'],
+  [['나이키', 'snkrs', 'nike'], 'https://www.nike.com/kr/', '나이키'],
+  [['교보문고', '교보'], 'https://www.kyobobook.co.kr/', '교보문고'],
+  [['알라딘', 'aladin'], 'https://www.aladin.co.kr/', '알라딘'],
+  [['예스24', 'yes24', '예스이십사'], 'https://www.yes24.com/', '예스24'],
+  // 행정
+  [['정부24', '정부 24'], 'https://www.gov.kr/', '정부24'],
+  [['홈택스'], 'https://www.hometax.go.kr/', '홈택스'],
   [['구글 시트', '구글 스프레드시트', '스프레드시트', '구글시트', 'google sheets?'], 'https://docs.google.com/spreadsheets/', '구글 시트'],
   [['구글 문서', '구글 독스', '구글 닥스', '구글 docs', 'google docs?'], 'https://docs.google.com/document/', '구글 문서'],
   [['구글 슬라이드', '구글 프레젠테이션', 'google slides?'], 'https://docs.google.com/presentation/', '구글 슬라이드'],
@@ -579,6 +621,20 @@ const SITES = [
   [['디시인사이드', '디시', 'dcinside'], 'https://www.dcinside.com/', '디시인사이드'],
   [['카카오톡 웹', '카톡 웹'], 'https://accounts.kakao.com/', '카카오']
 ].map(([names, url, label]) => [new RegExp(`(?<![가-힣a-z])(${names.map((n) => n.replace(/ /g, '\\s*')).join('|')})(?![a-z])`, 'i'), url, label]);
+// 사용자가 채팅으로 등록한 사이트 ("티켓베이는 ticketbay.co.kr 이야" → background/site-open.js). localAnswer가 ctx.userSites로 채운다.
+let USER_SITES = [];
+const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function allSites() {
+  const mine = USER_SITES.filter((x) => x?.name && /^https?:\/\//.test(x.url || ''))
+    .sort((a, b) => b.name.length - a.name.length)
+    .map((x) => [new RegExp(`(?<![가-힣a-z])(${reEsc(x.name).replace(/\s+/g, '\\s*')})(?![a-z])`, 'i'), x.url, x.name]);
+  return [...mine, ...SITES];
+}
+// 말 안의 사이트 하나: { m, url, label }
+function findSite(t) {
+  for (const [re, url, label] of allSites()) { const m = re.exec(t); if (m) return { m, url, label }; }
+  return null;
+}
 const SITE_OPEN = /(켜|켰|열어|열기|열자|열래|들어가|들가|띄워|접속|오픈|open|이동|틀어|보여\s*줘|켜기)/i;
 // 사이트 이름 + 여는 말 말고 남아도 되는 말
 const SITE_FILLER = /^(좀|도|또|창|탭|새|새로|새\s*탭에?|새\s*창에?|사이트|홈페이지|홈|메인|페이지|에|로|으로|를|을|이|가|하나|다시|빨리|얼른|당장|나|저|ㄱ+|요|주라|줘|줄래|주세요|해|해줘|해\s*줘|봐|지금|화면)$/i;
@@ -601,7 +657,7 @@ export function siteIntent(text, { verbless = false } = {}) {
   if (!/검색|찾아|찾기|서치/.test(t)) {
     let rem = t;
     const hits = [];
-    for (const [re, url, label] of SITES) {
+    for (const [re, url, label] of allSites()) {
       const m = re.exec(rem);
       if (m) { hits.push({ url, label }); rem = `${rem.slice(0, m.index)} ${rem.slice(m.index + m[0].length)}`; }
     }
@@ -612,7 +668,7 @@ export function siteIntent(text, { verbless = false } = {}) {
       if (!left.length) return answer('chat', '', { actions: hits.slice(0, 4).map((h) => `web:open:${h.url}|${h.label}`) });
     }
   }
-  const hit = SITES.map(([re, url, label]) => ({ m: re.exec(t), url, label })).find((x) => x.m);
+  const hit = findSite(t);
   if (!hit) return null;
   // "구글에서 고양이 검색해 줘", "유튜브에 lofi 찾아 줘", "날씨 네이버에 검색"
   if (/검색|찾아|찾기|서치/.test(t)) {
@@ -642,6 +698,200 @@ export function siteIntent(text, { verbless = false } = {}) {
     return q ? searchAct(make, hit.label, q) : null;
   }
   return answer('chat', '', { actions: [`web:open:${hit.url}|${hit.label}`] });
+}
+
+// ── 정한 시각에 사이트 탭 열기 (background/site-open.js): "내일 3시에 티켓팅하거든 10분 전에 티켓링크 켜 줘", "내일 3시 예매니까 미리 열어 둬" ──
+// 목록 "사이트 예약 뭐 있어", 취소 "티켓링크 예약 취소", 등록 "티켓베이는 ticketbay.co.kr 이야". 모르는 사이트면 주소를 되묻는다.
+// 시각은 코드가 계산해 actions에 ms로 넣는다 (답에 정확한 날짜·시각을 보여 줘서 틀리면 바로 보이게).
+const SO_URL = /(https?:\/\/[^\s<>"']+)|(?<![@\w.-])((?:[a-z0-9-]+\.)+(?:co\.kr|go\.kr|ac\.kr|or\.kr|ne\.kr|re\.kr|com|net|org|kr|io|me|tv|ai|so|app|dev|shop|live|xyz|info|biz|jp|us)(?:\/[^\s<>"']*)?)(?![\w.-]*@)/i;
+const SO_PAST = /(켰|켜\s*놨|열어\s*놨|켜\s*놓고|열어\s*놓고|틀어\s*놓고|켜\s*둔|열어\s*둔|켜져\s*있|열려\s*있)/;
+const SO_VERB = /(켜|열어|열기|열자|열래|열면|열어\s*둬|띄워|들어가|접속|오픈해|이동|틀어|준비해\s*둬|대기)/;
+const SO_PLACE = /(사이트|탭|홈페이지|홈피|페이지|창|링크)/;
+const SO_EVENT = /(티켓팅|예매|수강\s*신청|선착순|오픈런|오픈|판매|드롭|응모|추첨|라이브|방송|접수|발표|세일|특가|한정판|경매|발매|시작)/;
+const SO_LEAD = /(\d{1,3})\s*분\s*(?:전|일찍|먼저|미리)|(\d{1,2})\s*시간\s*(반\s*)?(?:전|일찍|먼저|미리)/;
+const SO_AFTER = /(?:(\d{1,2})\s*시간\s*(반)?\s*(?:(\d{1,3})\s*분\s*)?|(\d{1,3})\s*분\s*)(?:뒤|후|있다가|이따가)/;
+const SO_STOP = new Set(['그', '이', '저', '좀', '미리', '새', '새로', '내', '그거', '거기', '여기', '이거', '저거', '그때', '바로', '꼭', '다시', '한번', '빨리', '자동으로', '알아서', '그냥', '시간', '시각', '때', '날', '전', '전에', '쯤', '맞춰', '하거든', '하는데', '니까', '이니까']);
+const soJson = (o) => JSON.stringify(o);
+
+function soName(before) {
+  // 여는 말 바로 앞의 낱말 ("티켓베이 탭 켜 줘" → 티켓베이, "수강신청 사이트 열어" → 수강신청)
+  const words = before.replace(/[.,!?~]/g, ' ').split(/\s+/).filter(Boolean);
+  let placed = false; // 바로 뒤에 "사이트/탭"이 붙어 있으면 "수강신청"처럼 행사 이름도 사이트 이름으로 받는다
+  while (words.length) {
+    const raw = words.pop().replace(/(을|를|도|좀|에서|에|으로|로|이|가|은|는)$/, '');
+    let w = raw.replace(/(사이트|탭|홈페이지|홈피|페이지|창)$/, '');
+    if (w !== raw) placed = true;
+    if (!w || SO_STOP.has(w) && /^(좀|미리|새|새로|바로|꼭|다시|빨리|자동으로|알아서)$/.test(w)) continue;
+    if (SO_PLACE.test(w) && w.length <= 4) { placed = true; continue; }
+    if (SO_STOP.has(w) || /\d/.test(w) || (SO_EVENT.test(w) && !placed) || /^(오늘|내일|낼|모레|글피|오전|오후|아침|저녁|밤|새벽|[월화수목금토일]요일)$/.test(w) || /(거든|는데|니까|해서|하고|하면|이야|이고)$/.test(w)) return '';
+    return w.slice(0, 20);
+  }
+  return '';
+}
+
+// 말 안의 사이트들: 주소를 직접 말했으면 그것 하나, 아니면 사전에서 최대 4곳 ("티켓링크랑 인터파크 둘 다")
+function soSites(t, url, first) {
+  if (url) return [{ url, label: '' }];
+  if (!first) return [];
+  const sites = [first];
+  let rem = t.replace(first.m[0], ' ');
+  for (const [re, u, label] of allSites()) {
+    const m = re.exec(rem);
+    if (m && !sites.some((x) => x.url === u)) { sites.push({ url: u, label }); rem = rem.replace(m[0], ' '); }
+  }
+  return sites.slice(0, 4);
+}
+
+export function siteOpenIntent(text, ctx = {}) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 120 || t.startsWith('/')) return null;
+  const urlM = SO_URL.exec(t);
+  const url = urlM ? (urlM[1] || urlM[2]) : '';
+
+  // 되물은 주소를 받았을 때 ("티켓베이는 모르는 사이트입니다. 주소를 보내 주십시오" 다음 한 마디)
+  const ask = ctx.siteOpenAsk;
+  if (ask && Date.now() - (ask.ts || 0) < 5 * 60000) {
+    if (url) return answer('chat', '', { actions: [`siteopen:link:${soJson({ url, ask })}`] });
+    if (/^(아니|아냐|됐|괜찮|취소|ㄴㄴ|안\s*해|없어|몰라|그만)/.test(t)) return answer('chat', '', { actions: ['siteopen:askclear'] });
+  }
+
+  // 등록한 사이트 목록 / 지우기
+  if (/(등록한|내가\s*(넣은|등록한)|직접\s*등록한|저장한)\s*사이트|사이트\s*등록\s*(목록|뭐|보여|확인)/.test(t) && !/(취소|지워|삭제|빼|없애)/.test(t)) return answer('chat', '', { actions: ['siteopen:sites'] });
+  const unreg = /^(.+?)\s*(?:사이트\s*)?(?:등록|저장)\s*(?:한\s*거\s*)?(?:을|를)?\s*(?:좀\s*)?(?:지워|삭제|취소|빼|없애|해제)/.exec(t);
+  if (unreg && !url) {
+    const name = unreg[1].replace(/\s*(사이트|이름)\s*$/, '').replace(/(을|를|은|는)$/, '').trim();
+    if (name && name.length <= 20) return answer('chat', '', { actions: [`siteopen:unreg:${name}`] });
+  }
+
+  // 예약 목록
+  if (!/(취소|지워|삭제|꺼\s*줘|없애|빼\s*줘|해제)/.test(t) && /(사이트|탭)\s*(열기\s*|여는\s*)?예약\S*\s*(목록|뭐|뭐뭐|보여|확인|있|알려)|예약(한|된|해\s*둔|해\s*놓은|걸어\s*둔)\s*(사이트|탭)|(언제|몇\s*시에?)\s*(무슨|어느|뭐|어떤)\s*(사이트|탭)/.test(t)) return answer('chat', '', { actions: ['siteopen:list'] });
+
+  // 예약 취소: "티켓링크 예약 취소", "사이트 예약 다 취소해 줘", "티켓링크 안 열어도 돼", "티켓링크 열지 마"
+  const site0 = findSite(t);
+  const offM = /^(.*?)\s*(?:(?:탭|사이트)\s*)?(?:(?:열기|여는|열어\s*주는|켜는)\s*)?예약\S*\s*(?:(?:해\s*둔|해\s*놓은|한|된)\s*(?:탭|사이트)\s*)?(?:다\s*|전부\s*|모두\s*|싹\s*)?(?:좀\s*)?(?:취소|지워|삭제|꺼|끄|없애|빼|해제)/.exec(t)
+    || /^(.*?)\s*(?:안\s*(?:열어도|켜도)\s*(?:돼|되|됨)|열지\s*마|켜지\s*마)/.exec(t);
+  if (offM && !/(해야|하기|할\s*거|집중|알람|알림|일정|할\s*일|투두)/.test(t) && (site0 || /(사이트|탭)/.test(t) || /(열기|여는|켜는|열어\s*주는)\s*예약/.test(t))) {
+    const all = /(다|전부|모두|싹|전체)\s*(취소|지워|삭제|꺼|없애|빼)/.test(t);
+    let q = site0 ? site0.label : offM[1].replace(/(사이트|탭|그|이|저|좀|을|를|은|는|열기|여는)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (all || !q) q = 'all';
+    return answer('chat', '', { actions: [`siteopen:off:${q.slice(0, 20)}`] });
+  }
+
+  // 등록: "티켓베이는 ticketbay.co.kr 이야", "수강신청 사이트 sugang.ac.kr 로 등록해 줘"
+  const timeish = /\d\s*시(?!간)|\d{1,2}:\d{2}|\d\s*분\s*(?:뒤|후|전)|시간\s*(?:뒤|후|전)|내일|모레|미리/.test(t.replace(url, ' '));
+  if (url && !timeish && !/(메모|노트|할\s*일|투두|북마크|즐겨\s*찾기|나중에|읽기|마인드\s*맵|일정|클립보드|가계부)/.test(t) && /(등록|저장|기억|추가|이야|이에요|예요|이라고|라고|야$|임$|로\s*해|으로\s*해|알아\s*둬|넣어)/.test(t)) {
+    const name = t.replace(url, ' ').replace(/[.,!?~"'“”]/g, ' ')
+      .replace(/(사이트|주소|링크|홈페이지|이름)/g, ' ')
+      .replace(/(으로|로)?\s*(등록|저장|기억|추가|넣어)\S*(\s*(해|줘|둬|놔|주라|줄래|주세요))*/g, ' ')
+      .replace(/(?<=\S)(은|는|이란|란|이|가)(?=\s|$)/g, ' ')
+      .replace(/(?<=^|\s)(이야|이에요|예요|이라고|라고|야|임|로|으로|좀|해|줘|알아\s*둬|이거|여기)(?=\s|$)/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    if (!name) return answer('chat', '무슨 이름으로 부를지 같이 말씀하십시오. 예: 티켓베이는 ticketbay.co.kr 이야');
+    if (name.length > 20) return null;
+    return answer('chat', '', { actions: [`siteopen:reg:${name}|${url}`] });
+  }
+
+  // ── 예약 잡기 ──
+  if (SO_PAST.test(t) || T_RANGE.test(t) || FP_BLOCK.test(t)) return null;
+  if (!SO_VERB.test(t)) return null;
+  const leadM = SO_LEAD.exec(t);
+  const early = /미리|일찍|먼저/.test(t);
+  let rest = leadM ? t.replace(leadM[0], ' ') : t;
+  const afterM = SO_AFTER.exec(rest);
+  const relMin = afterM ? Number(afterM[1] || 0) * 60 + (afterM[2] ? 30 : 0) + Number(afterM[3] || afterM[4] || 0) : 0;
+  if (relMin) rest = rest.replace(afterM[0], ' ');
+  const hasTime = relMin > 0 || FIX_TIME.test(rest);
+  const event = (SO_EVENT.exec(t) || [])[1]?.replace(/\s+/g, '') || '';
+  // 사이트를 여는 예약인지: 시각(또는 몇 분 전·미리)이 있고, 사이트·주소·"사이트/탭"이라는 말이나 행사(티켓팅·예매)가 있을 때만
+  if (!hasTime && !leadM && !early) return null;
+  const site = url ? { url, label: '' } : site0;
+  // 사전에 없는 이름이라도 사이트 이름처럼 생겼으면 ("티켓마켓", "○○몰", 영어 이름) 주소를 되묻는다
+  const vm0 = SO_VERB.exec(t);
+  const siteLike = !site && /(티켓|마켓|몰|샵|닷컴|스토어|쇼핑|북스|[a-zA-Z]{3,})$/.test(soName(t.slice(0, vm0.index)));
+  if (!site && !siteLike && !SO_PLACE.test(t) && !(event && (early || leadM))) return null;
+  if (!hasTime && !site && !SO_PLACE.test(t) && !event) return null;
+
+  // 시각 계산
+  let target = 0, amb = false, forced = null;
+  const now = Date.now();
+  if (relMin) target = now + relMin * 60000;
+  else if (hasTime) {
+    const d = findDate(rest);
+    const tm = findTime(d.rest);
+    if (!tm.time) return null;
+    const explicitDay = d.date !== todayStr() || /오늘/.test(t);
+    const ampm = /(오전|오후|아침|저녁|밤|새벽)\s*\d/.test(rest);
+    const at = (date, time) => new Date(`${date}T${time}:00`).getTime();
+    // 시각이 둘이면 ("8시 티켓팅 있으니까 저녁 7시 50분에 켜 놔") 여는 말에 가까운 뒤쪽이 여는 시각, 앞쪽이 행사 시각
+    const times = [...d.rest.matchAll(new RegExp(FIX_TIME.source, 'g'))].map((x) => x[0]);
+    if (times.length >= 2 && !leadM) {
+      const ev = findTime(times[0]).time, op = findTime(times[times.length - 1]).time;
+      if (ev && op) {
+        const opMs = at(d.date, op);
+        let evMs = at(d.date, ev);
+        if (evMs < opMs && !/(오전|오후|아침|저녁|밤|새벽)/.test(times[0]) && evMs + 12 * 3600000 - opMs <= 3 * 3600000) evMs += 12 * 3600000;
+        const gap = Math.round((evMs - opMs) / 60000);
+        if (gap > 0 && gap <= 180) forced = { at: opMs, target: evMs, lead: gap };
+      }
+    }
+    target = at(d.date, tm.time);
+    // 오전/오후 없이 "8시"라고 했으면 답에 다시 말하는 법을 붙인다 (1~7시는 오후, 8~12시는 오전으로 본다)
+    if (!ampm) amb = true;
+    if (!explicitDay && target <= now) {
+      const h = Number(tm.time.slice(0, 2));
+      const pm = !ampm && h < 12 ? at(d.date, `${String(h + 12).padStart(2, '0')}${tm.time.slice(2)}`) : 0;
+      target = pm && pm > now ? pm : at(addDays(d.date, 1), tm.time);
+    }
+  } else {
+    // 시각 없이 "티켓팅 10분 전에 그 사이트 띄워 줘" → 일정·할 일에서 그 행사를 찾는다
+    const word = event || '';
+    const today = todayStr();
+    const cands = [
+      ...(ctx.schedules || []).filter((s) => s?.type === 'date' && s.start && s.date >= today).map((s) => ({ date: s.date, time: s.start, title: s.title })),
+      ...(ctx.todos || []).filter((x) => x?.time && x.date >= today && !x.done).map((x) => ({ date: x.date, time: x.time, title: x.text }))
+    ].filter((x) => word && x.title.includes(word)).map((x) => ({ ...x, ms: new Date(`${x.date}T${x.time}:00`).getTime() }))
+      .filter((x) => x.ms > now).sort((a, b) => a.ms - b.ms);
+    if (!cands.length) return answer('chat', `몇 시에 ${event ? josa(event, '이', '가') : '여는 게'} 있는지 같이 말씀하십시오. 예: 내일 3시 티켓팅 10분 전에 티켓링크 켜 줘`);
+    target = cands[0].ms;
+  }
+  const lead = forced ? forced.lead : leadM ? (leadM[1] ? Number(leadM[1]) : Number(leadM[2]) * 60 + (leadM[3] ? 30 : 0)) : early && !relMin ? SITE_OPEN_LEAD_MIN : 0;
+  if (lead > 24 * 60) return null;
+  if (forced) { target = forced.target; amb = false; }
+  const openAt = forced ? forced.at : target - lead * 60000;
+  const p = { at: openAt, target, lead, what: event, ...(amb ? { amb: true } : {}) };
+  if (site) return answer('chat', '', { actions: soSites(t, url, site0).map((x) => `siteopen:set:${soJson({ ...p, url: x.url, label: x.label || '' })}`) });
+  // 모르는 사이트: 이름을 찾아 두고 주소를 되묻는다 ("그 사이트" → 이름 없이)
+  const vm = SO_VERB.exec(t);
+  const name = soName(t.slice(0, vm.index));
+  return answer('chat', '', { actions: [`siteopen:ask:${soJson({ ...p, name })}`] });
+}
+
+// 여러 부탁이 섞인 말: 사이트 여는 조각만 떼어 본다 ("모레 2시 은행 가야 하고 … 네이버 켜 줘"의 2시는 네이버와 상관없음).
+// "내일 3시에 티켓팅하거든 10분 전에 티켓링크 켜 줘"처럼 까닭을 대는 조각(거든·니까·는데·이야)은 뒤 조각에 붙인다.
+const SO_REASON = /(거든요?|는데|은데|인데|니까|라서|이라서|어서|아서|해서|이야|이에요|예요|이래|래)$/;
+function soGroups(t) {
+  const groups = [];
+  let buf = '';
+  for (const c of splitClauses(t)) {
+    const cur = buf ? `${buf} ${c}` : c;
+    if (!SO_VERB.test(c) && (SO_REASON.test(c) || (SO_EVENT.test(c) && FIX_TIME.test(c)))) { buf = cur; continue; }
+    groups.push(cur); buf = '';
+  }
+  if (buf) groups.push(buf);
+  return groups;
+}
+async function siteOpenAnswer(t, ctx) {
+  const groups = soGroups(t);
+  if (groups.length <= 1) return siteOpenIntent(t, ctx);
+  for (let i = 0; i < groups.length; i++) {
+    const r = siteOpenIntent(groups[i], ctx);
+    if (!r) continue;
+    const rest = groups.filter((_, j) => j !== i).join(', ');
+    const other = await localAnswer(rest, { ...ctx, siteOpenAsk: null });
+    if (realAnswer(other)) return mergeAnswers([other, r]);
+    return isChatter(rest) ? r : null; // 모르는 부탁이 섞였으면 AI에게 통째로
+  }
+  return null;
 }
 
 // 숨은 기능을 부르는 말 → 모듈
@@ -694,6 +944,31 @@ function findTime(text) {
   if (['오전', '아침'].includes(m[1]) && h === 12) h = 0;
   const time = validTime(`${h}:${String(min).padStart(2, '0')}`);
   return { time, rest: text.replace(m[0], ' ') };
+}
+
+// 시간 범위: "3시부터 4시까지", "3시~4시", "오후 3시에서 5시 반", "10시부터 12시 사이에" → { start, end, rest }
+// 끝 시간에 오전/오후가 없고 시작보다 이르면 오후로 본다 ("저녁 8시부터 10시" → 20:00~22:00)
+const T_ONE = '(?:(?:오전|오후|아침|저녁|밤|새벽)\\s*)?\\d{1,2}\\s*(?:시(?!간)\\s*(?:반|\\d{1,2}\\s*분)?|:\\d{2})';
+const T_RANGE = new RegExp(`(${T_ONE})\\s*(?:부터|붙어|버터|에서|~|∼|-)\\s*(${T_ONE})\\s*(?:까지|꺼정|까정)?(?:\\s*(?:사이에?|동안))?`);
+const T_FOR = new RegExp(`(${T_ONE})\\s*(?:부터|에서)\\s*((?:\\d{1,2}(?:\\.\\d)?\\s*시간(?:\\s*\\d{1,2}\\s*분|\\s*반)?|반\\s*시간|\\d{1,3}\\s*분))\\s*(?:동안|간)?`);
+function findTimeRange(text) {
+  const f = T_FOR.exec(text);
+  if (f && !T_RANGE.test(text)) { // "3시부터 1시간", "2시부터 3시간 동안"
+    const start = findTime(f[1]).time;
+    const h = /(\d{1,2}(?:\.\d)?)\s*시간/.exec(f[2]); const mm = /(\d{1,3})\s*분/.exec(f[2]);
+    const mins = (/^반\s*시간/.test(f[2]) ? 30 : 0) + (h ? Math.round(Number(h[1]) * 60) : 0) + (/시간\s*반/.test(f[2]) ? 30 : 0) + (mm ? Number(mm[1]) : 0);
+    const x = start && mins > 0 ? timeToMin(start) + mins : 0;
+    if (x && x < 24 * 60) return { start, end: validTime(`${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`), rest: text.replace(f[0], ' ') };
+  }
+  const m = T_RANGE.exec(text) || new RegExp(`(?<![\\d:])(${T_ONE})\\s+(${T_ONE})(?=\\s+[가-힣])(?!\\s*(?:에|랑|이랑|하고))`).exec(text); // "3시 4시 공부"
+  if (!m) return null;
+  const start = findTime(m[1]).time;
+  let end = findTime(m[2]).time;
+  if (!start || !end) return null;
+  if (timeToMin(end) <= timeToMin(start) && timeToMin(end) < 12 * 60) end = validTime(`${Number(end.slice(0, 2)) + 12}:${end.slice(3)}`);
+  if (end === '12:00' && timeToMin(start) >= 12 * 60 && !/오후|낮/.test(m[2])) end = '23:59'; // "밤 10시부터 12시까지" → 자정
+  if (!end || timeToMin(end) <= timeToMin(start)) return null;
+  return { start, end, rest: text.replace(m[0], ' ') };
 }
 
 function findDate(text) {
@@ -866,7 +1141,7 @@ function timerAnswer(text, slash = false) {
   if (!sec && slash && /^\d+$/.test(t)) return timerAnswer(`${t}분`); // "/타이머 5" = 5분
   if (!sec) return answer('timer', slash && !t ? '타이머 카드를 열었습니다. 시간을 고르거나 "/타이머 3분"처럼 쓰십시오.' : '몇 분 맞추시겠습니까? "3분 타이머"처럼 말씀하십시오.');
   const label = stripDuration(t)
-    .replace(/타이머|알람|맞춰\s*줘|맞춰|설정|켜\s*줘|해\s*줘|알려\s*줘|알려|불러\s*줘|깨워\s*줘|말해\s*줘|좀|줘/g, ' ')
+    .replace(/타이머|알람|맞춰\s*줘|맞춰|맞추(?=\s|$)|설정|켜\s*줘|해\s*줘|알려\s*줘|알려|불러\s*줘|깨워\s*줘|말해\s*줘|좀|줘/g, ' ')
     .replace(/^(뒤에|후에|뒤|후|있다가)\s*/, '')
     .replace(/\s+/g, ' ').trim().replace(/(으라|라)고$/, '기').slice(0, 60);
   return answer('timer', '', { actions: ['timer:start', `sec:${sec}`, `label:${label}`] });
@@ -898,14 +1173,64 @@ function focusAllowSite(t) {
 
 // 포모도로: "10분 집중", "수학 30분", "집중 시작" → 분과 할 일 이름을 나눈다
 // "10분 집중"처럼 시간·집중 말만 있으면 이름은 비운다.
-function pomodoroAnswer(text) {
+// ── 집중 끄기/켜기 가리기 ──
+// 따옴표나 "~라는 제목으로" 안의 말은 제목이다 (그 안의 "그만", "꺼"는 끄라는 말이 아님).
+// 끄는 말이 집중 낱말 "뒤"에 오면 끄기 ("집중 모드도 지워야지", "포모도로 그만"),
+// "앞"에만 있고 뒤에 켜는 말이 있으면 켜기 ("노는시간 그만 집중모드 켜 줘" → 제목 "노는시간 그만"),
+// 앞에만 있고 켜는 말도 없으면 되묻는다 ("노는시간 그만 집중모드").
+const FO_WORD = /(포모도로|뽀모도로|포모|뽀모|집중\s*모드|집중\s*타이머|집중)/;
+const FO_OFF = /(그만|끝|멈춰|멈추|멈춤|중지|꺼|끄|취소|종료|지워|지우|없애|해제|중단|스톱|stop)/i;
+const FO_ON = /(시작|켜\s*줘|켜줘|켜(?=\s|$|고)|켜\s*봐|해\s*줘|해줘|하자|할래|할게|돌려|ㄱㄱ|고고|start)/i;
+function focusTitle(t) {
+  let m = /["“”'‘’「『]([^"“”'‘’「」『』]{1,40})["“”'‘’」』]/.exec(t);
+  if (m) return { title: m[1].trim(), rest: t.replace(m[0], ' ').replace(/^\s*(?:이?라는|이란|라고)\s*(?:제목|이름)?\s*(?:으로|로|의)?\s*/, ' ').replace(/\s(?:이?라는|이란|라고)\s*(?:제목|이름)?\s*(?:으로|로|의)?(?=\s)/, ' ') };
+  m = /^(.{1,30}?)\s*(?:이?라는|이란)\s*(?:제목|이름)\s*(?:으로|로|의)?\s+/.exec(t) || /(?:제목|이름)\s*(?:은|는|을|를)?\s*(.{1,30}?)\s*(?:으로|로)\s+(?=.*(?:집중|포모))/.exec(t);
+  if (m) return { title: m[1].trim(), rest: t.replace(m[0], ' ') };
+  return null;
+}
+function focusOnOff(t, { focusing = false } = {}) {
+  if (!FO_WORD.test(t) || /예약|하루\s*종일|\d\s*시\s*(부터|에|까지)|내일|모레/.test(t)) return null; // 예약 말은 집중 예약 쪽에서
+  const ttl = focusTitle(t);
+  const body = ttl ? ttl.rest : t;
+  const fw = FO_WORD.exec(body);
+  if (!fw) return null;
+  const before = body.slice(0, fw.index).trim();
+  const after = body.slice(fw.index + fw[0].length);
+  // 끄는 말이 뒤에 있으면 끄기. 단 켜는 말이 그보다 먼저 나오면 아님 ("집중 켜고 …")
+  const offAt = after.search(FO_OFF);
+  const onAt = after.search(FO_ON);
+  const offAfter = offAt >= 0 && !/^\s*(시작|켜)/.test(after) && !(onAt >= 0 && onAt < offAt);
+  if (offAfter) {
+    return answer('pomodoro', '', { actions: ['pomodoro:stop'] });
+  }
+  const mins = /(\d{1,3})\s*분/.exec(t);
+  if (ttl) return pomodoroAnswer(`${mins ? mins[0] + ' ' : ''}${ttl.title.replace(/\d{1,3}\s*분/g, ' ')} 집중 시작`, ttl.title);
+  if (FO_OFF.test(before) && mins && !FO_OFF.test(after)) return pomodoroAnswer(t, before.replace(/\d{1,3}\s*분/g, ' ').replace(/\s+/g, ' ').trim()); // "게임 그만하기 30분 집중"
+  if (FO_OFF.test(before)) {
+    const task = before.replace(/^(나|이제|자|아|그럼)\s+/, '').trim();
+    if (FO_ON.test(after) && !/^(그만|끝|이제\s*그만)/.test(task) && !/(고|하고|구)$/.test(task)) return pomodoroAnswer(t, task); // "노는시간 그만 집중모드 켜 줘"
+    if (FO_ON.test(after)) return pomodoroAnswer(`${(/(\d{1,3})\s*분/.exec(t) || [''])[0]} 집중 시작`); // "그만 놀고 집중하자", "유튜브 끄고 집중모드 켜 줘"
+    return answer('chat', `"${task}"${josa(task, '이라는', '라는').slice(task.length)} 제목으로 집중을 시작할까요, 아니면 집중을 끌까요?`, {
+      choices: [{ label: `"${task.slice(0, 14)}" 집중 시작`, action: `pomo:start:${task.slice(0, 60)}` }, { label: focusing ? '지금 집중 끄기' : '집중 끄기', action: 'pomo:stop' }, { label: '취소', action: 'none' }]
+    });
+  }
+  return null;
+}
+
+function pomodoroAnswer(text, fixedTask = null) {
   const m = String(text).match(/(\d{1,3})\s*분/);
-  const minutes = m ? Math.min(180, Math.max(1, Number(m[1]))) : 0;
+  const h = String(text).match(/(\d{1,2}(?:\.\d)?)\s*시간(?:\s*(\d{1,2})\s*분)?|(?<![가-힣])(반)\s*시간/);
+  const hm = h ? (h[3] ? 30 : Math.round(Number(h[1]) * 60) + (h[2] ? Number(h[2]) : 0)) : 0;
+  const minutes = hm ? Math.min(180, hm) : m ? Math.min(180, Math.max(1, Number(m[1]))) : 0;
   const task = String(text)
+    .replace(/(\d{1,2}(?:\.\d)?\s*시간|반\s*시간)(\s*\d{1,2}\s*분)?\s*(동안)?/g, ' ')
     .replace(/(\d{1,3})\s*분\s*(동안)?/g, ' ')
+    .replace(/(^|\s)지금\s*부터(?=\s|$)/g, ' ')
     .replace(/포모도로|뽀모도로|포모|뽀모|타이머|집중\s*(시작|모드)?|공부\s*시작|시작(해\s*줘|해줘|하자|할게)?|켜\s*줘|켜줘|해\s*줘|해줘/g, ' ')
+    .replace(/(^|\s)(하자|할래|할게|해야지|해야겠다|ㄱㄱ|고고|다시|좀)(?=\s|$)/g, ' ')
+    .replace(/(^|\s)(지금|이제|바로|당장|좀)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ').trim().replace(/^(해|하기|할게|할래)$/, '').slice(0, 100);
-  const actions = ['pomodoro:start', `task:${task}`];
+  const actions = ['pomodoro:start', `task:${fixedTask != null ? fixedTask.slice(0, 100) : task}`];
   if (minutes) actions.push(`min:${minutes}`);
   return answer('pomodoro', '집중 시작.', { actions });
 }
@@ -1130,12 +1455,13 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
   }
 
   // 포모도로 멈추기: "집중 모드 그만", "포모도로 꺼 줘" (예전에는 "그만"을 할 일 이름으로 보고 새로 시작했음)
-  if (has('pomodoro') && /(포모도로|뽀모도로|포모|뽀모|집중\s*모드|집중)\s*(좀\s*)?(그만|끝|멈춰|멈추|중지|꺼|끄|취소|종료)/.test(t)) {
-    return answer('pomodoro', '포모도로를 정지했습니다. …수고하셨습니다.', { actions: ['pomodoro:stop'] });
-  }
+  // 끄기·켜기 가리기: "집중 모드도 지워야지"는 끄기, "'노는시간 그만'이라는 제목으로 집중 모드 켜 줘"는 켜기, 애매하면 되묻는다
+  if (has('pomodoro')) { const fo = focusOnOff(t, { focusing }); if (fo) return fo; }
   // 포모도로 시작 (데이터를 바꾸지 않는 동작이라 바로 시작)
-  if (has('pomodoro') && (/(포모도로|뽀모도로|집중\s*(시작|모드))/.test(t)
+  if (has('pomodoro') && !FP_DAY.test(t) && !findTimeRange(t) && !/\d\s*시\s*(부터|에)/.test(t) && (/(포모도로|뽀모도로|집중\s*(시작|모드))/.test(t)
       || /^\s*\d{1,3}\s*분\s*(동안\s*)?(집중|공부)/.test(t)
+      || /^\s*(\d{1,2}\s*시간(\s*\d{1,2}\s*분|\s*반)?|반\s*시간)\s*(동안\s*)?집중/.test(t)
+      || /^\s*집중\s*\d{1,3}\s*분\s*(만|동안)?\s*[!.~]*$/.test(t)
       || /^(나\s*)?(이제\s*)?(집중|공부)\s*(할래|할게|하자|시작|모드|ㄱ+)\s*(\d{1,3}\s*분)?\s*[!.~]*$/.test(t)
       || /\d{1,3}\s*분.{0,30}(집중|공부)\s*(시작|할게|할래|하자|해야지|해야겠다)?\s*[!.~]*$/.test(t))) {
     return pomodoroAnswer(t);
@@ -1231,11 +1557,44 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
     }
   }
 
+  // 시간 범위 + 할 일 ("내일 3시부터 4시 공부", "금요일 2시~4시 반 그림 그리기") → 그날 일정 (시작~끝)
+  // 예전에는 앞 시간만 읽어서 "4시 공부"가 제목이 됐다
+  if (has('todo') && t.length <= 50 && !/[?？]|뭐|언제|어때|있어|있나|알려/.test(t) && !/주마다|매주|마다|격주|매일|그리고|여행/.test(t)) {
+    const rg0 = findTimeRange(t);
+    const d = rg0 ? findDate(rg0.rest) : null;
+    const rg = rg0 && { ...rg0, rest: d.rest };
+    if (rg) {
+      const body = toTodoText(rg.rest
+        .replace(/(고정\s*)?(일정|스케줄)\s*(으로|에|로)?\s*(추가|넣어|등록|잡아)\S*(\s*줘)?|(할\s*일에?\s*)?(추가해\s*줘?|넣어\s*줘?)|(잡아|넣어|적어|등록해)\s*(줘|주라|줄래|주세요|둬)\s*[.!~]*$/g, ' ')
+        .replace(/(^|\s)(에는|에|엔|쯤|부터|까지|사이에?|동안)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim())
+        .replace(/\s*(볼|갈|할)\s*(거야|꺼야|거임|끼다|기다|란다|래|게)$/, (m0, v) => ({ 볼: ' 보기', 갈: ' 가기', 할: '' }[v]))
+        .replace(/\s*(하그라|해라|하자|할게|할래|해\s*줘|해|하기)$/, '').trim(); // "공부 하기" → "공부"
+      if (body && body.length >= 2 && !/^\d/.test(body)) {
+        return answer('schedule', `${formatKo(d.date)} ${rg.start}~${rg.end} "${body}" 넣었습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+          schedules: [{ type: 'date', title: body.slice(0, 60), date: d.date, start: rg.start, end: rg.end }]
+        });
+      }
+    }
+  }
+
   // 시간 + 할 일 ("5시에 강아지랑 산책", "내일 3시 치과", "저녁 7시 반 운동")
   // 묻는 말이나 반복·여러 날 같은 복잡한 말이 아니면 AI 없이 바로 넣는다
   if (has('todo') && t.length <= 40 && !/[?？]|뭐|언제|어때|알려|있어|있나/.test(t) &&
       !/주마다|매주|마다|전날|까지|그리고|여행|준비/.test(t)) { // 요일·다음 주·N일 뒤는 date-parse.js 가 계산
     const d = findDate(t);
+    // "3시랑 5시에 회의" → 같은 제목 두 개
+    const two = new RegExp(`^\\s*(${T_ONE})\\s*(?:이랑|랑|하고|,|와|과|이나|나)\\s*(${T_ONE})\\s*(?:에는|에)?\\s+(.+)$`).exec(d.rest);
+    if (two) {
+      const a = findTime(two[1]).time, b = findTime(two[2]).time, text = toTodoText(two[3].trim());
+      if (a && b && text.length >= 2) return answer('todo', `${dayLabel(d.date)} ${a}, ${b}에 "${text}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, { todos: [{ date: d.date, time: a, text }, { date: d.date, time: b, text }] });
+    }
+    // 시간이 여러 개면 시간마다 따로 ("내일 9시 회의 11시 팀플" → 09:00 회의, 11:00 팀플)
+    const many = splitByTime(d.rest).map((p) => { const x = findTime(p); return { time: x.time, text: toTodoText(x.rest.replace(/(^|\s)(에는|에|쯤)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim()) }; });
+    if (many.length >= 2 && many.every((x) => x.time && x.text.length >= 2 && !/^\d/.test(x.text))) {
+      return answer('todo', `${dayLabel(d.date)} ${many.map((x) => `${x.time} "${x.text}"`).join(', ')} 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+        todos: many.map((x) => ({ date: d.date, time: x.time, text: x.text }))
+      });
+    }
     const tm = findTime(d.rest);
     if (tm.time) {
       const body = toTodoText(tm.rest.replace(/^\s*(에는|에|쯤|부터)\s*/, '').replace(/\s+(에는|에)\s+/, ' ')
@@ -1280,16 +1639,23 @@ export const MUSIC_SITES = ['youtube.com', 'music.youtube.com', 'spotify.com', '
   'vibe.naver.com', 'soundcloud.com', 'music.apple.com'];
 const FP_BLOCK = /(꺼\s*줘|꺼줘|꺼\s*버려|끄|막아|막기|차단|닫아|닫기|덮어|못\s*(하게|들어가게|켜게|보게|키게))/;
 const FP_SCOPE = /(다른|나머지|딴|모든|전부|다)\s*(탭|사이트|창|페이지|웹|거|것)|(탭|사이트|창|페이지|웹)\S*\s*(켜면|열면|키면|들어가면|열리면)|딴\s*짓/;
-const FP_EXC = /(\S+(?:\s+\S+)?)\s*(말고|빼고|제외하고|제외|만\s*(빼고|허용|열어|되게|켜고|남기고))/;
+const FP_EXC = /(\S+(?:\s+\S+)?)\s*(말고|빼고|제외하고|제외|만\s*(빼고|허용|열어|되게|켜고|켜게|열리게|보게|쓰게|남기고))/;
 const FP_TASK = /([가-힣a-zA-Z]{1,10})\s*(?:을|를)?\s*(그려야|해야|써야|봐야|읽어야|만들어야|공부해야|할\s*거|하려고|할\s*건데|할\s*꺼|그릴\s*거|쓸\s*거)/;
+const FP_LATER = /집중\s*(모드|시간|예약)|집중\s*(할래|할게|하자|해야)|집중(?=\s*$|\s*(좀\s*)?(해|켜|잡아|걸어))/;
+const FP_DAY = /내일|(^|\s)낼(?=\s)|모레|[월화수목금토일]요일|다음\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|\d+\s*일\s*(뒤|후)/;
+const addMinutes = (hhmm, m) => { const x = Math.min(timeToMin(hhmm) + m, 23 * 60 + 59); return validTime(`${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`); };
 const FP_VERB = { 그려야: '그리기', 그릴: '그리기', 써야: '쓰기', 쓸: '쓰기', 읽어야: '읽기', 만들어야: '만들기', 봐야: '보기' };
 export function focusPlanIntent(text) {
   const t = String(text || '').trim();
   if (!t || t.length > 90) return null;
   const exc = FP_EXC.exec(t);
-  const condSites = !exc && /(들어가면|켜면|키면|열면|보면|하면)/.test(t) ? SITES.filter(([re]) => re.test(t)) : [];
-  const scope = FP_SCOPE.test(t) || (exc && /(^|\s)(다|전부|모두|싹|싹다|죄다)\s*(막|꺼|끄|차단|닫|덮)/.test(t));
-  if (!FP_BLOCK.test(t) || (!scope && !condSites.length)) return null;
+  const condSites = !exc && (/(들어가면|켜면|키면|열면|보면|하면)/.test(t) || (/까지|부터|동안/.test(t) && /\d\s*시|시간|자정|오늘|내일/.test(t))) ? SITES.filter(([re]) => re.test(t)) : [];
+  // "2시간 동안 유튜브만 허용해 줘", "유튜브만 켜게 해 줘" → 나머지를 다 막는 말 (예전에는 유튜브 사용 제한 120분으로 잘못 감)
+  const onlyAllow = exc && /만\s*(허용|되게|켜게|열리게|보게|쓰게|남기고)/.test(exc[0]) && /\d\s*(시간|분)|까지|부터|동안|집중|공부/.test(t);
+  const scope = onlyAllow || FP_SCOPE.test(t) || (exc && /(^|\s)(다|전부|모두|싹|싹다|죄다)\s*(막|꺼|끄|차단|닫|덮)/.test(t));
+  // "내일 3시부터 4시까지 그림 그려야 하니까 집중모드" → 지금 25분 포모도로가 아니라 그 시간에 집중 예약
+  const later = FP_LATER.test(t) && (findTimeRange(t) || FP_DAY.test(t) || /\d\s*시\s*(?:부터|에)/.test(t));
+  if (!later && !onlyAllow && (!FP_BLOCK.test(t) || (!scope && !condSites.length))) return null;
   const hasTime = /하루\s*종일|종일|하루\s*내내|온\s*종일|까지|동안|부터|시간|\d\s*시|오늘|내일|낼|모레/.test(t);
   if (!exc && !hasTime && !/집중|공부|작업/.test(t)) return null; // "다른 탭 다 닫아 줘"(탭 정리)는 여기서 안 잡는다
   // 허용 사이트
@@ -1300,9 +1666,20 @@ export function focusPlanIntent(text) {
   for (const [re, url, label] of SITES) {
     if (re.test(excText)) { allow.add(new URL(url).hostname.replace(/^www\./, '')); if (!labels.includes(label)) labels.push(label); }
   }
+  // "유튜브 강의 말고 다 꺼 줘", "강의 영상 말고 다 막아" → 유튜브를 열고 그 분류만 (content/ytgate.js)
+  const ytKinds = kindsIn(excText).filter((k) => k !== 'music' || /유튜브|유튭|유투브|youtube|영상/i.test(excText) || allow.has('youtube.com'));
+  if (ytKinds.length && !(ytKinds.length === 1 && ytKinds[0] === 'music' && !/유튜브|유튭|유투브|youtube|영상/i.test(excText))) {
+    allow.add('youtube.com');
+    if (!labels.some((l) => /유튜브|음악/.test(l))) labels.push('유튜브');
+  }
   // 날짜·시간
   const d = findDate(t);
   const plan = { date: d.date, allDay: false, start: '', end: '', mins: 0, allow: [...allow], allowLabel: labels.join('·'), task: '' };
+  if (allow.has('youtube.com')) { // 유튜브를 열어 두면 분류를 거른다. 말한 분류가 있으면 그걸로, 없으면 저장된 분류(기본 음악)
+    const ks = kindsIn(excText);
+    if (ks.length && (ks.length > 1 || ks[0] !== 'music' || /유튜브|유튭|유투브|youtube|영상/i.test(excText))) plan.ytKinds = ks;
+    else if (ks.includes('music')) plan.ytKinds = ['music'];
+  }
   if (!scope && condSites.length) { // 말한 사이트만 막기
     plan.block = [...new Set(condSites.map(([, url]) => new URL(url).hostname.replace(/^www\./, '')))];
     plan.blockLabel = condSites.map(([, , label]) => label).join('·');
@@ -1310,17 +1687,33 @@ export function focusPlanIntent(text) {
   }
   if (/하루\s*종일|종일|하루\s*내내|온\s*종일|하루\s*동안/.test(t)) plan.allDay = true;
   else {
-    const range = /(.{0,8}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*(?:부터|에서|~|-)\s*(.{0,8}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*까지?/.exec(t);
+    const range = findTimeRange(t);
     const until = /(.{0,6}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*까지/.exec(t);
-    if (range) { plan.start = findTime(range[1]).time; plan.end = findTime(range[2]).time; } else if (until) plan.end = findTime(until[1]).time;
-    else if (/동안|간\s/.test(t) && parseDuration(t)) plan.mins = Math.round(parseDuration(t) / 60);
+    const from = /(.{0,6}?\d{1,2}\s*(?:시(?!간)\s*(?:반|\d{1,2}\s*분)?|:\d{2}))\s*(?:부터|에)/.exec(t);
+    if (range) { plan.start = range.start; plan.end = range.end; } else if (until) plan.end = /밤|새벽|자정/.test(until[1]) && findTime(until[1]).time === '12:00' ? '23:59' : findTime(until[1]).time;
+    else if (/자정\s*까지/.test(t)) plan.end = '23:59';
+    else if (/동안|간\s/.test(t) && parseDuration(t)) {
+      const mins = Math.round(parseDuration(t) / 60);
+      if (later && from) { plan.start = findTime(from[1]).time; plan.end = addMinutes(plan.start, mins); } else plan.mins = mins;
+    } else if (later && from) { plan.start = findTime(from[1]).time; plan.end = addMinutes(plan.start, 60); } // 끝을 안 말하면 1시간
   }
   const tk = FP_TASK.exec(t);
   if (tk) tk[1] = tk[1].replace(/(을|를)$/, '');
-  if (tk && tk[1] && !/^(나|저|난|전|내일|오늘|낼|모레|하루|종일|하루종일)$/.test(tk[1])) {
-    const v = tk[2].replace(/\s.*$/, '');
+  if (tk && tk[1] && !/^(나|저|난|전|내일|오늘|낼|모레|하루|종일|하루종일|집중)$/.test(tk[1])) {
+    const v = tk[2].replace(/\s*(거|꺼|건데).*$/, '').replace(/\s.*$/, '');
     plan.task = /공부해야/.test(tk[2]) ? `${tk[1]} 공부` : FP_VERB[v] ? `${tk[1]} ${FP_VERB[v]}` : `${tk[1].replace(/할$/, '')}하기`;
   }
+  if (later && !plan.task) { // "내일 3시부터 4시까지 공부 집중모드 해 줘" → 남은 말 "공부"가 할 일
+    const rest = (findTimeRange(d.rest)?.rest ?? d.rest).replace(new RegExp(T_ONE, 'g'), ' ')
+      .replace(/하루\s*종일|종일|하루\s*내내|집중\s*(모드|시간|예약)?|모드|예약|(해|켜|잡아|걸어)\s*줘|해야\s*하니까|하니까|니까|할래|할게|하자|좀|부터|까지|동안|으로|(^|\s)(로|에)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^[가-힣a-zA-Z ]{2,12}$/.test(rest) && !FP_BLOCK.test(rest) && !SITES.some(([re]) => re.test(rest)) && !/(말고|빼고|다른|탭|사이트|해야|하니까)/.test(rest)) plan.task = rest;
+  }
+  if (later && plan.mins && plan.date !== todayStr()) { // "내일 오후에 2시간 집중모드" → 지금부터가 아니라 그날 그 때부터
+    const st = /오후|낮/.test(t) ? '13:00' : /저녁/.test(t) ? '18:00' : /밤/.test(t) ? '20:00' : /아침|오전/.test(t) ? '09:00' : '';
+    if (!st) return null; // 언제 시작할지 모르면 AI에게
+    plan.start = st; plan.end = addMinutes(st, plan.mins); plan.mins = 0;
+  }
+  if (later) plan.later = true; // 확인 카드에 "일정만"도 보이게
   return answer('chat', '', { actions: [`focusplan:draft:${JSON.stringify(plan)}`] });
 }
 
@@ -1332,7 +1725,7 @@ const NOT_SPLIT_AFTER_GO = /^(싶|있|나서|난\s*뒤|난\s*후|말|해서)/;
 // "켜고" → "켜 줘" 처럼 조각 끝을 부탁하는 말로
 const GO_FIX = [[/켜\s*주?고$/, '켜줘'], [/꺼\s*주?고$/, '꺼줘'], [/열고$/, '열어줘'], [/틀고$/, '틀어줘'], [/지우고$/, '지워줘'], [/바꾸고$/, '바꿔줘'],
   [/줄이고$/, '줄여줘'], [/키우고$/, '키워줘'], [/숨기고$/, '숨겨줘'], [/띄우고$/, '띄워줘'], [/(찾아|불러|읽어|막아|풀어|적어|넣어|맞춰|알려|틀어|열어)\s*주고$/, '$1줘'],
-  [/재\s*주고$/, '재줘'], [/해\s*주고$/, '해줘'], [/찾고$/, '찾아줘'], [/검색하고$/, '검색해줘'], [/주고$/, '줘'], [/두고$/, '둬'], [/되고$/, '돼'], [/쓰고$/, '썼어'], [/하고$/, '해'], [/([았었였])고$/, '$1어'], [/(?<=[가-힣])고$/, '']];
+  [/재\s*주고$/, '재줘'], [/(?<=\s)가고$/, ' 가기'], [/해\s*주고$/, '해줘'], [/찾고$/, '찾아줘'], [/검색하고$/, '검색해줘'], [/주고$/, '줘'], [/두고$/, '둬'], [/되고$/, '돼'], [/쓰고$/, '썼어'], [/하고$/, '해'], [/([았었였])고$/, '$1어'], [/(?<=[가-힣])고$/, '']];
 const NOSPACE_GO = /(켜|꺼|열|틀|지우|바꾸|줄이|키우|숨기|띄우|찾아주|불러주|읽어주|막아주|풀어주|꺼주|켜주|재주|해주|정리하|음소거하)고(?=[가-힣a-zA-Z0-9])/g;
 function splitClauses(t) {
   const src = t.replace(NOSPACE_GO, '$1고 ').replace(/(는데|은데|니까|거든요?)\s+/g, '$1\u0001')
@@ -1344,7 +1737,7 @@ function splitClauses(t) {
     let m; let last = 0;
     while ((m = re.exec(part))) {
       const after = part.slice(m.index + m[0].length);
-      if (NOT_SPLIT_AFTER_GO.test(after) || /^(최|광|창|사|신|참|잔|원|경|보|포|학|장)$/.test(m[1]) || /(최고|광고|창고|사고|신고|참고|원고|경고)$/.test(m[1] + m[2])) continue;
+      if (NOT_SPLIT_AFTER_GO.test(after) || /^(최|광|창|사|신|참|잔|원|경|보|포|학|장)$/.test(m[1]) || /(최고|광고|창고|사고|신고|참고|원고|경고|재고|친구|가구|야구|농구|축구|배구|탁구|족구|연구|도구|입구|출구|요구|지구|기구|문구|식구|동창구|창구)$/.test(m[1] + m[2])) continue;
       if (/^(그리|그러|이|저)$/.test(m[1]) || /(라|다|자|냐)$/.test(m[1])) continue; // "챙기라고 알려 줘"(전하는 말)는 안 자른다
       if (m[1] === '하' && !/(야|게|해야)\s*$/.test(part.slice(0, m.index))) continue; // "타이머하고 블루라이트"(=랑)는 안 자르고, "가야 하고"는 자른다
       out.push(part.slice(last, m.index + m[1].length) + m[2]);
@@ -1364,7 +1757,7 @@ function splitClauses(t) {
   return clauses.map((c) => {
     const dm = /(오늘|내일|모레|(?:^|\s)낼(?=\s))/.exec(c);
     if (dm) { lastDate = dm[1].trim(); return c; }
-    return lastDate && /\d{1,2}\s*시/.test(c) ? `${lastDate} ${c}` : c;
+    return lastDate && (/\d{1,2}\s*시/.test(c) || /^(아침|점심|저녁|밤|오전|오후)/.test(c)) ? `${lastDate} ${c}` : c;
   });
 }
 
@@ -1382,12 +1775,25 @@ function applyCorrection(t) {
     return before.slice(0, last.index) + fixText.match(FIX_TIME)[0] + before.slice(last.index + last[0].length);
   }
   if (FIX_DAY.test(fixText) && FIX_DAY.test(before)) return before.replace(FIX_DAY, fixText.match(FIX_DAY)[0]);
+  // "점심 8000원 아니다 9000원" → "점심 9000원" (금액만 고침)
+  const FIX_AMT = /\d[\d,]*(?:\.\d+)?\s*(?:만\s*(?:\d+\s*천)?|천)?\s*원|\d[\d,]*\s*(?:만|천)(?![가-힣])/;
+  if (FIX_AMT.test(before) && (new RegExp(`^(?:${FIX_AMT.source})$`).test(fixText.trim()) || /^(만|천)\s*원$/.test(fixText.trim()))) {
+    const all = [...before.matchAll(new RegExp(FIX_AMT.source, 'g'))];
+    const last = all[all.length - 1];
+    return before.slice(0, last.index) + fixText.trim() + before.slice(last.index + last[0].length);
+  }
   // "아침에 아니다 저녁에 알려 줘" → 앞의 때 낱말을 바꾸고, 고친 말 뒤에 붙은 부탁("알려 줘")은 살린다
   const pm = /^(아침|점심|저녁|밤|새벽|오전|오후)(에|에는)?\s*(.*)$/.exec(fixText);
   if (pm && PART_DAY.test(before)) {
     const all = [...before.matchAll(new RegExp(PART_DAY.source, 'g'))];
     const last = all[all.length - 1];
     return (before.slice(0, last.index) + pm[1] + before.slice(last.index + last[0].length) + (pm[3] ? ' ' + pm[3] : '')).replace(/\s+/g, ' ').trim();
+  }
+  // "내일 3시 수학 아니 영어" → 시간 뒤 제목만 바꾼다
+  if (!/\d/.test(fixText) && !FIX_DAY.test(fixText) && !PART_DAY.test(fixText) && fixText.trim().split(/\s+/).length <= 3 && /[가-힣]{2}/.test(fixText)) {
+    const all = [...before.matchAll(new RegExp(FIX_TIME.source, 'g'))];
+    const last = all[all.length - 1];
+    if (last && /[가-힣]{2}/.test(before.slice(last.index + last[0].length))) return `${before.slice(0, last.index + last[0].length)} ${fixText.trim()}`;
   }
   return t;
 }
@@ -1458,7 +1864,7 @@ function mergeAnswers(parts) {
 
 async function compound(t, ctx, { fp = null } = {}) {
   let clauses = splitClauses(t);
-  if (fp) clauses = clauses.filter((c) => !FP_BLOCK.test(c) && !/말고|빼고|하루\s*종일/.test(c)); // 집중 예약 조각은 이미 fp 로
+  if (fp) clauses = clauses.filter((c) => !FP_BLOCK.test(c) && !/말고|빼고|하루\s*종일|집중/.test(c) && !T_RANGE.test(c)); // 집중 예약 조각은 이미 fp 로
   if (clauses.length < (fp ? 1 : 2) || clauses.length > 6) return fp;
   const parts = fp ? [fp] : [];
   let skipped = 0;
@@ -1479,23 +1885,54 @@ export async function localAnswer(text, ctx = {}) {
   let t = String(text || '').trim();
   if (t.startsWith('/') || (ctx.pendingAsk?.seconds && Date.now() - (ctx.pendingAsk.at || 0) < 3 * 60000)) return localAnswerOne(t, ctx);
   t = normalizeDialect(nativeNums(t));
+  if (Array.isArray(ctx.userSites)) USER_SITES = ctx.userSites;
+  // "아 방금 넣은 거 할 일에도 넣어 줘" → 바로 전에 한 일(집중 예약·일정·할 일)을 가리킨다. 글자 그대로 넣지 않는다
+  const ref = refIntent(t, ctx.lastDone);
+  if (ref) return ref;
+  // "켜진 거 전부 꺼 줘", "아까 했던 것들 지워 줘" → 모아서 보여 주고 확인 뒤에 (background/active-off.js)
+  const bulk = bulkOffIntent(t);
+  if (bulk) return bulk;
+  // 정한 시각에 사이트 탭 열기 · 사이트 등록 ("내일 3시 티켓팅 10분 전에 티켓링크 켜 줘")
+  const so = await siteOpenAnswer(t, ctx);
+  if (so) return so;
   // 기억해 둘 날 (생일·기념일): 저장·목록·되묻기는 여기서 끝내고, "엄마 생신 전날 선물"은 날짜로 바꿔서 계속
   const nd = await namedDateAnswer(t, ctx);
   if (nd?.replaced) t = nd.replaced;
   else if (nd) return nd;
+  // 집중 중 유튜브 분류 ("강의만 볼래", "유튜브는 노래만", "게임 영상만 막아 줘", "이 채널은 허용")
+  const yg = ytGateIntent(t);
+  if (yg) return yg;
+  // 사이트 시간 제한 지우기 ("유튜브 120분 제한 없애줘", "제한 풀어줘", "시간 제한 지워") — 전에는 숫자를 보고 제한을 다시 걸었다
+  const lo = limitOffIntent(t);
+  if (lo) return lo;
   // 쉼표·"그리고"로 나눈 큰 조각 단위로: 취소한 조각은 버리고, 정정은 조각 안에서만 고친다
   const segs = t.split(/\s*(?:[,，]|(?<=\s|^)그리고(?=\s))\s*/).map((x) => x.trim()).filter(Boolean);
   if (segs.length >= 2 || CANCEL_CLAUSE.test(t)) {
     // 취소 말만 있는 조각("아 아니다 그건 취소")은 바로 앞 조각을 취소한다
     const drop = new Set();
+    // 취소 말 뒤에 새 내용이 오면 ("내일 3시에 밥먹고 아니다 취소 내일 3시에 카페가기") 앞만 버리고 뒤는 살린다
+    const fixed = new Map();
     segs.forEach((x, i) => {
-      if (!CANCEL_CLAUSE.test(x)) return;
-      drop.add(i);
-      const head = x.slice(0, x.search(CANCEL_CLAUSE)).replace(/^(아|어|앗|음|아참|잠깐)\s*/, '').trim();
+      const cm = CANCEL_CLAUSE.exec(x);
+      if (!cm) return;
+      const head = x.slice(0, cm.index).replace(/^(아|어|앗|음|아참|잠깐)\s*/, '').trim();
       if (!head && i > 0) drop.add(i - 1);
+      const tail = x.slice(cm.index + cm[0].length)
+        .replace(/^(고|구|하고|해)(?=\s)/, '')
+        .replace(/^[\s,.!~]*((해|하고|하구|하고요|요|줘|지워|빼|그냥|대신|말고|그거|그건|이건|하지\s*말고)(?=\s|$|[,.!~])[\s,.!~]*)*/, '').trim();
+      // 뒤에 날짜·시간이 없으면 앞에서 말한 날짜·시간을 이어받는다 ("내일 3시에 밥먹고 아니다 취소 카페가기")
+      // 날짜와 시간은 따로 이어받는다 ("내일 2시 미용실 ㄴㄴ 취소 3시에 네일" → 내일 3시 네일)
+      const money = /\d\s*(원|만|천)/.test(head + tail);
+      const hd = findDateExprs(head)[0]?.text || head.match(/(?<![가-힣])(오늘|내일|낼|모레)(?![가-힣])/)?.[1] || '';
+      const keepDay = !money && hd && !findDateExprs(tail).length && !/(?<![가-힣])(오늘|내일|낼|모레)(?![가-힣])/.test(tail) ? hd : '';
+      const keepTime = !money && !/\d|[한두세네]\s*시/.test(tail) ? head.match(T_RANGE)?.[0] || head.match(FIX_TIME)?.[0] || '' : '';
+      const keepWhen = [keepDay, keepTime].filter(Boolean).join(' ');
+      if (tail.length >= 3 && /[가-힣]{2}/.test(tail.replace(FIX_TIME, ''))) fixed.set(i, keepWhen ? `${keepWhen} ${tail}` : tail);
+      else if (head && (FIX_TIME.test(tail) || FIX_DAY.test(tail))) fixed.set(i, `${head} 아니 ${tail}`); // "치과 그게 아니라 4시" → 고쳐 말하기
+      else drop.add(i);
     });
-    const kept = segs.filter((_, i) => !drop.has(i)).map(applyCorrection);
-    const dropped = segs.filter((x) => CANCEL_CLAUSE.test(x)).length;
+    const kept = segs.map((x, i) => fixed.get(i) ?? x).filter((_, i) => !drop.has(i)).map(applyCorrection);
+    const dropped = segs.filter((x, i) => CANCEL_CLAUSE.test(x) && !fixed.has(i)).length;
     // 반복 알람·조건 알림은 조각 하나를 통째로 쓴다 ("세시간마다 알람 설정해 줘 운동해야 해"의 "운동"은 알람 이름)
     const atomic = kept.map((x) => repeatAlarmIntent(x) || (!x.startsWith('/') ? watchIntent(x) : null));
     if (dropped || atomic.some(Boolean)) {
@@ -1527,6 +1964,40 @@ export async function localAnswer(text, ctx = {}) {
   return localAnswerOne(t, ctx);
 }
 
+
+// ── 한꺼번에 끄기·지우기 ──
+const BULK_GO = /(꺼|끄|지워|지우|삭제|없애|해제|취소|멈춰|중지|정리|되돌려|원래대로)/;
+const BULK_ACTIVE = /(켜진|켜져\s*있는|켜\s*놓은|켜놓은|켜\s*둔|켜둔|돌아가는|돌고\s*있는|작동\s*중인|실행\s*중인|걸려\s*있는|걸어\s*둔|활성화된)\s*(거|것|기능|것들|거\s*다|기능들?)?|(?:모든|전부|다)\s*기능/;
+const BULK_RECENT = /(아까|방금|좀\s*전에?|금방|오늘|여태|지금까지)\s*(?:내가\s*)?(했던|한|넣은|만든|추가한|등록한|설정한|켠|걸어\s*둔|시킨|부탁한)\s*(것들|거|것|거\s*다|것\s*다|작업\S*|일\S*)|(?:모든|전부|다)\s*작업\S*|(?:한|했던)\s*거\s*(?:전부|다)\s*(?:취소|되돌)/;
+export function bulkOffIntent(text) {
+  const t = String(text || '').trim();
+  if (t.length > 40) return null;
+  if (/["“'‘]/.test(t)) return null; // 따옴표가 있으면 제목 얘기
+  if (BULK_ACTIVE.test(t) && /뭐|무엇|목록|보여|있어|있나|확인/.test(t)) return answer('chat', '', { actions: ['active:list'] }); // "켜진 거 뭐 있어"
+  if (/[?？]/.test(t) && !BULK_GO.test(t)) return null;
+  if ((BULK_ACTIVE.test(t) || /^(다|전부|모두|싹\s*다?)\s*(꺼|끄)\s*(줘|주라|줄래|주세요|버려)?\s*[.!~]*$/.test(t)) && BULK_GO.test(t)) return answer('chat', '', { actions: ['active:list'] });
+  if (BULK_RECENT.test(t) && (BULK_GO.test(t) || /^(?:모든|전부|다)\s*작업\S*\s*[.!~]*$/.test(t))) return answer('chat', '', { actions: ['recent:list'] });
+  return null;
+}
+
+// ── 앞에서 한 일 가리키기: "방금 넣은 거 할 일에도 넣어 줘", "그거 일정에도 추가해", "아까 그거 메모해 줘" ──
+// lastDone = { kind: 'focus'|'todo'|'schedule', title, date, start, end, at } (service-worker 가 동작할 때마다 적어 둔다)
+const REF_WORD = /(?:방금|아까|금방|좀\s*전에?|위에|앞에)\s*(?:거|것|꺼|그거|그것|(?:넣은|만든|한|잡은|예약한|적은|등록한|말한|추가한|기록한|정한)\s*(?:거|것|꺼|걸|그거)?)|(?:^|\s)(?:그거|그것|그걸|이거|이걸|저거)(?=\s|도|를|을|$)/;
+const REF_TARGET = /(할\s*일|투두|todo|일정|캘린더|스케줄|메모)/i;
+const REF_GO = /(넣어|넣|추가|적어|적|등록|옮겨|복사|기록|해\s*줘|해줘|저장)/;
+export function refIntent(text, last) {
+  const t = String(text || '').trim();
+  if (t.length > 40 || !REF_WORD.test(t) || !REF_TARGET.test(t) || !REF_GO.test(t) || /[?？]|뭐|언제|지워|삭제|빼|취소/.test(t)) return null;
+  const target = /메모/.test(t) ? 'memo' : /일정|캘린더|스케줄/.test(t) ? 'schedule' : 'todo';
+  const fresh = last && last.title && Date.now() - (last.at || 0) < 60 * 60000;
+  if (!fresh) return answer('chat', '어떤 걸 넣을지 모르겠습니다. 제목과 시간을 같이 말씀해 주십시오. 예: "내일 3시 공부 할 일에 넣어 줘"');
+  const { title, date, start = '', end = '' } = last;
+  const when = `${formatKo(date)}${start ? ` ${start}${end ? '~' + end : ''}` : ''}`;
+  if (target === last.kind) return answer('chat', `${when} "${title}"${josa(title, "은", "는").slice(-1)} 이미 ${target === 'todo' ? '할 일' : '일정'}에 있습니다.`);
+  if (target === 'memo') return answer('memo', `"${title}" (${when}) 메모에 적었습니다.`, { actions: [`memo:add:${title} (${when})`] });
+  if (target === 'schedule') return answer('schedule', `${when} "${title}" 일정에 넣었습니다. 잘못 들어갔으면 ✕로 지우십시오.`, { schedules: [{ type: 'date', title, date, start, end }] });
+  return answer('todo', `${when} "${title}" 할 일에 넣었습니다. 잘못 들어갔으면 ✕로 지우십시오.`, { todos: [{ date, time: start, text: end ? `${title} (~${end})` : title }] });
+}
 
 // ── 조건 알림 (background/watch.js): "비 오면 알려 줘", "내일 비 오면 아침에 알려 줘", "영하로 떨어지면", "미세먼지 나쁘면", "예산 넘으면" ──
 const W_ASK = /(면|때)\s*(좀\s*)?(나한테\s*)?(알려|말해|불러|깨워|알림|경고|얘기해)|라고\s*(알려|말해)|(면|때(마다)?)\s+.{0,14}?(알려|말해|알림)/;
@@ -1668,14 +2139,24 @@ export function repeatAlarmIntent(text) {
 // ── 고유어 숫자: "세 시간" → "3시간", "두 시 반" → "2시 반", "삼십 분" → "30분" ──
 const NATIVE = { 한: 1, 두: 2, 세: 3, 석: 3, 네: 4, 넉: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 열한: 11, 열두: 12 };
 const SINO = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
+// "오천원", "만오천원", "이만 삼천원", "삼천오백원" → 숫자 (가계부가 "오"를 품목으로 읽던 문제)
+function korMoney(w) {
+  let total = 0, sec = 0;
+  for (const m of w.matchAll(/([일이삼사오육칠팔구])?\s*(만|천|백|십)/g)) {
+    const d = m[1] ? SINO[m[1]] : 1;
+    if (m[2] === '만') { total += (sec + (m[1] ? d : sec ? 0 : 1)) * 10000; sec = 0; } else sec += d * { 천: 1000, 백: 100, 십: 10 }[m[2]];
+  }
+  return total + sec;
+}
 export function nativeNums(t) {
   return t
+    .replace(/(?<![가-힣\d])((?:[일이삼사오육칠팔구]?\s*(?:만|천|백|십)\s*)+)원/g, (m0, w) => (/[일이삼사오육칠팔구백십]/.test(w) ? `${korMoney(w)}원` : m0))
     .replace(/(?<![가-힣])(열한|열두|다섯|여섯|일곱|여덟|아홉|한|두|세|석|네|넉|열)\s*(시간|시(?![작키])|번)/g, (_, n, u) => `${NATIVE[n]}${u}`)
     .replace(/(?<![가-힣])([이삼사오]?)십\s*([일이삼사오육칠팔구]?)\s*(분|초)/g, (_, a, b, u) => `${(a ? SINO[a] : 1) * 10 + (b ? SINO[b] : 0)}${u}`);
 }
 
 // ── 조각 취소: "밥 사먹을 건데 아니다 이건 적지 마", "아니 그건 빼" → 그 조각은 버린다 ──
-const CANCEL_CLAUSE = /(아니다|아니야|아니|아냐|아님|ㄴㄴ)\s*,?\s*(이건|그건|이거|그거|이것|그것|그\s*건)?\s*(적지\s*마|쓰지\s*마|넣지\s*마|기록\s*하지\s*마|하지\s*마|빼|지워|취소|없던\s*걸로|됐어|안\s*적어도)/;
+const CANCEL_CLAUSE = /(아니다|아니야|아니|아냐|아님|ㄴㄴ)\s*,?\s*(이건|그건|이거|그거|이것|그것|그\s*건)?\s*(적지\s*마|쓰지\s*마|넣지\s*마|기록\s*하지\s*마|하지\s*마|빼|지워|취소|없던\s*걸로|됐어|안\s*적어도)|(?:(?:아니|아니다|아냐)\s*,?\s*)?(?:그게|그건|그거|이게)\s*아니(?:라|고)(?=\s|$)/;
 const PART_DAY = /(아침|점심|저녁|밤|새벽|오전|오후)/;
 
 // ── 기억해 둘 날: "3월 22일은 동생 생일이야", "엄마 생신은 음력 8월 15일", "엄마 생신 전날 선물 사야 해" (background/named-dates.js) ──
@@ -1848,6 +2329,7 @@ export function holidayIntent(t) {
 
 // ── 사투리 끝말 → 표준말 (뜻은 그대로, 맞추기 전에만 씀): "켜주이소", "맞춰도", "해주쇼", "켜불어", "해줘유", "맞춰줍서", "비 오믄" ──
 const DIALECT = [
+  [/(?<![가-힣])(낼\s*모레|내일\s*모레)(?![가-힣])/g, '모레'],                        // 낼모레 = 모레
   [/(주|줘)\s*(이소|이소예|이소마|소)(?=[\s.~]*$)/, '줘'],          // 경상: 해주이소, 켜주소
   [/(줘|주)(쇼|씨요|시오잉|랑께|부러|잉|유|라이|요잉)(?=[\s.~]*$)/, '줘'], // 전라·충청: 해주쇼, 알려주랑께, 켜줘유
   [/주셔유(?=[\s.~]*$)/, '주세요'], [/(줍서|줍써|줍써양|줍서예)(?=[\s.~]*$)/, '줘'], // 충청·제주
@@ -1857,6 +2339,7 @@ const DIALECT = [
   [/(해|돼|가)유(?=[\s.~]*$)/, '$1'], [/(해|켜)\s*주드래요(?=[\s.~]*$)/, '$1 줘'], [/드래요(?=[\s.~]*$)/, '요'],
   [/([가-힣])믄(?=\s)/g, '$1면'],
   [/([가-힣])모(?=\s+[가-힣]*(알려|말해|불러|깨워|해|켜|꺼))/g, '$1면'],          // 경상: 비 오모 알려 줘
+  [/(?<=\d\s*시(?:\s*반)?)\s*(꺼정|까정|까장)(?=\s|$)/g, '까지'],                // 경상·전라: 3시꺼정
   [/(?<![가-힣])쫌(?=\s)/g, '좀'], [/(?<![가-힣])고마(?=\s)/g, ''],              // 쫌 = 좀, 고마 = 그만/그냥
   [/([었았였썼했갔샀])데이(?=[\s.~]*$)/, '$1다'], [/([었았였썼했갔샀])당께(?=[\s.~]*$)/, '$1다'],                                    // 오믄, 하믄
   [/\s+(아이가\s*그쟈|아이가|데이|예)(?=[\s.~]*$)/, ''], [/(?<=다)카이(?=[\s.~]*$)/, ''], // 끝에 붙는 말
@@ -1896,4 +2379,77 @@ export function checkIntent(t) {
   const when = `${formatKo(d.date)}${time ? ' ' + time : ''}`;
   return answer('todo', `${when}에 "${title}" 체크 항목으로 넣었습니다.${time ? ' 시간이 되기 전에 알리겠습니다. 하셨으면 체크하십시오.' : ' 하셨으면 체크하십시오.'}`,
     { todos: [{ date: d.date, time, text: title }] });
+}
+
+
+// ── 집중 중 유튜브 분류 (modules/limiter/yt-gate.js · content/ytgate.js · background/yt-gate.js) ──
+// "강의만 볼래", "음악이랑 강의만", "유튜브는 뉴스만", "유튜브 노래만 틀게 해줘", "게임 영상만 막아 줘", "유튜브 게임 빼고 다 봐도 돼"
+// "이 채널은 허용", "이 채널 허용 취소". 실제 저장·적용은 서비스 워커(ytgate: 동작)에서 한다.
+const YG_KIND_SRC = '노래|음악|뮤직|music|플리|플레이\\s*리스트|브금|bgm|노동요|lofi|로파이|강의|강좌|인강|수업|교육|lecture|강연|튜토리얼|공부|뉴스|시사|news|스포츠|축구|야구|농구|배구|하이라이트|게임|겜|game|예능|코미디|개그|영화|애니';
+const YG_ONLY = new RegExp(`(${YG_KIND_SRC})(\\s*(영상|동영상|채널|들|쪽|관련|용|방송|위주로|위주))*\\s*(만|위주로|위주)(?![가-힣])|(${YG_KIND_SRC})(\\s*(영상|동영상|채널|들|쪽|관련|용|방송|위주로|위주))*\\s*만\\s*(볼|보|봐|들|틀|나|허용|열|되|돼|가능|남|켜|키|재생)`, 'i');
+const YG_VIEW = /(볼|보게|봐|보여|보자|보이게|나오|나와|허용|되게|돼|재생|틀|들을|듣게|열어|남겨)/;
+const YG_EXC = /(빼고|말고|제외)/;
+const YG_BLOCK = /(막아|막기|막을|막자|막고|차단|금지|안\s*나오게|못\s*보게|안\s*보이게|가려|숨겨)/;
+const YG_OTHERS = /(다른|나머지|딴|모든|전부|다)\s*(사이트|탭|웹|페이지|창|인터넷)|(사이트|탭|인터넷)\s*(도|들도|는)?\s*(전부|다|모두|싹)/;
+const YG_TASK = /(그리려고|그리려구|그릴\s*거|그려야|그림|하려고|하려구|할\s*거라서|해야\s*(해|돼|되|하니까|해서|하거든)|하니까|공부|작업|과제|집중|써야|쓰려고|읽어야|코딩|일\s*하|시험)/;
+const YG_SCOPE = /(유튜브|유튭|유투브|유트브|youtube)\s*(는|은|에서|에선|에서는|선|에)\s/i;
+export function ytGateIntent(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 50 || t.startsWith('/')) return null;
+  // 채널: "이 채널은 항상 허용해 줘", "지금 보는 채널 허용", "이 채널 허용 취소"
+  if (/(이|지금|요|이거|지금\s*보는|이\s*영상)\s*(유튜브\s*)?(채널|유튜버)/.test(t)) {
+    if (/(허용\s*(취소|빼|해제|지워|없애)|빼\s*줘|빼줘|막아|차단|지워|삭제|해제|취소)/.test(t)) return answer('chat', '', { actions: ['ytgate:chan:del'] });
+    if (/(허용|열어|풀어|봐도|볼\s*수|괜찮|예외|화이트)/.test(t)) return answer('chat', '', { actions: ['ytgate:chan:add'] });
+    return null;
+  }
+  if (/(유튜브|유튭|유투브)\s*(분류|거르기|필터)\s*(뭐|어떻게|확인|알려)/.test(t)) return answer('chat', '', { actions: ['ytgate:status'] });
+  const g = parseGate(t);
+  if (!g) return null;
+  const hasYT = YT_WORD.test(t);
+  // "유튜브 음악 말고 다른 사이트도 전부 집중할래" → 유튜브(그 분류)만 두고 나머지 사이트를 다 덮는다.
+  // 이미 "유튜브 노래만"으로 유튜브만 거르고 있으면 그 집중을 넓힌다. 시간을 같이 말하면 집중 예약(focusPlanIntent)이 받는다
+  if (YG_OTHERS.test(t) && /(집중|막|꺼|끄|덮|차단|닫|못\s*(하게|들어가게|보게))/.test(t) && !/(동안|까지|부터|\d\s*시|내일|모레|하루\s*종일|종일)/.test(t)) {
+    return answer('chat', '', { actions: [`ytgate:widen:${KIND_ORDER.filter((k) => g.kinds.includes(k)).join(',')}`] });
+  }
+  const onlyForm = YG_ONLY.test(t);
+  const excForm = YG_EXC.test(t) || YG_BLOCK.test(t);
+  // "유튜브는 음악 말고 다 막아" → 유튜브 안에서만 (다른 사이트는 그대로). 범위 말이 없으면 집중 예약(focusPlanIntent)이 받는다
+  if (YG_EXC.test(t) && /(막|차단|꺼|끄|닫|덮)/.test(t) && !YG_SCOPE.test(t)) return null;
+  if (!onlyForm && !excForm) return null;
+  if (!hasYT) {
+    if (g.mode === 'except' || !onlyForm) return null;
+    const bare = /^[가-힣a-z\s,·]{1,20}만\s*[.!~]*$/i.test(t) && t.length <= 14;
+    if (!YG_VIEW.test(t) && !bare) return null;
+    // "공부만 해야지", "음악만 들을래"(그냥 혼잣말)는 영상 얘기가 아니다
+    if (g.kinds.every((k) => k === 'lecture') && !/(강의|강좌|인강|수업|교육|lecture|강연|튜토리얼)/i.test(t)) return null;
+    if (g.kinds.every((k) => k === 'music') && !/(나오게|나오도록|허용|되게|볼래|보게|재생|틀|열어)/.test(t) && !bare) return null;
+  }
+  if (/(추천|찾아|검색|알려|뭐\s*있|있어\?)/.test(t) && !/(만|빼고|말고|막)/.test(t)) return null;
+  // 시간: "2시간 동안 강의만 볼래", "자정까지 유튜브 노래만"
+  let when = '';
+  if (/자정\s*까지|오늘\s*(하루|까지)|오늘은|하루\s*종일|종일/.test(t)) when = 'mid';
+  else if (/(동안|간|만큼)/.test(t) || /\d\s*(시간|분)\s*(만|$)/.test(t)) { const s = parseDuration(t); if (s >= 60) when = String(Math.min(24 * 60, Math.round(s / 60))); }
+  const kinds = KIND_ORDER.filter((k) => g.kinds.includes(k));
+  // "두 시간 동안 그림 그리려고", "공부해야 해서" 처럼 집중할 일이 있으면 다른 사이트도 같이 덮는다 (full)
+  const full = YG_TASK.test(t.replace(/공부\s*(영상|용|하는\s*거)/g, '')) || YG_OTHERS.test(t);
+  return answer('chat', '', { actions: [`ytgate:set:${g.mode}:${kinds.join(',')}:${when}${full ? ':full' : ''}`] });
+}
+
+
+// ── 사이트 시간 제한 지우기·오늘만 풀기 (background/limit-off.js) ──
+// "유튜브 120분 제한 없애줘", "유튜브 제한 풀어줘", "제한 꺼", "시간 제한 지워", "사이트 제한 다 지워 줘", "유튜브 오늘만 제한 풀어 줘"
+const LO_WORD = /(시간\s*제한|사용\s*제한|사이트\s*제한|제한|리밋|limit)/i;
+const LO_OFF = /(없애|없에|지워|지우|지어|삭제|풀어|풀기|풀래|해제|꺼|끄|취소|빼|그만|없이|안\s*걸|치워|날려)/;
+export function limitOffIntent(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 40 || t.startsWith('/')) return null;
+  if (!LO_WORD.test(t) || !LO_OFF.test(t)) return null;
+  if (/(집중|예약|포모|타이머|알람|볼륨|소리)/.test(t)) return null; // 다른 기능 끄기
+  if (/제한\s*(시간|을|를)?\s*(\d+|늘|줄|바꿔|변경)/.test(t) && !/(없애|지워|삭제|해제|취소)/.test(t)) return null; // "제한 시간 늘려 줘"는 바꾸기
+  const tn = t.replace(/유튭|유투브|유트브|윹브/g, '유튜브').replace(/인별/g, '인스타');
+  const name = Object.keys(SITE_NAMES).find((k) => tn.toLowerCase().includes(k));
+  const site = name ? normalizeSite(SITE_NAMES[name]) : (/([a-z0-9-]+\.)+[a-z]{2,}/i.exec(t) || [])[0] || '';
+  if (/오늘(만|은|\s*하루)/.test(t) && /(풀어|풀기|해제|꺼|끄|없이)/.test(t)) return answer('limiter', '', { actions: [`limit:release:${site}`] });
+  const all = !site && /(다|전부|모두|싹|모든)/.test(t);
+  return answer('limiter', '', { actions: [`limit:off:${site || (all ? 'all' : '')}`] });
 }

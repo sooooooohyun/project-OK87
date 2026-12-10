@@ -9,7 +9,8 @@
   document.getElementById('ok87-snack-host')?.remove();
 
   const { SHIMEJI, FALLBACK_EMOJI } = await import(chrome.runtime.getURL('config/images.js'));
-  const { PET_HUNGRY_ALERT, PET_EAT_HUNGER, SHIMEJI_SIT_CHANCE, SHIMEJI_SIT_MS } = await import(chrome.runtime.getURL('config/defaults.js'));
+  const { PET_HUNGRY_ALERT, PET_EAT_HUNGER, SHIMEJI_SIT_CHANCE, SHIMEJI_SIT_MS,
+    SHIMEJI_SHAKE_TURNS, SHIMEJI_SHAKE_WINDOW_MS, SHIMEJI_SHAKE_MIN_PX, SHIMEJI_DIZZY_MS } = await import(chrome.runtime.getURL('config/defaults.js'));
   const { hungerOf } = await import(chrome.runtime.getURL('modules/pet/store.js'));
   const { FOCUS_LINES } = await import(chrome.runtime.getURL('config/fallback-lines.js'));
   // 크기: 설정값(96~192px). 그림은 512px라 크게 해도 선명하다
@@ -163,6 +164,22 @@
   let drops = [];       // 화면에 놓인 간식 [{ id, x, y, at, emoji }] (x, y는 화면 비율)
   let hungry = false;   // 배고프면 놓인 간식을 먹으러 간다 (수치는 안 보여 줌)
   let eating = false;   // 먹겠다고 서비스 워커에 묻는 중
+  let dizzyUntil = 0;   // 이 시각까지 어지러운 얼굴 (들린 채로 마구 흔들렸을 때)
+  const shake = { x: null, dir: 0, turns: [] }; // 흔들기 감지: 마지막 꺾인 지점, 가던 방향, 꺾인 시각들
+
+  // 들고 있는 동안 좌우로 빠르게 여러 번 방향이 바뀌면 흔든 것으로 본다
+  function trackShake(px) {
+    const now = performance.now();
+    if (shake.x === null) { shake.x = px; return; }
+    const d = px - shake.x;
+    if (Math.abs(d) < SHIMEJI_SHAKE_MIN_PX) return;
+    const nd = Math.sign(d);
+    if (shake.dir && nd !== shake.dir) shake.turns.push(now);
+    shake.dir = nd;
+    shake.x = px;
+    shake.turns = shake.turns.filter((t) => now - t < SHIMEJI_SHAKE_WINDOW_MS);
+    if (shake.turns.length >= SHIMEJI_SHAKE_TURNS) dizzyUntil = now + SHIMEJI_DIZZY_MS;
+  }
 
   function pickNextMode(now) {
     // 걷기 그림이 없으면 계속 서 있기
@@ -205,7 +222,9 @@
   function drawFrame(now) {
     updateBadge();
     if (!hasImages) return;
-    const st = states[mode] || states.idle || Object.values(states)[0];
+    // 들렸거나 떨어지는 중에 흔들렸으면 어지러운 그림 (그림이 없으면 평소 그림)
+    const key = (mode === 'drag' || mode === 'fall') && now < dizzyUntil && states.dizzy ? 'dizzy' : mode;
+    const st = states[key] || states.idle || Object.values(states)[0];
     if (st.frames) {
       // 지금 시각이 몇 번째 프레임에 해당하는지 찾기
       let t = now % st.total;
@@ -311,7 +330,9 @@
       }
     }
 
-    const tf = `translate(${x.toFixed(1)}px, ${(-y).toFixed(1)}px)`;
+    // 앉은 그림은 발끝이 엉덩이보다 아래라 그대로 두면 떠 보인다 → 바닥에 있을 때만 sinkY(크기 비율)만큼 내린다
+    const sink = y === 0 && states[mode] ? (SHIMEJI.states[mode]?.sinkY || 0) * SIZE : 0;
+    const tf = `translate(${x.toFixed(1)}px, ${(sink - y).toFixed(1)}px)`;
     if (tf !== lastTransform) { host.style.transform = tf; lastTransform = tf; }
     // 그림이 보는 방향과 가는 방향이 다르면 좌우 반전
     const flip = (dir === 1) !== (SHIMEJI.facing !== 'left');
@@ -326,6 +347,7 @@
   host.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     press = { startX: e.clientX, startY: e.clientY, dragging: false };
+    shake.x = null; shake.dir = 0; shake.turns = [];
     host.setPointerCapture(e.pointerId);
   });
 
@@ -335,6 +357,7 @@
     if (!press.dragging && moved < DRAG_START) return;
     press.dragging = true;
     mode = 'drag';
+    trackShake(e.clientX);
     // 마우스가 캐릭터 머리 근처를 잡고 있는 것처럼 위치 맞추기
     x = Math.min(Math.max(e.clientX - SIZE / 2, 0), window.innerWidth - SIZE);
     y = Math.max(window.innerHeight - e.clientY - SIZE + 20, 0);
@@ -458,7 +481,10 @@
     if (cmd.hiddenUntil > Date.now()) hideTimer = setTimeout(updateVisibility, cmd.hiddenUntil - Date.now() + 500);
     updateVisibility();
   }
-  document.addEventListener('mousemove', (e) => { mouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  document.addEventListener('mousemove', (e) => {
+    mouse = { x: e.clientX, y: e.clientY };
+    if (cmd.mode === 'follow' && !press) trackShake(e.clientX); // 커서에 매달려 있을 때 흔들어도 어지러워한다
+  }, { passive: true });
   document.addEventListener('keydown', async (e) => {
     if (e.key !== 'Escape' || cmd.mode !== 'follow') return;
     await chrome.storage.local.set({ shimejiCmd: { ...cmd, mode: 'free' } });

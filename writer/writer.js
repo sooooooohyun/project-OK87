@@ -8,7 +8,7 @@
 //  - 집중 모드(고르기): 포모도로 또는 타이머로 시간 재기 + 원하면 다른 웹페이지 막기 (급하면 5분 풀기·그만하기)
 import '../ui/theme.js';
 import { icon } from '../ui/icons.js';
-import { okConfirm, esc } from '../modules/ui.js';
+import { okConfirm, esc, matchText, markText } from '../modules/ui.js';
 import { loadWritings, loadWriting, saveWriting, createWriting, deleteWriting, duplicateWriting } from '../modules/writing/store.js';
 import { loadMemos, loadMemoImgs, shotsOf } from '../modules/memo/store.js';
 import { toDocx, toMarkdown, toText, toHTML } from './export.js';
@@ -393,31 +393,35 @@ function applyBlock(kind) {
 
 // ───────── / 메뉴 ─────────
 const SLASH = [
-  { k: 'p', ic: 'para', t: '본문', s: '그냥 글', w: '본문 글 text p' },
-  { k: 'h1', ic: 'H1', t: '제목 1', s: '큰 제목 · # 띄우기', w: '제목1 큰제목 h1 heading' },
-  { k: 'h2', ic: 'H2', t: '제목 2', s: '중간 제목 · ## 띄우기', w: '제목2 중제목 h2' },
-  { k: 'h3', ic: 'H3', t: '제목 3', s: '작은 제목 · ### 띄우기', w: '제목3 소제목 h3' },
-  { k: 'ul', ic: 'list', t: '글머리 목록', s: '- 띄우기', w: '목록 글머리 점 bullet list ul' },
-  { k: 'ol', ic: 'ol', t: '번호 목록', s: '1. 띄우기', w: '번호 숫자 numbered ol' },
-  { k: 'check', ic: 'todo', t: '체크 목록', s: '[] 띄우기', w: '체크 할일 todo check' },
-  { k: 'blockquote', ic: 'quote', t: '인용', s: '> 띄우기', w: '인용 quote' },
-  { k: 'pre', ic: 'code', t: '코드', s: '``` 띄우기', w: '코드 code' },
-  { k: 'table', ic: 'table', t: '표', s: '3 × 3 (Tab 으로 다음 칸)', w: '표 테이블 table' },
-  { k: 'hr', ic: 'hr', t: '구분선', s: '--- 엔터', w: '구분선 줄 divider hr' },
-  { k: 'image', ic: 'image', t: '그림', s: '파일 고르기 · 붙여 넣기 · 끌어다 놓기', w: '그림 사진 이미지 image' },
-  { k: 'callout', ic: 'callout', t: '콜아웃', s: '눈에 띄는 안내 상자', w: '콜아웃 상자 강조 박스 callout' },
+  { k: 'p', ic: 'para', t: '본문', s: '그냥 글', w: '본문 글 텍스트 문단 text p paragraph' },
+  { k: 'h1', ic: 'H1', t: '제목 1', s: '큰 제목 · # 띄우기', w: '제목1 큰제목 대제목 h1 heading1 title #' },
+  { k: 'h2', ic: 'H2', t: '제목 2', s: '중간 제목 · ## 띄우기', w: '제목2 중간제목 중제목 h2 heading2 ##' },
+  { k: 'h3', ic: 'H3', t: '제목 3', s: '작은 제목 · ### 띄우기', w: '제목3 작은제목 소제목 h3 heading3 ###' },
+  { k: 'ul', ic: 'list', t: '글머리 목록', s: '- 띄우기', w: '목록 글머리 점 리스트 bullet list ul -' },
+  { k: 'ol', ic: 'ol', t: '번호 목록', s: '1. 띄우기', w: '번호 숫자 순서 numbered number ol 1.' },
+  { k: 'check', ic: 'todo', t: '체크 목록', s: '[] 띄우기', w: '체크 할일 투두 체크박스 todo check checkbox []' },
+  { k: 'blockquote', ic: 'quote', t: '인용', s: '> 띄우기', w: '인용 인용문 quote blockquote >' },
+  { k: 'pre', ic: 'code', t: '코드', s: '``` 띄우기', w: '코드 코드블록 code pre ```' },
+  { k: 'table', ic: 'table', t: '표', s: '3 × 3 · 클릭하면 크기 고르기', w: '표 테이블 table grid tb' },
+  { k: 'hr', ic: 'hr', t: '구분선', s: '--- 엔터', w: '구분선 줄 가로줄 선 divider line hr ---' },
+  { k: 'image', ic: 'image', t: '그림', s: '파일 고르기 · 붙여 넣기 · 끌어다 놓기', w: '그림 사진 이미지 image img picture photo' },
+  { k: 'callout', ic: 'callout', t: '콜아웃', s: '눈에 띄는 안내 상자', w: '콜아웃 상자 강조 박스 안내 callout box' },
   { k: 'toggle', ic: 'toggle', t: '토글', s: '눌러서 펼치는 접는 글', w: '토글 접기 펼치기 toggle details' },
-  { k: 'form', ic: 'form', t: '글 형식', s: '보고서 · 자기소개서 · 감상문 · 회의록', w: '형식 템플릿 양식 서식 template' },
-  { k: 'memo', ic: 'memo', t: '메모 가져오기', s: '짧은 메모를 이 글에 넣기', w: '메모 가져오기 memo' }
+  { k: 'form', ic: 'form', t: '글 형식', s: '보고서 · 자기소개서 · 감상문 · 회의록', w: '형식 템플릿 양식 서식 보고서 자기소개서 감상문 회의록 template form' },
+  { k: 'memo', ic: 'memo', t: '메모 가져오기', s: '짧은 메모를 이 글에 넣기', w: '메모 가져오기 불러오기 memo note' }
 ];
 let slashAt = null; // { node, offset } "/" 바로 뒤 위치
 let slashSel = 0;
 let slashList = [];
+let lastSlashQ = '';
+let slashImeEnter = false; // 한글 조합 중에 Enter → 조합이 끝나면 고르기
+let slashSwallowEnter = 0; // 그 직후 따라오는 Enter 한 번은 삼킨다 (줄바꿈 방지)
 const iconCell = (x) => (IC[x] || /^(list|todo|table|image|memo)$/.test(x) ? ic(x, 16) : `<b>${x}</b>`);
 
 function openSlash(r) {
   slashAt = { node: r.startContainer, offset: r.startOffset };
   slashSel = 0;
+  lastSlashQ = '';
   renderSlash('');
   const rect = caretRect(r);
   place(slash, rect.left - 8, rect.bottom + 6, rect.top - 6);
@@ -433,18 +437,35 @@ function slashQuery() {
     return s.startsWith('/') ? s.slice(1) : null;
   } catch { return null; }
 }
+// 검색: 이름(한글·초성·치는 중인 글자) + 별칭(영어 등). 이름이 맞으면 더 앞에.
+function searchSlash(q) {
+  if (!q.trim()) return SLASH.map((x) => ({ x, tr: [] }));
+  const out = [];
+  SLASH.forEach((x, i) => {
+    let best = null;
+    const tm = matchText(q, x.t);
+    if (tm) best = { x, i, score: tm.score + 15, tr: tm.ranges };
+    for (const al of x.w.split(/\s+/)) {
+      const am = matchText(q, al);
+      if (am && (!best || am.score > best.score)) best = { x, i, score: am.score, tr: [], al, ar: am.ranges };
+    }
+    if (best) out.push(best);
+  });
+  return out.sort((m, n) => n.score - m.score || m.i - n.i);
+}
 function renderSlash(q) {
-  const w = q.toLowerCase().replace(/\s+/g, '');
-  slashList = SLASH.filter((x) => !w || x.w.replace(/\s+/g, '').toLowerCase().includes(w) || x.t.replace(/\s+/g, '').includes(w));
-  if (!slashList.length) { closeSlash(); return; }
-  slashSel = Math.min(slashSel, slashList.length - 1);
-  slash.innerHTML = `<h6>블록 넣기</h6>${slashList.map((x, i) => `<button type="button" class="mi${i === slashSel ? ' on' : ''}" data-i="${i}"><span class="ic">${iconCell(x.ic)}</span><span class="tx">${x.t}<small>${x.s}</small></span></button>`).join('')}`;
+  slashList = searchSlash(q);
+  slashSel = Math.min(slashSel, Math.max(0, slashList.length - 1));
+  const head = q.trim() && slashList.length ? `<h6>블록 넣기<span><kbd>Enter</kbd> 넣기</span></h6>` : '<h6>블록 넣기</h6>';
+  slash.innerHTML = head + (slashList.length
+    ? slashList.map((m, i) => `<button type="button" class="mi${i === slashSel ? ' on' : ''}" data-i="${i}" role="option" aria-selected="${i === slashSel}"><span class="ic">${iconCell(m.x.ic)}</span><span class="tx"><span class="t">${markText(m.x.t, m.tr)}</span><small>${esc(m.x.s)}</small></span>${m.al ? `<span class="al">${markText(m.al, m.ar)}</span>` : ''}</button>`).join('')
+    : `<div class="sl-empty"><b>결과 없음</b><small>Enter 를 누르면 그냥 글로 남아요</small></div>`);
   slash.hidden = false;
   slash.querySelector('.mi.on')?.scrollIntoView({ block: 'nearest' });
 }
 function closeSlash() { slash.hidden = true; slashAt = null; }
-function pickSlash(i) {
-  const item = slashList[i];
+function pickSlash(i, byKey = false) {
+  const item = slashList[i]?.x;
   const r = selRange();
   if (!item || !slashAt || !r) return closeSlash();
   // "/검색어" 지우고 블록 적용
@@ -454,6 +475,8 @@ function pickSlash(i) {
   getSelection().removeAllRanges(); getSelection().addRange(x);
   document.execCommand('delete');
   closeSlash();
+  // 키보드(Enter·Tab)로 고른 표는 크기 고르기 없이 바로 3 × 3
+  if (item.k === 'table' && byKey) { insertTable(3, 3); hint(); return; }
   applyBlock(item.k);
 }
 slash.addEventListener('mousedown', (e) => e.preventDefault());
@@ -965,7 +988,7 @@ function wire() {
     typingTimer = setTimeout(() => document.body.classList.remove('typing'), 1200);
     // / 메뉴: 빈 줄 맨 앞이나 띄어쓰기 뒤에서 / 를 치면 연다
     const r = selRange();
-    if (!slash.hidden) { const q = slashQuery(); if (q == null || q.length > 12) closeSlash(); else renderSlash(q); }
+    if (!slash.hidden) { const q = slashQuery(); if (q == null || q.length > 12 || (/\s$/.test(q) && !searchSlash(q).length)) closeSlash(); else { if (q !== lastSlashQ) slashSel = 0; lastSlashQ = q; renderSlash(q); } }
     else if (r && r.collapsed) {
       const b = blockOf(r.startContainer);
       const before = b ? textBefore(b, r) : '';
@@ -973,12 +996,37 @@ function wire() {
     }
   });
 
+  doc.addEventListener('compositionend', () => {
+    if (!slashImeEnter) return;
+    slashImeEnter = false;
+    // input 이벤트로 목록이 마지막 글자까지 맞춰진 다음에 고른다
+    setTimeout(() => {
+      if (slash.hidden) return;
+      const q = slashQuery();
+      if (q == null) return closeSlash();
+      renderSlash(q);
+      if (!slashList.length) return closeSlash();
+      slashSwallowEnter = Date.now() + 250;
+      pickSlash(slashSel, true);
+    }, 0);
+  });
+
   doc.addEventListener('keydown', (e) => {
-    if (e.isComposing) return;
+    const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (e.isComposing || e.keyCode === 229) {
+      // "/표" 처럼 한글을 치다가 바로 Enter: 조합이 끝난 뒤 맨 위(고른) 항목을 넣는다
+      if (!slash.hidden && isEnter) slashImeEnter = true;
+      return;
+    }
+    if (isEnter && Date.now() < slashSwallowEnter) { e.preventDefault(); slashSwallowEnter = 0; return; }
     // / 메뉴 고르기
     if (!slash.hidden) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); slashSel = (slashSel + (e.key === 'ArrowDown' ? 1 : -1) + slashList.length) % slashList.length; renderSlash(slashQuery() || ''); return; }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickSlash(slashSel); return; }
+      slashImeEnter = false;
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && slashList.length) { e.preventDefault(); slashSel = (slashSel + (e.key === 'ArrowDown' ? 1 : -1) + slashList.length) % slashList.length; renderSlash(slashQuery() || ''); return; }
+      if (isEnter || e.key === 'Tab') {
+        if (!slashList.length) { closeSlash(); if (e.key === 'Tab') e.preventDefault(); } // 결과 없음: 그냥 글로 둔다
+        else { e.preventDefault(); pickSlash(slashSel, true); return; }
+      }
       if (e.key === 'Escape') { e.preventDefault(); closeSlash(); return; }
     }
     const mod = e.ctrlKey || e.metaKey;
@@ -1570,10 +1618,13 @@ function openGrid() {
     if (!c) return;
     const R = Number(c.dataset.r), C = Number(c.dataset.c);
     closeMenu(true);
-    const row = (t) => `<tr>${`<${t}><br></${t}>`.repeat(C)}</tr>`;
-    insertBlocks(`<table><tbody>${row('th')}${row('td').repeat(R - 1)}</tbody></table><p><br></p>`, 'first-cell');
-    normalize(); queueSave();
+    insertTable(R, C);
   });
+}
+function insertTable(R, C) {
+  const row = (t) => `<tr>${`<${t}><br></${t}>`.repeat(C)}</tr>`;
+  insertBlocks(`<table><tbody>${row('th')}${row('td').repeat(R - 1)}</tbody></table><p><br></p>`, 'first-cell');
+  normalize(); queueSave();
 }
 
 // ───────── 표: 사이·바깥 + 버튼으로 행·열 추가 ─────────

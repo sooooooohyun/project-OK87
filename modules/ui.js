@@ -145,3 +145,52 @@ export function okConfirm(message, { ok = '확인', cancel = '취소', danger = 
     yes.focus();
   });
 }
+
+// ── 한글 검색 맞추기 (/ 메뉴 등) ──
+// "표" "ㅍ"(초성) "ㄱㅂㅅ"(초성 여러 개) "굽"(치는 중인 글자: 구분) "table" 처럼 쳐도 맞는다.
+// matchText(검색어, 글) → { score, ranges: [[시작, 끝], ...] } | null. score 가 클수록 앞에 둔다.
+const H_CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const H_JUNG = ['ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅗㅏ', 'ㅗㅐ', 'ㅗㅣ', 'ㅛ', 'ㅜ', 'ㅜㅓ', 'ㅜㅔ', 'ㅜㅣ', 'ㅠ', 'ㅡ', 'ㅡㅣ', 'ㅣ'];
+const H_JONG = ['', 'ㄱ', 'ㄲ', 'ㄱㅅ', 'ㄴ', 'ㄴㅈ', 'ㄴㅎ', 'ㄷ', 'ㄹ', 'ㄹㄱ', 'ㄹㅁ', 'ㄹㅂ', 'ㄹㅅ', 'ㄹㅌ', 'ㄹㅍ', 'ㄹㅎ', 'ㅁ', 'ㅂ', 'ㅂㅅ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const H_SPLIT = { ㅘ: 'ㅗㅏ', ㅙ: 'ㅗㅐ', ㅚ: 'ㅗㅣ', ㅝ: 'ㅜㅓ', ㅞ: 'ㅜㅔ', ㅟ: 'ㅜㅣ', ㅢ: 'ㅡㅣ', ㄳ: 'ㄱㅅ', ㄵ: 'ㄴㅈ', ㄶ: 'ㄴㅎ', ㄺ: 'ㄹㄱ', ㄻ: 'ㄹㅁ', ㄼ: 'ㄹㅂ', ㄽ: 'ㄹㅅ', ㄾ: 'ㄹㅌ', ㄿ: 'ㄹㅍ', ㅀ: 'ㄹㅎ', ㅄ: 'ㅂㅅ' };
+// 띄어쓰기를 빼고 소문자로. map[i] = 원래 글에서의 자리
+function hNorm(text, mode) {
+  let s = '';
+  const map = [];
+  [...String(text)].forEach((ch, i) => {
+    if (/\s/.test(ch)) return;
+    const c = ch.codePointAt(0) - 0xac00;
+    let out;
+    if (mode !== 'plain' && c >= 0 && c < 11172) {
+      const cho = H_CHO[Math.floor(c / 588)];
+      out = mode === 'cho' ? cho : cho + H_JUNG[Math.floor((c % 588) / 28)] + H_JONG[c % 28];
+    } else out = mode === 'jamo' ? (H_SPLIT[ch] || ch.toLowerCase()) : ch.toLowerCase();
+    for (const o of out) { s += o; map.push(i); }
+  });
+  return { s, map };
+}
+export function matchText(query, text) {
+  const q = String(query || '').replace(/\s+/g, '').toLowerCase();
+  if (!q) return { score: 1, ranges: [] };
+  const hit = (mode, q2, base) => {
+    const t = hNorm(text, mode);
+    const at = t.s.indexOf(q2);
+    if (at < 0) return null;
+    return { score: base + (at === 0 ? 20 : 0), ranges: [[t.map[at], t.map[at + q2.length - 1] + 1]] };
+  };
+  const plain = hit('plain', q, 80);
+  if (plain) return plain;
+  if (/^[ㄱ-ㅎ]+$/.test(q)) { const c = hit('cho', q, 60); if (c) return c; }
+  return hit('jamo', hNorm(q, 'jamo').s, 40);
+}
+// 글을 이스케이프하고 맞은 곳을 <mark>로 감싼다
+export function markText(text, ranges) {
+  const ch = [...String(text)];
+  let out = '';
+  let i = 0;
+  for (const [a, b] of ranges || []) {
+    out += esc(ch.slice(i, a).join('')) + `<mark>${esc(ch.slice(a, b).join(''))}</mark>`;
+    i = b;
+  }
+  return out + esc(ch.slice(i).join(''));
+}
