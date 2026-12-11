@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "AI 개인 비서 Ok87",
   "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2LoxLbKyjaws0psjxKMpE6gQErc2MBXISwLd8n2NSncIPfPKlt2d5MsYCMthnZow1IKJqh6KJ4goSP139zjS/AY/LlmhrK1MZbeerI0uhLS5vbCmnfQRPm1gQRkm8yKFdsImNHPRuIy12wXwp95pusl15pCVhSC8WI5tjnh1krpJWOfSUqWStD1v1T7hMc3MmQmXvI60EHGjcmv14TK3bdbIVW8STLq3lWySK5qoZAiKR03iI3vviEgUzFqQhu9x2qpRdJ9OwDsrDQv/AsdnYjUxIcHEoAS466q5ZwmeP4G0CBrNYSlULKEKolrdfXKG5fXnTd5I5nWR0sDLNOm+KQIDAQAB",
   "icons": {
     "16": "assets/icons/icon16.png",
     "32": "assets/icons/icon32.png",
