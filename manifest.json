@@ -64,6 +64,13 @@
     "default_path": "sidepanel/index.html"
   },
   "options_page": "options/options.html",
+  "oauth2": {
+    "client_id": "657378570582-e31rh68odoqjdiq4fr96go86bqn8kem9.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.appdata",
+      "https://www.googleapis.com/auth/userinfo.email"
+    ]
+  },
   "content_scripts": [
     {
       "matches": [

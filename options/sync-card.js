@@ -4,7 +4,7 @@ import { okConfirm, esc } from '../modules/ui.js';
 
 const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, reason: e.message }));
-const view = { busy: '', guide: false, choice: null, info: null };
+const view = { busy: '', choice: null, info: null };
 
 function ago(t) {
   if (!t) return '아직 안 했어요';
@@ -31,24 +31,31 @@ function pill(s) {
 }
 
 function setupHTML(s, info) {
-  const cid = s.clientId || info.mailClientId || '';
+  // 서비스 워커가 예전 버전이면 (확장 프로그램을 새로고침하지 않았으면) 새 정보가 없다
+  if (!('ready' in info)) return `
+    <div class="sy-body">
+      <p class="note">Ok87이 방금 업데이트됐어요. 확장 프로그램을 한 번 새로고침해야 로그인할 수 있어요.</p>
+      <button type="button" class="ok-primary sy-go" id="sync-reload">${icon('refresh', 16)}확장 프로그램 새로고침</button>
+    </div>`;
+  if (info.hasIdentity === false && !chrome.identity?.getAuthToken) return `<div class="sy-body"><p class="note">이 브라우저는 구글 계정 로그인을 지원하지 않아요. 크롬에서 열어 주세요.</p></div>`;
+  if (!info.ready) return `
+    <div class="sy-body">
+      <div class="sy-dev">
+        <b>${icon('settings', 14)}처음 한 번만: 개발자 설정</b>
+        <p class="note">이 설정이 끝나면 쓰는 사람은 키 없이 로그인 버튼 하나로 동기화해요.</p>
+        <ol class="sy-steps">
+          <li><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">Google Drive API</a>를 <b>사용</b>으로 켜요.</li>
+          <li><a href="https://console.cloud.google.com/auth/overview" target="_blank">OAuth 동의 화면</a>을 외부(External)로 만들고 테스트 사용자에 내 Gmail을 넣어요.</li>
+          <li><a href="https://console.cloud.google.com/auth/clients" target="_blank">클라이언트</a> → 만들기 → 유형 <b>Chrome 확장 프로그램</b>, 항목 ID에 아래 ID를 넣어요.
+            <button type="button" class="sy-uri" id="sync-uri" title="눌러서 복사"><code>${esc(info.extId)}</code>${icon('copy', 13)}</button></li>
+          <li>나온 클라이언트 ID를 <code>manifest.json</code>의 <code>oauth2.client_id</code>에 넣고 확장 프로그램을 새로고침해요.</li>
+        </ol>
+      </div>
+    </div>`;
   return `
     <div class="sy-body">
-      <label class="sy-cid"><span>OAuth 클라이언트 ID${info.mailClientId && !s.clientId ? ' · Gmail 정리에 넣은 ID를 그대로 가져왔어요' : ''}</span>
-        <input class="ok-field" id="sync-cid" value="${esc(cid)}" placeholder="….apps.googleusercontent.com" spellcheck="false" autocomplete="off"></label>
-      <button type="button" class="ok-primary sy-go" id="sync-go" ${view.busy ? 'disabled' : ''}>${icon('cloud', 16)}${view.busy === 'connect' ? '로그인 창을 기다리는 중…' : 'Google로 로그인하고 동기화 켜기'}</button>
-      <details class="fold" ${view.guide ? 'open' : ''} id="sync-guide" style="margin-top:12px">
-        <summary class="note">클라이언트 ID 만드는 법 (처음 한 번)</summary>
-        <ol class="sy-steps">
-          <li><a href="https://console.cloud.google.com/projectcreate" target="_blank">Google Cloud</a>에서 프로젝트를 만들어요. Gmail 정리 때 만든 게 있으면 그걸 써요.</li>
-          <li><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank">Google Drive API</a> 화면에서 <b>사용</b>을 눌러요.</li>
-          <li><a href="https://console.cloud.google.com/auth/overview" target="_blank">OAuth 동의 화면</a>을 외부(External)로 만들고 <b>테스트 사용자</b>에 내 Gmail 주소를 넣어요.</li>
-          <li><a href="https://console.cloud.google.com/auth/clients" target="_blank">클라이언트</a> → 만들기 → 유형 <b>웹 애플리케이션</b>, 승인된 리디렉션 URI에 아래 주소를 넣어요.
-            <button type="button" class="sy-uri" id="sync-uri" title="눌러서 복사"><code>${esc(info.redirect)}</code>${icon('copy', 13)}</button></li>
-          <li>만들어진 <b>클라이언트 ID</b>를 위 칸에 붙여 넣고 로그인을 눌러요. "확인되지 않은 앱"이 나오면 <b>계속</b>을 눌러요.</li>
-        </ol>
-        <p class="note">다른 컴퓨터에서도 같은 클라이언트 ID와 같은 구글 계정으로 로그인하면 돼요.</p>
-      </details>
+      <button type="button" class="ok-primary sy-go" id="sync-go" ${view.busy ? 'disabled' : ''}>${icon('cloud', 16)}${view.busy === 'connect' ? '로그인 창을 기다리는 중…' : 'Google 계정으로 로그인하고 동기화 켜기'}</button>
+      <p class="note sy-hint">크롬에 로그인한 구글 계정으로 바로 연결돼요. 키를 넣을 필요 없어요.</p>
     </div>`;
 }
 
@@ -67,7 +74,7 @@ function choiceHTML(c) {
 
 function onHTML(s) {
   const last = s.last;
-  const sub = s.needLogin ? '<span class="bad">로그인이 끝났어요. 다시 로그인해 주세요.</span>'
+  const sub = s.needLogin ? '<span class="bad">구글 로그인이 풀렸어요. 다시 로그인해 주세요.</span>'
     : `<span>마지막 동기화 ${ago(s.lastAt)}${last?.ok && last.msg ? ` · ${esc(last.msg)}` : ''}</span>`;
   const btn = s.needLogin
     ? `<button type="button" class="ok-primary sy-now" id="sync-login" ${view.busy ? 'disabled' : ''}>${icon('refresh', 15)}다시 로그인</button>`
@@ -111,13 +118,13 @@ async function act(busy, fn) {
 }
 
 function bind(s) {
-  $('sync-guide')?.addEventListener('toggle', (e) => { view.guide = e.target.open; });
+  $('sync-reload')?.addEventListener('click', () => chrome.runtime.reload());
   $('sync-uri')?.addEventListener('click', async (e) => {
-    await navigator.clipboard.writeText(view.info.redirect).catch(() => {});
-    e.currentTarget.classList.add('done'); setMsg('리디렉션 주소를 복사했어요.');
+    await navigator.clipboard.writeText(view.info.extId).catch(() => {});
+    e.currentTarget.classList.add('done'); setMsg('확장 프로그램 ID를 복사했어요.');
   });
   $('sync-go')?.addEventListener('click', () => act('connect', async () => {
-    const r = await send({ type: 'SYNC_CONNECT', clientId: $('sync-cid').value });
+    const r = await send({ type: 'SYNC_CONNECT' });
     if (!r?.ok) return setMsg(r?.reason || '연결하지 못했어요.', true);
     if (r.remote) { view.choice = r; setMsg(`${r.email || '구글 계정'}으로 로그인했어요.`); }
     else setMsg('동기화를 켜고 이 컴퓨터 데이터를 드라이브에 올렸어요.');
@@ -157,7 +164,6 @@ function bind(s) {
 // 자동 동기화가 끝나면 '마지막 동기화'가 바로 바뀌게
 chrome.storage.onChanged.addListener((c, area) => {
   if (area !== 'local' || !c.syncState || view.busy) return;
-  if ($('sync-body').dataset.mode === 'setup' && !c.syncState.newValue?.on) return; // 입력 중인 클라이언트 ID를 지우지 않게
   render();
 });
 setInterval(() => { if (!view.busy && $('sync-body').dataset.mode === 'on') render(); }, 60_000); // '몇 분 전' 글자 갱신

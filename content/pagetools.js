@@ -5,14 +5,16 @@
 //  - 클립보드 기록: 페이지에서 복사하면 그 글을 서비스 워커로 보낸다 (비밀번호 칸은 제외).
 (() => {
   if (window.top !== window || window.__ok87pt) return;
-  const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => null);
+  // 확장 프로그램을 새로고침하면 이미 열려 있던 탭의 옛 스크립트는 끊긴다 → 그때는 조용히 아무것도 안 한다
+  const alive = () => { try { return Boolean(chrome.runtime?.id); } catch { return false; } };
+  const send = (msg) => { try { return alive() ? chrome.runtime.sendMessage(msg).catch(() => null) : Promise.resolve(null); } catch { return Promise.resolve(null); } };
   const FONT = '"Pretendard Variable", Pretendard, -apple-system, system-ui, "Malgun Gothic", sans-serif';
   const EASE = 'cubic-bezier(.32,.72,0,1)';
 
   // ── 테마 (읽기 모드·형광펜 메뉴를 Ok87 다크 모드에 맞춘다) ──
   let theme = 'light';
   const isDark = () => theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  chrome.storage.local.get('theme').then(({ theme: t }) => { theme = t || 'light'; }).catch(() => {});
+  try { chrome.storage.local.get('theme').then(({ theme: t }) => { theme = t || 'light'; }).catch(() => {}); } catch {}
 
   // ════════════════ 클립보드 기록 ════════════════
   function onCopy() {
@@ -163,7 +165,9 @@
   }
   async function loadSaved() {
     // 서비스 워커를 깨우지 않고 저장소에서 바로 읽는다 (페이지를 열 때마다 깨우면 무거움). 키 규칙은 modules/highlights/store.js pageKey와 같다
-    const { highlights } = await chrome.storage.local.get('highlights').catch(() => ({}));
+    if (!alive()) return;
+    let highlights;
+    try { ({ highlights } = await chrome.storage.local.get('highlights')); } catch { return; }
     saved = highlights?.[location.origin + location.pathname + location.search]?.items || [];
     if (!saved.length) return;
     // 늦게 그려지는 페이지(앱처럼 움직이는 사이트)를 위해 몇 번 더 찾아본다
