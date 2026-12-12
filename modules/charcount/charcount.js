@@ -26,7 +26,7 @@ async function render() {
   box.innerHTML = `
     <div class="cc">
       <div class="cc-head"><h2>글자 수 세기</h2>
-        <label class="cc-limit" title="목표 글자 수 (공백 포함)">목표 <input type="number" min="0" step="50" placeholder="목표" value="${Number(charcount.limit) || ''}">자</label></div>
+        <label class="cc-limit" title="목표 글자 수 (공백 포함)">목표 <input type="number" min="0" step="50" placeholder="없음" value="${Number(charcount.limit) || ''}">자</label></div>
       <div class="lk-row" data-lk-host>
         <button type="button" class="lk-btn cc-from">${icon('import', 14)}메모에서 불러오기</button>
         <button type="button" class="lk-btn cc-tomemo">${icon('memo', 14)}메모로 저장</button></div>

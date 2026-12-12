@@ -9,7 +9,7 @@ export const GEMINI_MODEL = 'gemini-flash-lite-latest';
 export const GEMINI_FALLBACK_MODEL = 'gemini-flash-latest';
 
 // 답 길이 상한 (토큰). 생각 단계 토큰도 여기 들어간다. 너무 길게 새는 답을 막아 비용을 묶는다.
-export const AI_MAX_OUTPUT = { chat: 2048, talk: 3072, summary: 1536, quiz: 3072, group: 2048, table: 4096, tarot: 600 };
+export const AI_MAX_OUTPUT = { chat: 2048, talk: 3072, summary: 1536, quiz: 3072, group: 2048, table: 4096, tarot: 600, song: 300 };
 
 // 같은 요청 다시 쓰기(캐시): 같은 페이지 요약, 같은 탭·북마크 분류는 이 시간(분) 동안 AI를 다시 부르지 않는다
 export const AI_CACHE_MINUTES = { summary: 360, group: 30, table: 1440, tarot: 1440 };
@@ -34,6 +34,7 @@ export const TALK_HISTORY_CHARS = 400;
 // chrome.storage.local에 처음 저장되는 설정
 export const DEFAULT_SETTINGS = {
   apiKey: '',            // Gemini 키 (사용자가 입력)
+  geniusKey: '',         // Genius API 키 (설정 → 노래 찾기. 비우면 키 없는 Genius 가사 검색 + LRCLIB만)
   kmaKey: '',            // 기상청 단기예보 서비스키 (설정 → 위치에서 입력. 비우면 config/keys.local.json → 그것도 없으면 Open-Meteo)
   keySkipped: false,     // "키 없이 시작"을 눌렀는지
   userName: '',          // OK87이 부를 이름 (비우면 크롬 계정 이름, 그것도 없으면 "사용자님")
@@ -44,6 +45,7 @@ export const DEFAULT_SETTINGS = {
   pinned: {},
   focusBlock: true,      // 포모도로 집중 중에 딴짓 사이트 막기
   fabEnabled: true,      // 페이지 위 시메지 명령 버튼 표시
+  intentModel: true,     // 작은 분류 모델로 말뜻 알아보기 (끄면 예전 규칙만 쓴다. background/intent-model/)
   patternLearn: true,    // 사용 패턴 기억하기 (내 컴퓨터에만 저장)
   patternTips: true,     // 패턴에 맞춰 가끔 먼저 제안하기
   triggers: null,        // null이면 아래 DEFAULT_TRIGGERS를 쓴다
@@ -103,6 +105,11 @@ export const DEFAULT_TRIGGERS = {
 export const PATTERN_KEEP_DAYS = 28;
 export const PATTERN_MIN_DAYS = 3;
 export const PATTERN_FLUSH_MIN = 10;
+
+// AI 대화의 "사용자 기억" (background/user-memory.js). 매 AI 요청에 같이 가므로 짧게 유지한다.
+export const MEMORY_MAX = 24;           // 최대 개수 (넘으면 오래된 것부터 빠짐)
+export const MEMORY_TEXT_MAX = 24;      // 한 줄 글자 수
+export const MEMORY_PROMPT_CHARS = 320; // AI에게 보내는 기억 글자 예산 (한국어 약 150~200토큰)
 
 // 포모도로 (분)
 export const POMODORO_WORK_MINUTES = 25;
@@ -247,3 +254,8 @@ export const TEMP_KEEP_HOURS = 24;            // 다운로드 후보·펜 복사
 export const DRAFT_KEEP_MINUTES = 60;         // 확인 안 누른 초안(집중 예약·조건 알림·질문 대기·타로 질문)
 export const BOOKMARK_UNDO_DAYS = 7;          // 북마크 정리 되돌리기 백업
 export const ORPHAN_GRACE_HOURS = 24;         // 어디에도 안 붙은 그림: 처음 본 뒤 이만큼 지나도 그대로면 지운다
+
+// 가사로 노래 찾기 (background/song-find.js)
+export const SONG_FETCH_TIMEOUT_MS = 6000; // 가사·음악 검색 한 번의 시간 제한
+export const SONG_CACHE_MINUTES = 1440;    // 같은 가사로 다시 물으면 검색·AI를 다시 하지 않는다
+export const SONG_DEBUG = true; // 노래 찾기 카드에 어디서 찾았는지(Genius·LRCLIB·AI) 표시. 시험 중에만 true → 배포 전에 false로

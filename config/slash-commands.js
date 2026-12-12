@@ -33,6 +33,7 @@ export const SLASH_COMMANDS = [
   { g: '공부', icon: '📄', ic: 'summary', names: ['요약', 'summary'], hint: '/요약', desc: '지금 보는 페이지 요약 (위에 요약 카드로)' },
   // 도구
   { g: '도구', icon: '✒️', ic: 'pen', names: ['펜툴', '펜', '벡터', 'pen'], hint: '/펜툴', desc: '지금 페이지 위에 펜툴 (흰 배경 투명도 조절 · 이미지 따라 그려 SVG로 저장)' },
+  { g: '도구', icon: '🎵', ic: 'song', names: ['노래찾기', '가사', 'song'], hint: '/노래찾기 다시 런런런', desc: '기억나는 가사로 노래 제목 찾기 (한글로 적은 영어도 돼요)' },
   { g: '도구', icon: '⏱️', ic: 'timer', names: ['타이머', 'timer'], hint: '/타이머 라면 3분', desc: '타이머 시작 (/타이머 끝 으로 멈추기)' },
   { g: '도구', icon: '🎚️', ic: 'volume', names: ['볼륨', '소리', 'volume', 'vol'], hint: '/볼륨 30', desc: '이 탭 볼륨 0~600% (/볼륨 200, /볼륨 +10, /볼륨 원래대로)' },
   { g: '도구', icon: '🔇', ic: 'mute', names: ['음소거', 'mute'], hint: '/음소거', desc: '이 탭 음소거 (/음소거 풀기)' },

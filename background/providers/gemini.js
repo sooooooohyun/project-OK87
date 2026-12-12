@@ -105,7 +105,22 @@ async function requestOnce(model, apiKey, body) {
 // 실패하면: 기본 모델 → (잠깐 바쁨이면 1초 뒤 한 번 더) → 대신 모델 순서로 시도한다.
 // maxTokens: 답 길이 상한 (config/defaults.js의 AI_MAX_OUTPUT)
 // images: [{ mime, b64 }] 그림도 같이 보낼 때 (표 그림 읽기 등). 글보다 앞에 둔다.
-export async function callGemini({ apiKey, systemText, userText, schema, maxTokens, images = [] }) {
+// Gemini를 실제로 부르는 동안만 패널에 "음.." 생각 말풍선을 띄운다 (규칙·무료 검색으로 끝나는 말은 안 띄움).
+// 이번 메시지가 Gemini를 썼는지 알 수 있게 부른 횟수도 센다.
+let geminiCallCount = 0;
+let geminiActive = 0;
+export const geminiCalls = () => geminiCallCount;
+export async function callGemini(args) {
+  const area = chrome.storage.session || chrome.storage.local;
+  geminiCallCount++;
+  geminiActive++;
+  await area.set({ aiThinking: Date.now() }).catch(() => {});
+  try { return await callGeminiInner(args); } finally {
+    if (--geminiActive <= 0) { geminiActive = 0; await area.remove('aiThinking').catch(() => {}); }
+  }
+}
+
+async function callGeminiInner({ apiKey, systemText, userText, schema, maxTokens, images = [] }) {
   recordAsk();
   const parts = [...images.map((x) => ({ inlineData: { mimeType: x.mime, data: x.b64 } })), { text: userText }];
   const body = {

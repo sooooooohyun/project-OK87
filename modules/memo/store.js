@@ -175,3 +175,61 @@ export async function deleteFolder(id) {
   const memos = (await loadMemos()).map((m) => (m.folder === id ? { ...m, folder: '' } : m));
   await chrome.storage.local.set({ memoFolders: folders, memos });
 }
+
+// ── 여러 개 한 번에 (선택 모드 아래 바) ──
+// 폴더 옮기기 · 고정하기. 돌려줌: 바뀐 개수
+export async function moveMemos(ids, folder) {
+  const set = new Set(ids);
+  const memos = await loadMemos();
+  let n = 0;
+  for (const m of memos) if (set.has(m.id) && (m.folder || '') !== String(folder || '')) { m.folder = String(folder || ''); n++; }
+  if (n) await saveMemos(memos);
+  return n;
+}
+export async function pinMemos(ids, pinned) {
+  const set = new Set(ids);
+  const memos = await loadMemos();
+  for (const m of memos) if (set.has(m.id)) m.pinned = Boolean(pinned);
+  await saveMemos(memos);
+}
+
+// 합치기: 가장 오래된 메모 하나에 글·사진을 모으고 나머지는 지운다.
+// text · html 은 패널이 만들어 넘긴다 (html 은 DOM이 있어야 만들 수 있어서). 돌려줌: 남은 메모 또는 null
+export async function mergeMemos(ids, { text, html = '' }) {
+  const set = new Set(ids);
+  const memos = await loadMemos();
+  const picked = memos.filter((m) => set.has(m.id)).sort((a, b) => a.createdAt - b.createdAt);
+  if (picked.length < 2) return null;
+  const t = String(text ?? '').trim();
+  if (t.length > MEMO_MAX_LENGTH) return null;
+  const [keep, ...rest] = picked;
+  keep.text = t;
+  if (html && html.length <= HTML_MAX) keep.html = html; else delete keep.html;
+  if (!keep.name) { const nm = rest.find((m) => m.name)?.name; if (nm) keep.name = nm; }
+  if (!keep.url) { const s = rest.find((m) => m.url); if (s) { keep.url = s.url; keep.title = s.title || ''; } }
+  if (!keep.folder) keep.folder = rest.find((m) => m.folder)?.folder || '';
+  if (rest.some((m) => m.pinned)) keep.pinned = true;
+  const allShots = picked.flatMap(shotsOf);
+  keep.shots = allShots.slice(0, 12);
+  if (!keep.shots.length) delete keep.shots;
+  delete keep.img;
+  keep.updatedAt = Date.now();
+  const gone = new Set(rest.map((m) => m.id));
+  await chrome.storage.local.set({ memos: memos.filter((m) => !gone.has(m.id)) });
+  const extra = allShots.slice(12).map((x) => x.key);
+  if (extra.length) await chrome.storage.local.remove(extra);
+  // 직접 이은 연결도 남은 메모로 옮긴다
+  const { noteLinks } = await chrome.storage.local.get('noteLinks');
+  if (Array.isArray(noteLinks) && noteLinks.length) {
+    const to = (k) => (k.startsWith('m:') && gone.has(k.slice(2)) ? `m:${keep.id}` : k);
+    const seen = new Set();
+    const next = [];
+    for (const [a, b] of noteLinks) {
+      const x = to(a), y = to(b), k = [x, y].sort().join('|');
+      if (x === y || seen.has(k)) continue;
+      seen.add(k); next.push([x, y]);
+    }
+    await chrome.storage.local.set({ noteLinks: next });
+  }
+  return keep;
+}

@@ -1,0 +1,76 @@
+/* 계산기 — 지난 계산 기록 지우기 (하나씩 ×, 선택 삭제, 전체 지우기, 되돌리기). system.css 다음에 읽힌다. */
+html:root .calc { position: relative; }
+html:root .calc .calc-hist { gap: 2px; margin-top: 10px; }
+
+/* 기록 위 작은 도구 줄 */
+html:root .calc .calc-hbar { display: flex; align-items: center; gap: 4px; padding: 0 2px 4px; margin-bottom: 2px;
+  border-bottom: 1px solid var(--line, rgba(23, 34, 56, .08)); animation: calc-fade 220ms var(--ease, ease) both; }
+html:root .calc .calc-hlabel { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 600; letter-spacing: -.01em; color: var(--faint, #7b90bb);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root .calc .calc-hbtn { height: 24px; padding: 0 9px !important; border-radius: 999px !important; border: 1px solid transparent !important;
+  background: transparent !important; color: var(--mute, #5a6b8c) !important; font-size: 11.5px !important; font-weight: 600 !important;
+  cursor: pointer; transition: background 150ms var(--ease, ease), color 150ms var(--ease, ease), transform 220ms var(--spring, ease); }
+html:root .calc .calc-hbtn:hover { background: var(--hover, #eef2f8) !important; color: var(--ink, #172238) !important; }
+html:root .calc .calc-hbtn:active { transform: scale(.94); }
+html:root .calc .calc-hbtn.danger { color: var(--danger, #c2415d) !important; }
+html:root .calc .calc-hbtn.danger:hover { background: var(--danger-soft, #fbeef1) !important; }
+html:root .calc .picking .calc-hbtn.danger { background: var(--danger, #c2415d) !important; color: #ffffff !important; }
+html:root .calc .picking .calc-hbtn.danger:disabled { opacity: .35; cursor: default; }
+
+/* 기록 한 줄 */
+html:root .calc .calc-h { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 6px !important; cursor: pointer;
+  border-radius: var(--r-sm, 8px) !important; outline: none; overflow: hidden;
+  transition: background 150ms var(--ease, ease), height 220ms var(--ease, ease), opacity 200ms var(--ease, ease), transform 220ms var(--ease, ease), padding 220ms var(--ease, ease);
+  animation: calc-row-in 300ms var(--spring, cubic-bezier(.2, .8, .2, 1)) both; animation-delay: calc(var(--i, 0) * 30ms); }
+html:root .calc .calc-h:focus-visible { box-shadow: 0 0 0 2px var(--ok-ring, rgba(59, 82, 135, .3)); }
+html:root .calc .calc-h span { flex: 1; min-width: 0; }
+html:root .calc .calc-h b { margin-left: auto; font-variant-numeric: tabular-nums; }
+html:root .calc .calc-h.gone { height: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; opacity: 0; transform: translateX(12px); }
+
+html:root .calc .still .calc-h { animation: none; }
+
+/* × 버튼: 줄에 올리면 나타남 */
+html:root .calc .calc-hx { flex: none; width: 20px; height: 20px; padding: 0 !important; margin-right: -2px; border: none !important;
+  border-radius: 999px !important; background: transparent !important; color: var(--faint, #7b90bb) !important; font-size: 15px !important; line-height: 1;
+  opacity: 0; transform: scale(.7); cursor: pointer; transition: opacity 150ms var(--ease, ease), transform 220ms var(--spring, ease), background 150ms, color 150ms; }
+html:root .calc .calc-h:hover .calc-hx, html:root .calc .calc-h:focus-within .calc-hx { opacity: 1; transform: none; }
+html:root .calc .calc-hx:hover { background: var(--danger-soft, #fbeef1) !important; color: var(--danger, #c2415d) !important; }
+
+/* 선택 모드: 앞쪽 동그라미 체크 */
+html:root .calc .calc-hck { flex: none; width: 0; height: 16px; margin-right: -8px; border-radius: 999px; box-sizing: border-box;
+  border: 1.5px solid var(--line-2, rgba(23, 34, 56, .2)); opacity: 0; position: relative;
+  transition: width 220ms var(--spring, ease), margin 220ms var(--spring, ease), opacity 150ms, background 150ms, border-color 150ms; }
+html:root .calc .picking .calc-hck { width: 16px; margin-right: 0; opacity: 1; }
+html:root .calc .picking .calc-hx { display: none; }
+html:root .calc .calc-h.on { background: var(--accent-soft, #eef2fa) !important; }
+html:root .calc .calc-h.on .calc-hck { background: var(--accent, #1f3566); border-color: var(--accent, #1f3566); }
+html:root .calc .calc-h.on .calc-hck::after { content: ''; position: absolute; left: 4.5px; top: 1.5px; width: 3.5px; height: 7px;
+  border: solid var(--on-accent, #ffffff); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); animation: calc-pop 220ms var(--spring, ease) both; }
+
+/* 되돌리기 알림 */
+html:root .calc .calc-undo { position: sticky; bottom: 6px; z-index: 2; display: flex; align-items: center; gap: 10px; margin-top: 10px;
+  padding: 7px 7px 7px 13px; border-radius: 999px; background: var(--ink, #172238); color: var(--bg, #ffffff); overflow: hidden;
+  box-shadow: var(--sh-pop, 0 8px 24px rgba(23, 34, 56, .18)); font-size: 12.5px; font-weight: 550;
+  animation: calc-toast-in 320ms var(--spring, cubic-bezier(.2, .8, .2, 1)) both; }
+html:root[data-theme="dark"] .calc .calc-undo { background: #eef2f8; color: #162033; }
+html:root .calc .calc-undo span { flex: 1; min-width: 0; }
+html:root .calc .calc-undo button { height: 26px; padding: 0 12px !important; border: none !important; border-radius: 999px !important;
+  background: rgba(255, 255, 255, .14) !important; color: inherit !important; font-size: 12px !important; font-weight: 700 !important; cursor: pointer;
+  transition: background 150ms, transform 200ms var(--spring, ease); }
+html:root[data-theme="dark"] .calc .calc-undo button { background: rgba(22, 32, 51, .1) !important; }
+html:root .calc .calc-undo button:hover { background: rgba(255, 255, 255, .24) !important; }
+html:root[data-theme="dark"] .calc .calc-undo button:hover { background: rgba(22, 32, 51, .18) !important; }
+html:root .calc .calc-undo button:active { transform: scale(.94); }
+html:root .calc .calc-undo i { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: currentColor; opacity: .35;
+  transform-origin: left; animation: calc-undo-timer 5s linear both; }
+html:root .calc .calc-undo.out { animation: calc-toast-out 200ms var(--ease, ease) both; }
+
+@keyframes calc-row-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes calc-fade { from { opacity: 0; } }
+@keyframes calc-pop { from { transform: rotate(45deg) scale(0); } }
+@keyframes calc-toast-in { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+@keyframes calc-toast-out { to { opacity: 0; transform: translateY(6px) scale(.97); } }
+@keyframes calc-undo-timer { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  html:root .calc .calc-h, html:root .calc .calc-undo, html:root .calc .calc-hbar, html:root .calc .calc-undo i { animation: none; }
+}

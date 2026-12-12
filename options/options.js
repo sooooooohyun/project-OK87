@@ -9,6 +9,8 @@ import { AI_DAILY_LIMIT, GEMINI_MODEL, GEMINI_FALLBACK_MODEL } from '../config/d
 import { loadPatterns, clearPatterns } from '../modules/patterns/store.js';
 import { chromeUserName } from '../config/user-name.js';
 import './sync-card.js'; // 구글 계정 동기화 카드
+import { loadMemory, memoryLines, removeMemory, clearMemory, addMemoryText } from '../background/user-memory.js';
+import { MEMORY_MAX } from '../config/defaults.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -70,6 +72,12 @@ async function renderKma() {
   $('kma-status').textContent = where + (st && !st.ok && from ? ` · 지금은 Open-Meteo로 대신 보여 줘요 (${st.error})` : '');
 }
 
+// ---- Genius 키 (노래 찾기) ----
+async function renderGenius() {
+  const s = await getSettings();
+  $('genius-status').textContent = s.geniusKey ? `현재 키: ${mask(s.geniusKey)}` : '현재 키: 없음 (키 없는 검색만 써요)';
+}
+
 async function render() {
   const s = await getSettings();
   for (const [id, key, field, kind] of TRIGGER_FIELDS) {
@@ -81,12 +89,14 @@ async function render() {
   $('consent-bookmarks').checked = Boolean(s.consent.bookmarks);
   renderLocation();
   renderKma();
+  renderGenius();
   $('key-status').textContent = `현재 키: ${mask(s.apiKey)}`;
   $('shimeji-enabled').checked = s.shimejiEnabled;
   if (document.activeElement !== $('user-name')) $('user-name').value = s.userName || '';
   document.querySelectorAll('.size-seg button').forEach((b) => b.classList.toggle('on', Number(b.dataset.size) === (s.shimejiSize || 128)));
   chromeUserName().then((n) => { $('user-name').placeholder = n ? `비워 두면: ${n}` : '비워 두면: 사용자님'; });
   $('focus-block').checked = s.focusBlock !== false;
+  $('intent-model').checked = s.intentModel !== false;
   $('notify-on').checked = s.notify.on;
   for (const k of NOTIFY_KINDS) $(`notify-${k}`).checked = s.notify[k] !== false;
   $('notify-kinds').classList.toggle('off', !s.notify.on);
@@ -145,6 +155,7 @@ document.querySelectorAll('.size-seg button').forEach((b) => {
 $('user-name').addEventListener('change', (e) => saveSettings({ userName: e.target.value.trim().slice(0, 20) }));
 $('focus-block').addEventListener('change', (e) => saveSettings({ focusBlock: e.target.checked }));
 $('fab-enabled').addEventListener('change', (e) => saveSettings({ fabEnabled: e.target.checked }));
+$('intent-model').addEventListener('change', (e) => saveSettings({ intentModel: e.target.checked }));
 
 // ---- 사용 패턴 (끄기·지우기) ----
 async function renderPatterns(s) {
@@ -233,6 +244,27 @@ $('btn-save-kma').addEventListener('click', async () => {
     : `저장은 했어요. ${res?.error || '기상청 연결 실패'} 그동안은 Open-Meteo로 보여 줘요.`;
   await chrome.runtime.sendMessage({ type: 'GET_WEATHER', force: true }).catch(() => {});
   renderKma();
+});
+
+$('btn-save-genius').addEventListener('click', async () => {
+  const key = $('genius-key').value.trim();
+  if (!key) return;
+  $('genius-result').textContent = 'Genius에 물어보는 중...';
+  const res = await chrome.runtime.sendMessage({ type: 'TEST_GENIUS_KEY', key }).catch((err) => ({ ok: false, error: err.message }));
+  if (res?.ok) {
+    await saveSettings({ geniusKey: key });
+    $('genius-key').value = '';
+    $('genius-result').textContent = '저장했어요. 노래 찾기에 Genius 공식 검색도 같이 써요.';
+  } else {
+    $('genius-result').textContent = `저장하지 않았어요. ${res?.error || '연결 실패'}`;
+  }
+  renderGenius();
+});
+
+$('btn-delete-genius').addEventListener('click', async () => {
+  await saveSettings({ geniusKey: '' });
+  $('genius-result').textContent = '키를 삭제했어요.';
+  renderGenius();
 });
 
 $('btn-delete-kma').addEventListener('click', async () => {
@@ -369,3 +401,57 @@ for (const id of ['bl-from', 'bl-to']) $(id).addEventListener('change', () => se
 chrome.storage.onChanged.addListener((c) => { if (c.blueLight) drawBlue(); });
 setInterval(drawBlue, 60 * 1000);
 drawBlue();
+
+// ---- AI 기억 (AI 대화가 골라 둔 사용자 사실) ----
+let memLocalAt = 0; // 이 화면에서 바꾼 직후엔 storage 변경 알림으로 또 그리지 않는다
+const memAgo = (t) => { const d = Math.floor((Date.now() - (t || 0)) / 86400000); return d <= 0 ? '오늘' : d < 30 ? `${d}일 전` : `${Math.floor(d / 30)}달 전`; };
+async function renderMemory(animateId = '') {
+  const s = await getSettings();
+  const on = s.aiMemory !== false;
+  $('mem-on').checked = on;
+  const list = await loadMemory();
+  // 매 요청에 붙는 양: 한국어는 대략 글자 수 × 0.6 토큰으로 어림 (구글 토크나이저 기준 근삿값)
+  const chars = memoryLines(list).length;
+  const tokens = chars ? Math.round(chars * 0.6) + 25 : 0;
+  $('mem-meter').style.setProperty('--p', `${Math.round((list.length / MEMORY_MAX) * 100)}%`);
+  $('mem-count').textContent = on ? `${list.length}/${MEMORY_MAX}개 · 요청마다 약 ${tokens}토큰` : `꺼짐 · ${list.length}개 보관 중 (AI에 안 보냄)`;
+  const box = $('mem-list');
+  box.className = list.length ? 'mem-list' : '';
+  box.innerHTML = list.length ? '' : '<div class="mem-empty"><b>아직 기억한 게 없어요</b>대화에서 취향을 말하면 여기에 쌓여요.</div>';
+  for (const m of list.slice().reverse()) {
+    const row = document.createElement('div');
+    row.className = `mem-row${m.id === animateId ? ' new' : ''}`;
+    row.innerHTML = '<span></span><small></small><button type="button" title="지우기" aria-label="지우기"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
+    row.querySelector('span').textContent = m.text;
+    row.querySelector('span').title = m.text;
+    row.querySelector('small').textContent = memAgo(m.at);
+    row.querySelector('button').onclick = async () => {
+      memLocalAt = Date.now();
+      row.classList.add('gone');
+      await removeMemory(m.id);
+      setTimeout(() => renderMemory(), 180);
+    };
+    box.appendChild(row);
+  }
+  $('btn-mem-clear').disabled = !list.length;
+}
+$('mem-on').addEventListener('change', async (e) => { await saveSettings({ aiMemory: e.target.checked }); renderMemory(); });
+$('mem-add').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('mem-input').value.trim();
+  if (!text) return;
+  memLocalAt = Date.now();
+  const ok = await addMemoryText(text);
+  $('mem-input').value = '';
+  const list = await loadMemory();
+  renderMemory(ok ? list[list.length - 1]?.id : '');
+});
+$('btn-mem-clear').addEventListener('click', async () => {
+  if (!(await okConfirm('AI 기억을 모두 지울까요?\n되돌릴 수 없어요.', { ok: '모두 지우기', danger: true }))) return;
+  memLocalAt = Date.now();
+  await clearMemory();
+  renderMemory();
+});
+// 패널에서 대화하다 새로 기억하면 바로 반영
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.userMemory && Date.now() - memLocalAt > 600) renderMemory(); });
+renderMemory();

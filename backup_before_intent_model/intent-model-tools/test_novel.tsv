@@ -1,0 +1,94 @@
+아까 들어갔던 쇼핑몰 창 좀 닫아봐	tab_recent
+조금 아까 띄웠던 거 다시 보여줘	tab_recent
+내가 막 켠 블로그 꺼	tab_recent
+방금 실수로 닫은 창 뭐였지	tab_recent
+목요일 오후 네시 반 물리치료 받으러 가	plan_add
+다다음주 월요일 아침 아홉시 오리엔테이션	plan_add
+글피 점심때 1시 동창회	plan_add
+이번 일요일 저녁 여섯시에 가족 외식	plan_add
+내일 열시에 과제 제출하는 거 잊지 않게 넣어둬	plan_add
+1월 15일 오후 3시 비자 인터뷰 잡혀있음	plan_add
+매주 목요일 밤 8시 줌 회의 있음	plan_add
+토요일 오전 11시부터 오후 1시까지 봉사활동	plan_add
+내일 2시 세탁소 옷 찾기	plan_add
+낼 저녁 7시 소개팅이야 ㅎㅎ	plan_add
+다음 주 수요일까지 레포트 내야됨	plan_add
+오늘 해야 하는 거 뭐 남았지	plan_query
+목요일 스케쥴 어떻게 되지	plan_query
+이번 주말에 약속 잡힌 거 있나 봐줘	plan_query
+내일 나 바빠?	plan_query
+세탁소 다녀왔어	todo_edit
+레포트 제출 다 끝냄	todo_edit
+분리수거 할일에서 빼	todo_edit
+현관 비번 바뀜 9876 적어놔	memo
+교수님이 말한 책 이름 총균쇠 기억해놔	memo
+다음에 살 거: 샴푸 치약	memo
+내 메모장 좀 띄워줘	memo
+컵라면 4분 맞춰	timer
+20분 있다가 불러줘	timer
+빨래 끝나는 시간 40분 재줘	timer
+알람 그만 울려	timer
+이제부터 40분 동안 공부만 할거야	focus
+집중 타이머 돌려	focus
+뽀모도로 중지해	focus
+오늘 저녁 내내 레포트 써야 하니까 워드 말고 다 막아	focus_block
+유튜브에서 음악 말고는 안 보이게 해줘	focus_block
+집중 예약 해제해줘	focus_block
+페이스북 하루 15분으로 줄여줘	limiter
+트위터 사용 제한 없애줘	limiter
+유튜브 사용시간 한시간으로 제한	limiter
+깃헙 띄워	site_open
+네이버 지도 열어서 강남역 찾아줘	site_open
+멜론 켜줘 노래 듣게	site_open
+위키피디아 들어가줘	site_open
+금요일 아침 10시 콘서트 예매 오픈이라 5분 전에 인터파크 켜줘	site_open_later
+두시간 후에 넷플 틀어줘	site_open_later
+브라우저 탭 정리 좀 해줘	tabs_manage
+북마크 겹치는 거 정리	tabs_manage
+열려있는 탭 전부 세션으로 저장	tabs_manage
+지금 켜져있는 기능 싹 다 꺼	bulk_off
+오늘 시킨 거 다 되돌려	bulk_off
+오늘 받은 엑셀 파일 다 지워줘	download
+다운로드한 영상 정리 좀	download
+이따 저녁에 비 와?	weather
+오늘 패딩 입어야 할까	weather
+바깥 기온 어때	weather
+눈 오기 시작하면 알려줘	watch
+기온이 영하면 알려줄래	watch
+두 시간마다 눈 쉬라고 알려줘	repeat_alarm
+매 30분마다 자세 고치라고 알림	repeat_alarm
+떡볶이 6천원 먹음	ledger
+교통카드 충전 2만원	ledger
+지난주에 얼마 나갔지	ledger
+엔화 3만엔 원화로	exchange
+50달러면 우리돈 얼마	exchange
+2의 10제곱	calc
+4만5천 곱하기 3	calc
+10온스 몇 그램	units
+30평 몇 제곱미터야	units
+procrastination 무슨 뜻이야	dictionary
+배고파를 영어로 하면	dictionary
+영단어 퀴즈 하자	study
+단어 공부할래	study
+기말 디데이 설정	dates
+아빠 생일 4월 2일 저장	dates
+설날 며칠 남았어	dates
+소리 반으로 줄여	volume
+유튜브 음소거 해줘	volume
+화면 다크로	display
+눈 아프니까 블루라이트 필터	display
+이 글 소리내서 읽어줄래	page_tools
+오늘의 타로 카드 뽑아줘	page_tools
+이 뉴스 핵심만 요약	summary
+지금 보는 페이지 짧게 정리해줘	summary
+환율 즐찾 추가해줘	fav
+야 뭐해	chat
+나 오늘 시험 망쳤어	chat
+주말에 할만한 거 추천	chat
+엄마한테 보낼 생신 축하 문자 써줘	chat
+리액트 useEffect 설명 좀	chat
+너는 어디서 왔어	chat
+ㅋㅋㅋㅋ 웃기다	chat
+자기 전에 뭐하면 좋을까	chat
+비 오는 날 듣기 좋은 노래	chat
+고마워 덕분에 살았다	chat

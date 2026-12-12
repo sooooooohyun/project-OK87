@@ -7,8 +7,10 @@
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="../ui/dark.css">
   <link rel="stylesheet" href="../ui/system.css">
+  <link rel="stylesheet" href="../ui/song.css">
   <link rel="stylesheet" href="../modules/mail/mail.css">
   <link rel="stylesheet" href="../modules/ledger/ledger.css">
+  <link rel="stylesheet" href="../modules/calc/calc.css">
 </head>
 <body>
   <!-- 맨 위: 대화 ↔ 설정 스위치. 누르면 동그란 손잡이가 미끄러지며 화면이 바뀐다 -->
@@ -32,6 +34,8 @@
       <div id="speech-choices"></div>
       <div class="log-hint">💬 지난 대화</div>
     </div>
+    <!-- 초상화는 접었다 펼 수 있다 (상태는 'portraitFolded'에 기억). 접히면 손잡이에 작은 얼굴만 남는다 -->
+    <div id="portrait-wrap"><div class="pw-inner">
     <div id="portrait">
       <img id="layer-body" class="layer" alt="">
       <img id="layer-face" class="layer" alt="">
@@ -40,6 +44,11 @@
       <div id="portrait-heart" hidden>💕</div>
       <div id="portrait-fallback" hidden>초상화 준비 중</div>
     </div>
+    </div></div>
+    <button id="btn-portrait" type="button" aria-expanded="true" aria-controls="portrait-wrap" title="초상화 접기">
+      <span class="pf-av" aria-hidden="true"></span>
+      <svg class="pf-chev" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6.5 14.5 12 9l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <!-- 지난 대화 (메신저 모양, 이 안에서만 스크롤). 아무 데나 누르면 접힌다 -->
     <div id="chat-log" aria-hidden="true">
       <div class="dm-head">
@@ -87,6 +96,8 @@
     </div>
     <!-- 페이지 요약 카드 (캐릭터가 말하지 않고 여기에 정리) -->
     <section id="summary-card" hidden aria-live="polite"></section>
+    <!-- 가사로 노래 찾기 결과 카드 (sidepanel/song-card.js) -->
+    <section id="song-card" hidden aria-live="polite"></section>
     <div id="modules"></div>
   </main>
 

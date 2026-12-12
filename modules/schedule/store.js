@@ -5,6 +5,7 @@
 //   days: [0~6],        // weekly: 요일 (0=일 … 6=토)
 //   interval: 1,        // weekly: 몇 주마다 (1=매주, 2=2주마다)
 //   anchor: 'YYYY-MM-DD', // weekly: 반복 기준 날짜 (이 날이 있는 주부터 센다)
+//   from: 'YYYY-MM-DD' | 없음, // weekly: 이 날부터 시작 ("내일부터 매일 3시 운동")
 //   date: 'YYYY-MM-DD', // date: 그 날 하루 (endDate가 있으면 시작 날짜)
 //   endDate: 'YYYY-MM-DD' | 없음, // date: 여러 날 일정(여행 등)의 마지막 날
 //   start: 'HH:MM' | '', end: 'HH:MM' | '',
@@ -38,7 +39,8 @@ export function normalizeSchedule(raw) {
     if (!days.length) return null;
     const interval = Math.min(Math.max(Number(raw.interval) || 1, 1), 8);
     const anchor = validDate(raw.anchor) || todayStr();
-    return { type: 'weekly', title, days, interval, anchor, start, end };
+    const from = validDate(raw.from, { minDays: -1, maxDays: 366 });
+    return { type: 'weekly', title, days, interval, anchor, start, end, ...(from ? { from } : {}) };
   }
   if (raw?.type === 'date') {
     const date = validDate(raw.date, { minDays: -1, maxDays: 366 });
@@ -72,6 +74,7 @@ export async function deleteSchedule(id) {
 // 이 일정이 그 날짜에 있는지
 export function occursOn(s, dateStr) {
   if (s.type === 'date') return s.endDate ? dateStr >= s.date && dateStr <= s.endDate : s.date === dateStr;
+  if (s.from && dateStr < s.from) return false; // 시작 날짜 전에는 없음
   if (!s.days.includes(weekdayOf(dateStr))) return false;
   if (s.interval <= 1) return true;
   // 기준 날짜가 있는 주(일요일 시작)부터 몇 주 지났는지 세서 interval로 나눈다
@@ -101,5 +104,5 @@ export function describeSchedule(s) {
   if (s.type === 'date' && s.endDate) return `${formatKo(s.date)} ~ ${formatKo(s.endDate)} (${daysBetween(s.date, s.endDate) + 1}일) ${time}`;
   if (s.type === 'date') return `${formatKo(s.date)} ${time}`;
   const every = s.interval > 1 ? `${s.interval}주마다` : '매주';
-  return `${every} ${s.days.map((d) => WEEKDAY_KO[d]).join('·')} ${time}`;
+  return `${s.from && s.from > todayStr() ? formatKo(s.from) + '부터 ' : ''}${every} ${s.days.map((d) => WEEKDAY_KO[d]).join('·')} ${time}`;
 }

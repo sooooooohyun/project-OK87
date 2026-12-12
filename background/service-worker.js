@@ -4,12 +4,14 @@ import { DEFAULT_SETTINGS, FEATURES, POMODORO_WORK_MINUTES, FOCUS_BLOCK_SITES, T
 import { getSettings } from '../config/settings.js';
 import { callAI, callTalk, testKey, summarizePage } from './ai.js';
 import { localAnswer } from './local-intents.js';
+import { classifyIntent, decide, LABEL_KO } from './intent-model/intent-model.js';
+import { rescue } from './intent-model/rescue.js';
 import { initScheduler, clearSpeech, speak, handleChoice, pastSummary } from './scheduler.js';
 import { initNotify, notify } from './notify.js';
 import { NOTIFY_LINES } from '../config/fallback-lines.js';
 import { startPomodoro, stopPomodoro, allowForSession } from '../modules/pomodoro/service.js';
 import { addMemo } from '../modules/memo/store.js';
-import { startShot, finishShot, finishPage, keyShot, noteShot } from './memo-shot.js';
+import { startShot, finishShot, finishPage, finishBox, keyShot, noteShot } from './memo-shot.js';
 import { saveImageFromUrl } from './image-save.js';
 import { startTablePick, finishTablePick, tableFromImage } from './table-import.js';
 import { createMap, openMap, loadMaps, loadMap, inboxImage } from '../modules/mindmap/store.js';
@@ -17,6 +19,8 @@ import { writerChat, writerAction, writerLocal, writerFocus } from './writer-bri
 import { runAITask } from './ai-tasks.js';
 import { readAloud, ttsMessage } from './read-aloud.js';
 import { tarotAI } from './tarot-ai.js';
+import { geminiCalls } from './providers/gemini.js';
+import { songAskIntent, songChat, enrichSong, testGeniusKey } from './song-find.js';
 import { convert } from '../modules/exchange/service.js';
 import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addReadLater } from '../modules/readlater/store.js';
@@ -52,6 +56,7 @@ import { syncMessage } from './sync.js';
 import { initPatterns, notePatternUse, notePatternMsg, patternForAI, patternSpeech, patternChoice } from './patterns.js';
 import { activeTab } from '../modules/ui.js';
 import { initCleanup } from './cleanup.js';
+import { initTabLog, recentTabs, tabLogChoice, closeAsk } from './tab-log.js';
 
 // 설치 직후 옵션 페이지 열기 (온보딩)
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -187,11 +192,9 @@ async function escalateToAI(text) {
 // 메시지 허브: { type, ... }
 // AI에게 물어보는 동안 패널 말풍선을 '생각 말풍선'으로 (코드로 바로 답할 땐 안 씀)
 async function aiThinking(fn, { tellShimeji = false } = {}) {
-  const area = chrome.storage.session || chrome.storage.local;
-  await area.set({ aiThinking: Date.now() }).catch(() => {});
+  // 생각 말풍선("음..")은 Gemini를 실제로 부르는 순간에만 켜진다 (providers/gemini.js). 여기서는 켜지 않는다.
   let res;
   try { res = await fn(); addResultDetails(res); return res; } finally {
-    await area.remove('aiThinking').catch(() => {});
     if (tellShimeji) await shimejiTellAnswer(res).catch(() => {});
   }
 }
@@ -230,7 +233,12 @@ async function shimejiTellAnswer(res) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // 처리 중 오류가 나도 보낸 쪽이 기다리다 멈추지 않게 항상 답한다
-  handleMessage(msg, sender).then(sendResponse, (err) => {
+  const before = geminiCalls();
+  handleMessage(msg, sender).then((res) => {
+    // 이 말에 Gemini를 썼는지 패널에 알려 준다 (답 아래 "음.." / "흐음..")
+    if (res && typeof res === 'object' && (msg?.type === 'CHAT' || msg?.type === 'TALK')) res.usedGemini = geminiCalls() > before;
+    sendResponse(res);
+  }, (err) => {
     console.warn('[Ok87] 메시지 처리 오류:', msg?.type, err);
     sendResponse({ ok: false, reason: '처리 오류. 다시 시도하십시오.', reply: '처리 오류. 다시 시도하십시오.' });
   });
@@ -373,6 +381,8 @@ async function handleMessage(msg, sender) {
       return finishShot(msg, sender);
     case 'MEMO_SHOT_PAGE':
       return finishPage(sender);
+    case 'MEMO_SHOT_BOX':
+      return finishBox(sender);
     case 'MEMO_SHOT_KEY':
       return keyShot(msg);
     case 'MEMO_SHOT_NOTE':
@@ -432,6 +442,11 @@ async function handleMessage(msg, sender) {
       // 긴 글 탭을 보고 있을 때 "이거 보완해 줘" → 그 글을 고쳐서 글 화면에 바뀐 곳을 보여 준다
       const wr = await writerChat(String(msg.text || ''));
       if (wr) return wr;
+      // "다시 런런런 이 노래가 뭐더라", "/노래찾기 가사" → 무료 가사 검색 먼저, 못 찾으면 그때만 Gemini (background/song-find.js)
+      if (songAskIntent(String(msg.text || ''))) {
+        const song = await aiThinking(() => songChat(String(msg.text || '')).catch((err) => { console.warn('[Ok87] 노래 찾기 실패:', err); return null; }));
+        if (song) { await rememberLast(song.data).catch(() => {}); return song; }
+      }
       // "습관 추가 물 마시기" → 바로 추가 (틀리면 ✕로 지우기)
       const hm = /^습관\s*(?:추가|등록|넣어)\s*[:：]?\s*(.+)$|^(.+?)\s*습관\s*(?:추가|넣어|등록)(?:해\s*줘?|줘)?$/.exec(String(msg.text || '').trim());
       if (hm) {
@@ -456,7 +471,28 @@ async function handleMessage(msg, sender) {
       };
       // 1) 기본 질문은 코드로 바로 답한다 (AI 사용 안 함, 키 없어도 됨)
       const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
-      const local = await localAnswer(msg.text, { ...ctx, hasKey: Boolean(settings.apiKey), focusing, pendingAsk: pendingAsk || null });
+      let local = await localAnswer(msg.text, { ...ctx, hasKey: Boolean(settings.apiKey), focusing, pendingAsk: pendingAsk || null });
+      // 1-2) 작은 분류 모델 (설정에서 끌 수 있음). 규칙이 다른 종류로 잘못 읽은 것 같으면 AI에게 넘기고, 못 알아들은 말에는 힌트를 붙인다.
+      let hint = null, vetoed = null;
+      if (settings.intentModel !== false && !pendingAsk && !String(msg.text).trim().startsWith('/')) {
+        const pred = await classifyIntent(msg.text);
+        if (pred) {
+          const d = decide({ local, pred });
+          if (d.route === 'ai') {
+            // Gemini 키를 아끼려고, 넘기기 전에 모델이 본 종류에 맞춰 말을 바로잡아 규칙으로 한 번 더 읽어 본다 (규칙의 답이 모델이 본 종류와 같을 때만 받는다)
+            const top = pred[0];
+            const again = top.label !== 'chat' && top.p >= 0.25
+              ? await rescue({ text: msg.text, label: top.label, run: (x) => localAnswer(x, { ...ctx, hasKey: Boolean(settings.apiKey), focusing, pendingAsk: null }) })
+              : null;
+            if (again) local = again;
+            else {
+              hint = d.hint ? LABEL_KO[d.hint.label] || null : null;
+              // 키가 없으면 AI로 넘겨도 답이 없으니 규칙의 답을 그대로 쓴다
+              if (local && settings.apiKey) { vetoed = local; local = null; }
+            }
+          }
+        }
+      }
       // 되묻기 기억은 다음 한 마디까지만 (답했든 딴말했든 지운다)
       if (pendingAsk) await chrome.storage.local.remove('pendingAsk');
       if (ndateAsk) await chrome.storage.local.remove('ndateAsk'); // "생신이 언제입니까" 되묻기도 한 마디까지만
@@ -478,7 +514,9 @@ async function handleMessage(msg, sender) {
       // 2) 나머지만 AI에게
       const { condition } = await chrome.storage.local.get('condition');
       const patterns = await patternForAI().catch(() => ''); // 사용 패턴 요약 몇 줄 (꺼져 있거나 아직 모자라면 '')
-      const ai = await aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns }), { tellShimeji: true });
+      const ai = await aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns, intentHint: hint }), { tellShimeji: true });
+      // AI가 실패했는데 규칙의 답이 있었다면 그걸 쓴다 (넘기기만 하고 아무 답도 못 받는 일이 없게)
+      if (!ai?.ok && vetoed) { const data = await runLocalActions(vetoed); await rememberLast(data); return { ok: true, data, local: true }; }
       await rememberLast(ai?.data).catch(() => {});
       return ai;
     }
@@ -529,6 +567,7 @@ async function handleMessage(msg, sender) {
       if (String(msg.action || '').startsWith('ytgate:')) return { ok: true, ...((await ytGateAction(String(msg.action))) || { reply: '' }) };
       if (String(msg.action || '').startsWith('limit:')) return { ok: true, ...((await limitAction(String(msg.action))) || { reply: '' }) };
       if (/^(active|recent):/.test(String(msg.action || ''))) return { ok: true, ...((await activeAction(String(msg.action))) || { reply: '' }) };
+      if (String(msg.action || '').startsWith('tablog:')) return { ok: true, ...(await tabLogChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('pomo:')) return { ok: true, ...(await pomoChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('ledger:')) return { ok: true, ...(await ledgerAction(String(msg.action))) };
       return { ok: true, ...(await handleChoice(String(msg.action || ''))) };
@@ -605,6 +644,11 @@ async function handleMessage(msg, sender) {
     }
     case 'TRANSLATE':
       return translate(msg.text || '');
+    case 'SONG_ENRICH':
+      // 노래 찾기 카드에서 다른 후보를 눌렀을 때 앨범 그림·미리듣기 붙이기
+      return { ok: true, song: await enrichSong(msg.song || {}) };
+    case 'TEST_GENIUS_KEY':
+      return testGeniusKey(String(msg.key || ''));
     case 'TEST_NOTIFY': {
       // 설정 페이지의 "알림 테스트" 버튼 (설정이 꺼져 있어도 보낸다)
       const level = await chrome.notifications.getPermissionLevel().catch(() => 'granted');
@@ -760,6 +804,12 @@ async function runLocalActions(local) {
   // 한꺼번에 끄기·지우기: 목록 + 확인 버튼만 (끄고 지우는 건 버튼을 누른 뒤)
   const bulkAct = local.actions.find((a) => a === 'active:list' || a === 'recent:list');
   if (bulkAct) { const r = await activeAction(bulkAct); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
+  // 최근 탭 ("나 방금 무슨 탭 켰었지")
+  const tabAct = local.actions.find((a) => a === 'tablog:opened' || a === 'tablog:closed');
+  if (tabAct) { const r = await recentTabs(tabAct.slice(7)); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
+  // "방금 켰던 탭 꺼 줘" → 어떤 탭인지 보여 주고 닫기 확인
+  const closeAct = arg('tablog:close:');
+  if (closeAct != null) { const r = await closeAsk(Number(closeAct) || 1); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
   const allowAct = arg('focus:allow:');
   if (allowAct != null) local.reply = await allowSite(allowAct);
   if (has('pet:feed')) {
@@ -884,6 +934,7 @@ initRepeatAlarms();
 initSiteOpen(); // 정한 시각에 사이트 탭 열기
 initNamedDates();
 initWatch(); // 조건 알림 (비 오면, 영하면, 예산 넘으면)
+initTabLog(); // 최근에 연 탭 기억 ("방금 무슨 탭 켰었지")
 
 // web:open:<주소>|<부를 이름>[|new]  (local-intents.js siteIntent)
 async function openSite(act) {

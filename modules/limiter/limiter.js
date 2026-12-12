@@ -17,7 +17,7 @@ function siteRow(site = '', minutes = '', todayOnly = false) {
   el.className = 'sch-line';
   el.innerHTML = `
     <input type="text" class="lim-site" placeholder="youtube.com">
-    <input type="number" class="lim-min" min="1" max="1440" placeholder="분"> 분
+    <input type="number" class="lim-min" min="1" max="1440" placeholder="60"> 분
     <label class="small"><input type="checkbox" class="lim-today"> 오늘만</label>`;
   el.querySelector('.lim-site').value = site;
   el.querySelector('.lim-min').value = minutes;

@@ -6,7 +6,7 @@
 (async () => {
   if (window.top !== window) return;
   if (document.getElementById('ok87-fab-host')) return;
-  const { SHIMEJI_HIDE_MINUTES } = await import(chrome.runtime.getURL('config/defaults.js'));
+  const { SHIMEJI_HIDE_MINUTES, MAX_INPUT_LENGTH, CHAT_LOG_MAX } = await import(chrome.runtime.getURL('config/defaults.js'));
 
   const SIZE = 44;
   const host = document.createElement('div');
@@ -88,6 +88,75 @@
       .toast.color i { width:22px; height:22px; border-radius:6px; background:var(--c); box-shadow: inset 0 0 0 1px rgba(23, 34, 56,.12); flex:none; }
       .toast.color b { font: 600 13px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing:0; }
       .toast.color span { color:#5a73a6; font-size:12px; }
+
+      /* ── 미니 대화창: 동그라미를 누르면 입력 알약이 함께 뜨고, 누르면 대화창으로 펼쳐진다 ──
+         펼칠 때 폭·높이가 스프링으로 늘어나고, 안쪽 대화는 흐림이 걷히며 떠오른다 */
+      .talk { --sp: cubic-bezier(.32,.72,0,1); --pop: linear(0, .006, .025 2.8%, .101 6.1%, .539 18.9%, .721 25.3%, .849 31.5%, .937 38.1%, .968 41.8%, .991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.9%, 1);
+              position:absolute; width:min(228px, calc(100vw - 96px)); display:flex; flex-direction:column;
+              background:#ffffff; border:1px solid #e4e9f3; border-radius:20px; overflow:hidden; color:#172238; cursor:auto;
+              box-shadow:0 1px 2px rgba(23, 34, 56,.06), 0 8px 24px rgba(23, 34, 56,.10);
+              animation: in .42s var(--sp);
+              transition: width .52s var(--sp), border-radius .52s var(--sp), box-shadow .3s var(--sp), border-color .2s; }
+      .talk[hidden] { display:none; }
+      .talk.open { width:min(312px, calc(100vw - 96px)); border-radius:14px; border-color:#d6deec;
+                   box-shadow:0 1px 2px rgba(23, 34, 56,.08), 0 18px 48px -8px rgba(23, 34, 56,.22); }
+      .t-body { display:grid; grid-template-rows:0fr; transition: grid-template-rows .52s var(--sp); }
+      .talk.open .t-body { grid-template-rows:1fr; }
+      .t-in { min-height:0; overflow:hidden; opacity:0; filter:blur(4px); transform:translateY(6px) scale(.98); transform-origin:50% 100%;
+              transition: opacity .22s ease, filter .3s ease, transform .52s var(--sp); }
+      .talk.open .t-in { opacity:1; filter:none; transform:none; transition-delay:.06s, .06s, 0s; }
+      .t-head { display:flex; align-items:center; gap:8px; padding:10px 10px 8px 12px; border-bottom:1px solid #f0f3f9; }
+      .t-av { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; background:#e4e9f3; color:#3b5287; flex:none; }
+      .t-av svg { width:15px; height:15px; }
+      .t-who { flex:1; min-width:0; display:flex; flex-direction:column; line-height:1.2; }
+      .t-who b { font-size:13px; font-weight:650; color:#172238; }
+      .t-who span { font-size:11px; color:#7b90bb; display:flex; align-items:center; gap:4px; }
+      .t-who span i { width:6px; height:6px; border-radius:50%; background:#5a73a6; }
+      /* 명령 / 대화 스위치 (패널 입력창 왼쪽 것과 같은 값을 쓴다) */
+      .t-mode { position:relative; display:grid; grid-template-columns:1fr 1fr; width:72px; height:26px; padding:2px; border:0; border-radius:8px;
+                background:#f0f3f9; box-shadow: inset 0 0 0 1px #e4e9f3; cursor:pointer; isolation:isolate; font:inherit; }
+      .t-mode i { position:absolute; z-index:-1; top:2px; left:2px; width:calc(50% - 2px); height:22px; border-radius:6px; background:#ffffff;
+                  box-shadow:0 0 0 1px #d6deec, 0 1px 2px rgba(23, 34, 56,.06); transition: transform .42s var(--pop), background .2s; }
+      .t-mode span { font-size:11px; font-weight:600; line-height:22px; text-align:center; color:#7b90bb; transition: color .2s; }
+      .t-mode:not(.on) span:first-of-type { color:#172238; }
+      .t-mode.on i { transform:translateX(100%); background:#3b5287; }
+      .t-mode.on span:last-of-type { color:#ffffff; }
+      .t-ic { width:28px; height:28px; border:0; border-radius:8px; background:transparent; color:#7b90bb; display:grid; place-items:center; cursor:pointer; padding:0; flex:none;
+              transition: background .14s, color .14s, transform .2s var(--sp); }
+      .t-ic:hover { background:#f0f3f9; color:#243556; } .t-ic:active { transform:scale(.9); }
+      .t-ic svg { width:16px; height:16px; }
+      .t-list { display:flex; flex-direction:column; gap:3px; max-height:min(260px, 42vh); overflow-y:auto; padding:10px 10px 6px; overscroll-behavior:contain; scrollbar-width:thin; }
+      .t-empty { padding:14px 6px 10px; text-align:center; font-size:12px; color:#7b90bb; }
+      .t-msg { max-width:84%; padding:7px 11px; border-radius:14px; font-size:12.5px; line-height:1.5; white-space:pre-wrap; word-break:keep-all; overflow-wrap:anywhere; user-select:text; cursor:text; }
+      .t-msg.bot { align-self:flex-start; background:#f0f3f9; color:#172238; border-bottom-left-radius:5px; }
+      .t-msg.user { align-self:flex-end; background:#3b5287; color:#ffffff; border-bottom-right-radius:5px; }
+      .t-msg.user + .t-msg.bot, .t-msg.bot + .t-msg.user { margin-top:5px; }
+      .t-msg.new { animation: rise .42s var(--sp) both; }
+      @keyframes rise { from { opacity:0; transform:translateY(8px) scale(.96); filter:blur(2px); } to { opacity:1; transform:none; filter:none; } }
+      .t-msg.typing { display:flex; gap:4px; padding:10px 12px; }
+      .t-msg.typing i { width:5px; height:5px; border-radius:50%; background:#7b90bb; animation: dot 1.2s ease-in-out infinite; }
+      .t-msg.typing i:nth-child(2) { animation-delay:.15s; } .t-msg.typing i:nth-child(3) { animation-delay:.3s; }
+      @keyframes dot { 0%, 60%, 100% { opacity:.35; transform:none; } 30% { opacity:1; transform:translateY(-3px); } }
+      .t-chips { display:flex; flex-wrap:wrap; gap:5px; padding:2px 0 4px; align-self:flex-start; }
+      .t-chips button { height:26px; padding:0 10px; border:1px solid #d6deec; border-radius:6px; background:#ffffff; color:#243556; font:inherit; font-size:12px; font-weight:550; cursor:pointer;
+                        animation: rise .36s var(--sp) both; transition: background .14s, border-color .14s; }
+      .t-chips button:hover { background:#f0f3f9; border-color:#a3b3d2; }
+      .t-chips button.go { border-color:#3b5287; color:#3b5287; }
+      .t-chips button:nth-child(2) { animation-delay:30ms; } .t-chips button:nth-child(3) { animation-delay:60ms; }
+      /* 입력 줄 (접혀 있을 땐 이것만 보이는 알약) */
+      .t-bar { display:flex; align-items:center; gap:6px; padding:4px 4px 4px 12px; min-height:36px; }
+      .talk.open .t-bar { border-top:1px solid #f0f3f9; padding:6px 6px 6px 12px; }
+      .t-bar > svg { width:16px; height:16px; color:#5a73a6; flex:none; transition: opacity .2s, width .42s var(--sp), margin .42s var(--sp); }
+      .talk.open .t-bar > svg { width:0; margin-right:-6px; opacity:0; }
+      .t-bar input { flex:1; min-width:0; height:28px; border:0; outline:0; background:transparent; font:inherit; font-size:13px; color:#172238; padding:0; }
+      .t-bar input::placeholder { color:#7b90bb; }
+      .t-send { width:28px; height:28px; border:0; border-radius:50%; padding:0; display:grid; place-items:center; flex:none; cursor:pointer;
+                background:#e4e9f3; color:#7b90bb; transition: background .2s, color .2s, transform .42s var(--pop); transform:scale(.86); }
+      .t-send svg { width:15px; height:15px; stroke-width:2.4; }
+      .t-send.ready { background:#3b5287; color:#ffffff; transform:none; }
+      .t-send.ready:hover { background:#2f4470; } .t-send:active { transform:scale(.88); transition-duration:.08s; }
+      .talk.ask .t-bar input::placeholder { color:#5a73a6; }
+      .talk:focus-within { border-color:#a3b3d2; }
     </style>
     <button class="main" title="시메지에게 명령하기 (끌어서 옮기기)"><svg viewBox="0 0 24 24"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1"/></svg></button>
     <div class="menu" hidden>
@@ -101,7 +170,24 @@
       <button data-cmd="close" class="close" title="이 버튼 숨기기 (패널 설정에서 다시 켜기)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
       </div>
     </div>
-    <div class="toast" hidden></div>`;
+    <div class="toast" hidden></div>
+    <div class="talk" hidden role="dialog" aria-label="Ok87과 대화">
+      <div class="t-body"><div class="t-in">
+        <div class="t-head">
+          <span class="t-av"><svg viewBox="0 0 24 24"><rect x="4.5" y="7.5" width="15" height="11" rx="3"/><path d="M12 7.5V4.5M9.5 12.5v1M14.5 12.5v1"/></svg></span>
+          <div class="t-who"><b>Ok87</b><span><i></i>여기서 바로 대화</span></div>
+          <button class="t-mode" type="button" role="switch" aria-checked="false" title="명령 / 대화 바꾸기"><i></i><span>명령</span><span>대화</span></button>
+          <button class="t-ic t-panel" type="button" title="사이드 패널에서 이어 보기" aria-label="사이드 패널 열기"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></svg></button>
+          <button class="t-ic t-x" type="button" title="접기 (Esc)" aria-label="대화창 접기"><svg viewBox="0 0 24 24"><path d="M6.5 14.5 12 9l5.5 5.5" transform="rotate(180 12 12)"/></svg></button>
+        </div>
+        <div class="t-list" aria-live="polite"></div>
+      </div></div>
+      <form class="t-bar">
+        <svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.2A7.5 7.5 0 1 1 20 11.5z"/></svg>
+        <input type="text" autocomplete="off" spellcheck="false" placeholder="Ok87에게 말하기" aria-label="Ok87에게 말하기">
+        <button class="t-send" type="submit" title="보내기 (Enter)" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+      </form>
+    </div>`;
   // 간식 놓기 중에 화면 클릭을 받는 투명 막 (버튼보다 아래에 깔린다)
   const catcher = document.createElement('div');
   catcher.className = 'catcher';
@@ -114,7 +200,7 @@
   const toast = root.querySelector('.toast');
   const quick = root.querySelector('.quick');
   // 버튼을 눌러도 페이지에서 골라 둔 글(선택 영역)이 풀리지 않게
-  root.addEventListener('mousedown', (e) => { if (!e.target.closest?.('.toast.card')) e.preventDefault(); });
+  root.addEventListener('mousedown', (e) => { if (!e.target.closest?.('.toast.card, .talk')) e.preventDefault(); });
   document.documentElement.appendChild(host);
 
   // ---- 위치: 가장자리(edge)와 그 변을 따라간 위치(f, 0~1 비율)로 저장한다 ----
@@ -151,15 +237,19 @@
   }
   // 말풍선 방향: 메뉴와 겹치지 않게, 화면 가운데 쪽으로
   function layoutToast(p, xy) {
-    toast.style.left = toast.style.right = toast.style.top = toast.style.bottom = '';
     const below = xy.y < vh() / 2;
     const toRight = xy.x < vw() / 2;
-    if (p.edge === 'left' || p.edge === 'right') {
-      toast.style[below ? 'top' : 'bottom'] = `${SIZE + 30}px`;
-      toast.style[p.edge] = '0px';
-    } else {
-      toast.style[toRight ? 'left' : 'right'] = `${SIZE + 30}px`;
-      toast.style[p.edge === 'top' ? 'top' : 'bottom'] = '4px';
+    // 대화창도 같은 자리 (말풍선과 번갈아 쓴다). 위쪽에 붙으면 아래로, 아래쪽에 붙으면 위로 자란다
+    for (const el of [toast, root.querySelector('.talk')]) {
+      if (!el) continue;
+      el.style.left = el.style.right = el.style.top = el.style.bottom = '';
+      if (p.edge === 'left' || p.edge === 'right') {
+        el.style[below ? 'top' : 'bottom'] = `${SIZE + 30}px`;
+        el.style[p.edge] = '0px';
+      } else {
+        el.style[toRight ? 'left' : 'right'] = `${SIZE + 30}px`;
+        el.style[p.edge === 'top' ? 'top' : 'bottom'] = '4px';
+      }
     }
   }
   // 자석 모션: 스프링 물리. 던진 속도(관성)를 그대로 이어받아 미끄러지다가
@@ -216,6 +306,7 @@
 
   let toastTimer = null;
   function say(text, ms = 2500) {
+    hideTalk();
     toast.className = 'toast';
     toast.textContent = text;
     toast.hidden = false;
@@ -226,6 +317,7 @@
   function card(title, body, meta = '') {
     clearTimeout(toastTimer);
     setMenu(false); // 결과 카드가 메뉴 자리를 대신한다
+    hideTalk();
     toast.className = 'toast card';
     toast.textContent = '';
     const b = document.createElement('b'); b.textContent = title; toast.append(b);
@@ -378,6 +470,8 @@
     } else document.removeEventListener('selectionchange', onSel);
     menu.hidden = !open;
     main.classList.toggle('open', open);
+    // 메뉴와 함께 입력 알약이 뜬다 (말풍선·결과 카드가 떠 있으면 그 자리를 비켜 준다)
+    if (open) { toast.hidden = true; showTalk(); } else hideTalk();
   }
   const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => ({ ok: false, reply: '확장 프로그램이 새로 고쳐졌어요. 페이지를 새로고침(F5)해 주세요.' }));
   function countText(t) {
@@ -517,6 +611,161 @@
       const { settings } = await chrome.storage.local.get('settings');
       await chrome.storage.local.set({ settings: { ...(settings || {}), fabEnabled: false } });
     }
+  });
+
+  // ---- 미니 대화창: 패널 입력창과 같은 길로 보낸다 (명령 = CHAT, 대화 = TALK, 맨 앞 ? = 한 번만 대화, / = 명령) ----
+  // 한 말과 답은 패널의 지난 대화('chatLog')에 같이 쌓이고, 할 일 후보처럼 패널 화면이 필요한 결과는
+  // 'fabAiPending'에 담아 두었다가 패널을 열면 반영된다.
+  const talk = root.querySelector('.talk');
+  const tList = talk.querySelector('.t-list');
+  const tForm = talk.querySelector('.t-bar');
+  const tInput = tForm.querySelector('input');
+  const tSend = tForm.querySelector('.t-send');
+  const tMode = talk.querySelector('.t-mode');
+  const ASK_ONCE = /^[?？]\s*/;
+  tInput.maxLength = MAX_INPUT_LENGTH || 300;
+  let talkMode = 'cmd';
+  let talkBusy = false;
+  let talkChips = [];
+  function applyTalkMode(m) {
+    talkMode = m === 'talk' ? 'talk' : 'cmd';
+    tMode.classList.toggle('on', talkMode === 'talk');
+    tMode.setAttribute('aria-checked', String(talkMode === 'talk'));
+    tInput.placeholder = talkMode === 'talk' ? 'AI에게 물어보기' : 'Ok87에게 말하기';
+  }
+  chrome.storage.local.get('chatMode').then(({ chatMode }) => applyTalkMode(chatMode));
+  tMode.addEventListener('click', async () => {
+    applyTalkMode(talkMode === 'talk' ? 'cmd' : 'talk');
+    await chrome.storage.local.set({ chatMode: talkMode });
+    tInput.focus();
+  });
+  function showTalk() { talk.hidden = false; }
+  function hideTalk() { if (!talk.hidden) { setTalkOpen(false); talk.hidden = true; } }
+  async function setTalkOpen(open) {
+    if (talk.classList.contains('open') === open) return;
+    talk.classList.toggle('open', open);
+    if (open) { await renderTalk(); requestAnimationFrame(() => { tList.scrollTop = tList.scrollHeight; }); }
+  }
+  async function renderTalk(fresh = 0) {
+    const { chatLog = [] } = await chrome.storage.local.get('chatLog');
+    const recent = (Array.isArray(chatLog) ? chatLog : []).slice(-8);
+    tList.textContent = '';
+    if (!recent.length && !talkBusy) {
+      tList.innerHTML = '<div class="t-empty">할 일·일정·질문, 무엇이든 말해 보세요.</div>';
+      return;
+    }
+    recent.forEach((m, i) => {
+      const d = document.createElement('div');
+      d.className = `t-msg ${m.who === 'user' ? 'user' : 'bot'}${i >= recent.length - fresh ? ' new' : ''}`;
+      d.textContent = String(m.text || '');
+      tList.append(d);
+    });
+    if (talkBusy) {
+      const t = document.createElement('div');
+      t.className = 't-msg bot typing new';
+      t.innerHTML = '<i></i><i></i><i></i>';
+      tList.append(t);
+    }
+    if (talkChips.length && !talkBusy) {
+      const box = document.createElement('div');
+      box.className = 't-chips';
+      for (const c of talkChips) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = c.label;
+        if (c.go) b.className = 'go';
+        b.onclick = () => (c.go ? openPanel() : pickChoice(c));
+        box.append(b);
+      }
+      tList.append(box);
+    }
+    tList.scrollTop = tList.scrollHeight;
+  }
+  let selfWrite = 0;
+  async function addTalkLog(who, text) {
+    selfWrite = Date.now();
+    const { chatLog = [] } = await chrome.storage.local.get('chatLog');
+    const log = Array.isArray(chatLog) ? chatLog : [];
+    log.push({ who, text, time: Date.now() });
+    await chrome.storage.local.set({ chatLog: log.slice(-(CHAT_LOG_MAX || 100)) });
+  }
+  // AI가 준 할 일·일정·제한 후보 같은 결과는 패널이 열릴 때 각 기능이 받아 처리한다
+  async function queueForPanel(data) {
+    const has = (k) => Array.isArray(data?.[k]) && data[k].length;
+    if (!(has('todos') || has('schedules') || has('limits') || has('actions'))) return false;
+    const { fabAiPending = [] } = await chrome.storage.local.get('fabAiPending');
+    await chrome.storage.local.set({ fabAiPending: [...(Array.isArray(fabAiPending) ? fabAiPending : []), data].slice(-5) });
+    return has('todos') || has('limits') || (has('actions') && data.intent !== 'chat');
+  }
+  async function openPanel() {
+    const r = await send({ type: 'OPEN_PANEL' });
+    if (r?.ok) { hideTalk(); setMenu(false); }
+  }
+  function sendReady() { tSend.classList.toggle('ready', Boolean(tInput.value.trim()) && !talkBusy); talk.classList.toggle('ask', talkMode === 'cmd' && ASK_ONCE.test(tInput.value)); }
+  tInput.addEventListener('input', sendReady);
+  tInput.addEventListener('focus', () => setTalkOpen(true));
+  // 웹페이지 단축키(유튜브의 k·f 등)가 입력을 가로채지 않게
+  for (const t of ['keydown', 'keyup', 'keypress']) talk.addEventListener(t, (e) => {
+    e.stopPropagation();
+    if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); tInput.blur(); setTalkOpen(false); }
+  });
+  talk.querySelector('.t-x').addEventListener('click', () => { tInput.blur(); setTalkOpen(false); });
+  talk.querySelector('.t-panel').addEventListener('click', openPanel);
+  async function finishReply(res) {
+    talkBusy = false;
+    let reply;
+    talkChips = [];
+    if (res?.ok && res.data?.panel === 'summarize') {
+      // "/요약", "이 페이지 요약해줘" → 동그라미의 요약 카드로
+      await renderTalk();
+      const r = await send({ type: 'SUMMARIZE_PAGE' });
+      if (r?.ok && r.data) { card(r.data.headline || '요약', r.data.points || [], r.cached ? '방금 요약한 결과예요.' : ''); return; }
+      reply = r?.reason === '동의 안 함' ? '처음 한 번은 패널에서 요약 버튼을 눌러 동의해 주십시오.' : (r?.reply || '요약하지 못했습니다.');
+    } else if (res?.ok) {
+      reply = String(res.data?.reply || '').trim() || '…입력 해석 불가. 조금 더 구체적으로 말씀하십시오.';
+      talkChips = (Array.isArray(res.data?.choices) ? res.data.choices : []).filter((c) => c && !String(c.action).startsWith('panel:')).slice(0, 3);
+      const needsPanel = await queueForPanel(res.data);
+      if (needsPanel) talkChips.push({ label: '패널에서 확인', go: true });
+    } else {
+      reply = res?.reply || '지금은 답할 수 없습니다. 잠시 후 다시 말씀하십시오.';
+    }
+    await addTalkLog('bot', reply);
+    await renderTalk(1);
+    sendReady();
+  }
+  async function pickChoice(c) {
+    talkChips = [];
+    await addTalkLog('user', c.label);
+    talkBusy = true; await renderTalk(1);
+    const r = await send({ type: 'CHOICE', action: c.action });
+    talkBusy = false;
+    talkChips = (Array.isArray(r?.choices) ? r.choices : []).filter((x) => x && !String(x.action).startsWith('panel:')).slice(0, 3);
+    if (r?.reply) await addTalkLog('bot', r.reply);
+    await renderTalk(1);
+  }
+  tForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = tInput.value.trim();
+    if (!text || talkBusy) return;
+    tInput.value = '';
+    let body = text;
+    let asTalk = talkMode === 'talk';
+    if (ASK_ONCE.test(text)) { body = text.replace(ASK_ONCE, '').trim(); asTalk = true; }
+    if (body.startsWith('/')) asTalk = false;
+    if (!body) { sendReady(); return; }
+    setTalkOpen(true);
+    talkChips = [];
+    await addTalkLog('user', text);
+    talkBusy = true; sendReady();
+    await renderTalk(1);
+    const res = await send({ type: asTalk ? 'TALK' : 'CHAT', text: body });
+    await finishReply(res);
+  });
+  // 다른 탭·패널에서 대화가 쌓이면 펼친 창도 따라간다
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area !== 'local') return;
+    if (c.chatMode) applyTalkMode(c.chatMode.newValue);
+    if (c.chatLog && talk.classList.contains('open') && !talkBusy && Date.now() - selfWrite > 600) renderTalk();
   });
 
   // ---- 간식 놓기 (어항에 밥 주듯이): 켜 두면 누르는 곳마다 간식이 떨어진다 ----

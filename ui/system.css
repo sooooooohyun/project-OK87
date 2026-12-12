@@ -951,3 +951,221 @@ html:root .compose #btn-slash { transition: width 260ms var(--spring), opacity v
 html:root .compose.talk #btn-slash { width: 0; margin-left: -4px; opacity: 0; pointer-events: none; overflow: hidden; }
 html:root .compose.talk:focus-within, html:root .compose.ask-once:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--ok-ring); }
 html:root .compose.talk #user-input::placeholder { color: var(--faint); }
+
+/* ── 초상화 접기 / 펼치기 ──
+   높이는 grid 1fr ↔ 0fr 로 부드럽게 말리고, 그림은 살짝 작아지며 흐려진다.
+   접히면 손잡이(알약)에 작은 동그란 얼굴이 남고, 화살표가 아래로 돈다. */
+html:root #portrait-wrap { display: grid; grid-template-rows: 1fr; width: 100%; margin-top: 0;
+  transition: grid-template-rows 520ms var(--spring), margin-top 520ms var(--spring); }
+html:root #portrait-wrap > .pw-inner { min-height: 0; overflow: hidden; display: flex; justify-content: center; }
+html:root #portrait { transform-origin: 50% 0;
+  transition: transform 520ms var(--spring), opacity 260ms var(--ease) 60ms, filter 360ms var(--ease); }
+html:root #character.folded #portrait-wrap { grid-template-rows: 0fr; margin-top: -8px; }
+html:root #character.folded #portrait { transform: translateY(-14px) scale(.84); opacity: 0; filter: blur(6px); transition-delay: 0ms; }
+
+/* 손잡이: 평소엔 가는 알약, 올리면 살짝 진해진다. 접히면 얼굴 + 화살표로 넓어진다 */
+html:root #btn-portrait { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0;
+  height: 22px; min-width: 40px; margin: -2px 0 -4px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--faint); cursor: pointer; flex: none;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+              padding 420ms var(--spring), gap 420ms var(--spring), transform 220ms var(--spring); }
+html:root #btn-portrait:hover { background: var(--hover); color: var(--ink-2); border-color: var(--line-2); }
+html:root #btn-portrait:active { transform: scale(.94); transition-duration: 80ms; }
+html:root #btn-portrait:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ok-ring); }
+html:root #btn-portrait .pf-chev { display: block; transition: transform 520ms var(--spring-pop); }
+html:root #btn-portrait .pf-av { display: grid; place-items: center; position: relative; width: 0; height: 18px; border-radius: 50%; overflow: hidden;
+  background: var(--accent-soft); color: var(--accent-text); opacity: 0; transform: scale(.4);
+  transition: width 420ms var(--spring), opacity 220ms var(--ease), transform 420ms var(--spring-pop); }
+html:root #btn-portrait .pf-av img { position: absolute; inset: 0; width: 100%; height: 160%; object-fit: cover; object-position: 50% 8%; }
+html:root #btn-portrait .pf-av .dm-ic { display: grid; place-items: center; }
+html:root #btn-portrait .pf-av svg { width: 12px; height: 12px; }
+html:root #character.folded #btn-portrait { gap: 6px; padding: 0 9px 0 3px; color: var(--ink-2); border-color: var(--line-2); }
+html:root #character.folded #btn-portrait .pf-av { width: 18px; opacity: 1; transform: none; }
+html:root #character.folded #btn-portrait .pf-chev { transform: rotate(180deg); }
+/* 접히면 말풍선 꼬리(초상화를 가리키던)는 숨긴다 */
+html:root #speech-box::after { transition: opacity 200ms var(--ease); }
+html:root #character.folded #speech-box:not(.thinking)::after { opacity: 0; }
+/* 지난 대화창이 펼쳐진 동안엔 손잡이를 감춘다 */
+html:root #chat-log.open ~ #btn-portrait, html:root #character:has(#chat-log.open) #btn-portrait { opacity: 0; pointer-events: none; }
+/* 처음 그릴 때(기억된 상태 복원)는 움직이지 않는다 */
+html:root #character.pf-instant #portrait-wrap, html:root #character.pf-instant #portrait,
+html:root #character.pf-instant #btn-portrait, html:root #character.pf-instant #btn-portrait * { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  html:root #portrait-wrap, html:root #portrait, html:root #btn-portrait, html:root #btn-portrait * { transition: none !important; }
+}
+
+/* ── AI 기억 칩: 말풍선 아래 "기억해 둘게요 · 매운 음식 싫어함  되돌리기 목록" ── */
+html:root .mem-chip { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 5px 4px 5px 6px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface-2); font-size: 12px; line-height: 1.4; cursor: default; animation: mem-in 220ms var(--ease) both; }
+html:root .mem-ic { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); }
+html:root .mem-ic svg { animation: mem-drop 280ms var(--ease) 90ms both; }
+html:root .mem-chip.forgot .mem-ic { background: var(--hover); color: var(--mute); }
+html:root .mem-body { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+html:root .mem-body b { font-size: 11px; font-weight: 600; color: var(--accent-text); letter-spacing: -.005em; }
+html:root .mem-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 550; }
+html:root .mem-btn { flex: none; height: 24px; padding: 0 7px !important; margin: 0 !important; border: none !important; border-radius: var(--r-sm) !important; background: transparent !important; color: var(--accent-text) !important; font-size: 11.5px; font-weight: 600; transition: background var(--dur) var(--ease); }
+html:root .mem-btn:hover { background: var(--hover) !important; transform: none; }
+html:root .mem-btn.mem-open { width: 24px; padding: 0 !important; display: grid; place-items: center; color: var(--faint) !important; }
+html:root .mem-btn.mem-open:hover { color: var(--ink) !important; }
+html:root .mem-chip.out { opacity: 0; transform: translateY(-2px); transition: opacity 180ms var(--ease), transform 180ms var(--ease); }
+@keyframes mem-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes mem-drop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* ── 설정: AI 기억 목록 ── */
+html:root .mem-meter { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px; font-size: 11.5px; color: var(--mute); font-variant-numeric: tabular-nums; }
+html:root .mem-meter i { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; }
+html:root .mem-meter i::after { content: ''; position: absolute; inset: 0; width: var(--p, 0%); border-radius: 2px; background: var(--accent-text); transition: width 320ms var(--ease); }
+html:root .mem-list { display: flex; flex-direction: column; margin: 0 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+html:root .mem-row { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 4px 4px 12px; border-top: 1px solid var(--line); background: var(--surface); transition: background var(--dur) var(--ease), opacity 180ms var(--ease), transform 180ms var(--ease); }
+html:root .mem-row:first-child { border-top: none; }
+html:root .mem-row:hover { background: var(--surface-2); }
+html:root .mem-row.new { animation: mem-in 220ms var(--ease) both; }
+html:root .mem-row.gone { opacity: 0; transform: translateX(6px); }
+html:root .mem-row span { flex: 1; min-width: 0; color: var(--ink); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .mem-row small { flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+html:root .mem-row button { flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0 !important; margin: 0 !important; border: none !important; border-radius: var(--r-sm) !important; background: transparent !important; color: var(--faint) !important; opacity: 0; transition: opacity var(--dur) var(--ease), background var(--dur) var(--ease), color var(--dur) var(--ease); }
+html:root .mem-row:hover button, html:root .mem-row button:focus-visible { opacity: 1; }
+html:root .mem-row button:hover { background: var(--danger-soft, var(--hover)) !important; color: var(--danger) !important; }
+html:root .mem-empty { padding: 14px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-md); color: var(--mute); font-size: 12px; text-align: center; margin: 0 0 10px; }
+html:root .mem-empty b { display: block; color: var(--ink-2); font-weight: 600; margin-bottom: 2px; }
+html:root .mem-add { display: flex; gap: 6px; margin: 0 0 10px; }
+html:root .mem-add input { flex: 1; min-width: 0; margin: 0 !important; }
+@media (prefers-reduced-motion: reduce) {
+  html:root .mem-chip, html:root .mem-ic svg, html:root .mem-row, html:root .mem-row.new, html:root .mem-meter i::after { animation: none !important; transition: none !important; }
+}
+
+/* ── 패널 정리: 겹침·넘침 바로잡기 ──
+   닫기 ✕ 자리는 카드 내용 전체가 아니라 '제목 줄'만 비운다 → 아래 검색칸·탭·입력칸이 카드 폭을 꽉 채운다 */
+html:root .hidden-module > div > :first-child { padding-right: 0; }
+html:root .hidden-module > div > :first-child:is([class*="-head"], .weather-line),
+html:root .hidden-module > div > :first-child > [class*="-head"]:first-child,
+html:root .hidden-module > div > details:first-child > summary { padding-right: 34px !important; }
+html:root .hidden-module > div > :first-child > [class*="-head"]:first-child { min-height: 26px; }
+/* 제목 줄: 이름은 줄어들 수 있게, 버튼 묶음은 한 줄 유지 */
+html:root #modules [class*="-head"] > h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* 메모 머리 버튼: 카드가 좁으면 아이콘만 (이름은 마우스를 올리면 보임) */
+html:root .mm { container: mm / inline-size; }
+html:root .mm-head { min-width: 0; min-height: 30px; margin-bottom: 12px; }
+html:root .mm-head h2 { flex: 0 1 auto; }
+html:root .mm-head-btns { min-width: 0; gap: 4px; }
+html:root .mm-head-btns .ok-ghost { transition: background var(--dur) var(--ease), color var(--dur) var(--ease), width 260ms var(--spring); }
+@container mm (max-width: 520px) {
+  html:root .mm-head-btns .ok-ghost { flex: none; width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0 !important; gap: 0; justify-content: center; font-size: 0 !important; }
+  html:root .mm-head-btns .ok-ghost .ok-svg { width: 16px; height: 16px; }
+}
+/* 폴더 칩: 옆으로 숨지 않고 줄바꿈 */
+html:root .mm-folders { flex-wrap: wrap; overflow: visible; margin-right: 0; }
+/* 제목칸은 한 줄 전체, + 버튼은 본문 칸 옆에만 */
+html:root .mm-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: end; }
+html:root .mm-add-col { display: contents; }
+html:root #modules .mm-name-in { grid-column: 1 / -1; }
+html:root .mm-add-ed { grid-column: 1; }
+html:root .mm-add > .ok-go { grid-column: 2; grid-row: 2; }
+/* 글자 수 세기: 목표 칸이 좁아져도 겹치지 않게 */
+html:root .cc-head { gap: 8px; }
+html:root .cc-limit { flex: none; white-space: nowrap; }
+
+/* ── 간격 다듬기: 제목 줄·접는 제목 아래, 입력 줄과 버튼 사이가 붙지 않게 ── */
+html:root #modules details[open] > summary { margin-bottom: 10px !important; }
+html:root #modules details[open] > summary + p.small { margin-top: 0; }
+html:root .timer-head { margin-bottom: 10px; }
+html:root #modules p.small + .add-row { margin-top: 8px; }
+html:root .sch-editor { display: flex; flex-direction: column; gap: 8px; }
+html:root .sch-editor + button, html:root .sch-add > button, html:root .sch-add > .sch-line + button { margin-top: 8px; }
+html:root .sch-add > p.small:first-child { margin: 0 0 6px; font-weight: 600; color: var(--ink-2); }
+/* 요일 고르기: 작은 네모 대신 동그란 토글 */
+html:root .sch-days { gap: 4px !important; }
+html:root .sch-days label { position: relative; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font-size: 12px; font-weight: 600; cursor: pointer; user-select: none;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), transform 220ms var(--spring); }
+html:root .sch-days label:hover { background: var(--hover); }
+html:root .sch-days label:active { transform: scale(.92); }
+html:root .sch-days label input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+html:root .sch-days label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+html:root .sch-days label:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--ok-ring); }
+/* 달력 넘기기 화살표: 아래 날짜 줄과 같은 꺾쇠 */
+html:root .cal-head { margin-bottom: 8px; }
+html:root .cal-head button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0 !important; border-radius: var(--r-sm) !important; color: var(--mute) !important; background: transparent !important; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+html:root .cal-head button:hover { background: var(--hover) !important; color: var(--ink) !important; }
+
+/* ── 메모 여러 개 고르기: 아래에 떠 있는 남색 바 (폴더로 · 고정 · 합치기 · 지우기) ── */
+html:root .mm-dock { position: sticky; bottom: 12px; z-index: 30; height: 0; pointer-events: none; }
+html:root .mm.long .mm-dock { display: none; }
+html:root .mm.selecting .mm-list { padding-bottom: 64px; }
+html:root .mm-dock-bar { position: absolute; left: 50%; bottom: 0; display: flex; align-items: center; gap: 2px; padding: 5px 5px 5px 14px;
+  border-radius: 999px; background: var(--accent); color: var(--on-accent); white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(23, 34, 56, .18), 0 14px 32px -10px rgba(36, 53, 86, .55), inset 0 1px 0 rgba(255, 255, 255, .12);
+  opacity: 0; transform: translate(-50%, 18px) scale(.94); pointer-events: none;
+  transition: opacity 200ms var(--ease), transform 420ms var(--spring-pop); }
+html:root .mm-dock.show .mm-dock-bar { opacity: 1; transform: translate(-50%, 0) scale(1); pointer-events: auto; }
+html:root .mm-dock-n { font-size: 12px; font-weight: 550; color: rgba(255, 255, 255, .75); }
+html:root .mm-dock-n b { display: inline-block; min-width: 1ch; margin-right: 1px; color: #ffffff; font-weight: 700; font-variant-numeric: tabular-nums; animation: mm-bump 360ms var(--spring-pop); }
+@keyframes mm-bump { from { transform: translateY(5px) scale(.7); opacity: 0; } }
+html:root .mm-dock-sep { width: 1px; height: 16px; margin: 0 6px 0 10px; background: rgba(255, 255, 255, .22); }
+html:root .mm-dock-b { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px !important; border: none !important; border-radius: 999px !important;
+  background: transparent !important; color: #ffffff !important; font: 600 12px/1 var(--ok-font); cursor: pointer; box-shadow: none !important;
+  transition: background var(--dur) var(--ease), transform 220ms var(--spring), opacity var(--dur) var(--ease); }
+html:root .mm-dock-b:hover:not(:disabled), html:root .mm-dock-b.on { background: rgba(255, 255, 255, .16) !important; }
+html:root .mm-dock-b:active:not(:disabled) { transform: scale(.93); }
+html:root .mm-dock-b:disabled { opacity: .4; cursor: default; }
+html:root .mm-dock-b:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .55) !important; }
+html:root .mm-dock-b.danger { width: 32px; padding: 0 !important; justify-content: center; }
+html:root .mm-dock-b.danger:hover { background: var(--danger) !important; color: #ffffff !important; }
+html:root .mm-dock-b .ok-svg, html:root .mm-dock-b svg { flex: none; }
+
+/* 폴더 고르기: 바 위로 떠오르는 카드 */
+html:root .mm-dock-menu { position: absolute; left: 0; right: 0; bottom: 52px; padding: 12px; border-radius: var(--r-lg); pointer-events: auto;
+  background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--sh-pop);
+  transform-origin: 50% 100%; animation: mm-menu-in 320ms var(--spring) both; }
+@keyframes mm-menu-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+html:root .mm-dock-h { display: flex; align-items: center; gap: 6px; margin: 0 2px 10px; font-size: 12px; color: var(--mute); }
+html:root .mm-dock-h b { color: var(--ink); font-weight: 650; }
+html:root .mm-dock-fl { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; }
+html:root .mm-dock-f { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px !important; border-radius: var(--r-md) !important;
+  border: 1px solid var(--line-2) !important; background: var(--surface) !important; color: var(--ink-2) !important; font: 550 12px/1 var(--ok-font); cursor: pointer; box-shadow: none !important;
+  animation: mm-chip-in 300ms var(--spring) both; animation-delay: calc(var(--i, 0) * 22ms);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease), transform 220ms var(--spring); }
+@keyframes mm-chip-in { from { opacity: 0; transform: translateY(6px); } }
+html:root .mm-dock-f i { font-style: normal; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+html:root .mm-dock-f:hover { background: var(--accent) !important; border-color: var(--accent) !important; color: var(--on-accent) !important; }
+html:root .mm-dock-f:hover i { color: rgba(255, 255, 255, .7); }
+html:root .mm-dock-f:active { transform: scale(.95); }
+html:root .mm-dock-f.on { border-color: var(--accent) !important; color: var(--accent-text) !important; background: var(--accent-soft) !important; }
+html:root .mm-dock-new { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 3px 0 10px; border-radius: var(--r-md); border: 1px dashed var(--line-2); color: var(--mute);
+  animation: mm-chip-in 300ms var(--spring) both; animation-delay: calc(var(--i, 0) * 22ms); transition: border-color var(--dur) var(--ease); }
+html:root .mm-dock-new:focus-within { border-style: solid; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ok-ring); }
+html:root #modules .mm-dock-new input { width: 120px; height: 24px; padding: 0 !important; border: none !important; background: transparent !important; box-shadow: none !important; color: var(--ink); font: 500 12px/1 var(--ok-font); outline: none; }
+html:root .mm-dock-new button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0 !important; border: none !important; border-radius: var(--r-sm) !important; background: var(--accent) !important; color: var(--on-accent) !important; cursor: pointer; }
+
+/* 선택 모드 다듬기: 길게 누르는 동안 살짝 눌림 · 고른 카드 끌기 · 칩이 받으면 튐 */
+html:root .mm-item.mm-pressing { transform: scale(.985); transition: transform 450ms var(--ease); }
+html:root .mm.selecting .mm-item { animation: none; }
+html:root .mm.selecting .mm-item.picked { box-shadow: inset 0 0 0 1px var(--accent); }
+html:root .mm.selecting .mm-item.picked[draggable="true"] { cursor: grab; }
+html:root .mm.dragging-many .mm-folders .mm-chip[data-f] { border-style: dashed !important; border-color: var(--accent) !important; }
+html:root .mm-folders .mm-chip.drop { background: var(--accent) !important; color: var(--on-accent) !important; transform: scale(1.06); }
+html:root .mm-chip.mm-got { animation: mm-got 520ms var(--spring-pop); }
+@keyframes mm-got { 30% { transform: scale(1.12); box-shadow: 0 0 0 4px var(--ok-ring) !important; } }
+html:root .mm-selhint { font-size: 11px; color: var(--faint); margin-right: 4px; }
+html:root .mm-dock-bar { max-width: calc(100% - 4px); }
+@media (max-width: 340px) { html:root .mm-dock-b[data-a="merge"] span, html:root .mm-dock-b[data-a="pin"] span { display: none; }
+  html:root .mm-dock-b[data-a="merge"], html:root .mm-dock-b[data-a="pin"] { width: 34px; padding: 0 !important; justify-content: center; } }
+html:root .mm-drag-ghost { position: fixed; top: -100px; left: 0; padding: 6px 12px; border-radius: 999px; background: #3b5287; color: #ffffff; font: 600 12px/1 system-ui, sans-serif; box-shadow: 0 8px 20px -8px rgba(36, 53, 86, .6); }
+@media (prefers-reduced-motion: reduce) { html:root .mm-dock-bar, html:root .mm-dock-menu, html:root .mm-dock-f, html:root .mm-dock-new, html:root .mm-dock-n b { transition: none; animation: none; } }
+
+/* 선택 모드 윗줄·카드 자리 맞춤 (좁은 패널에서도 한 줄) */
+html:root .mm.selecting .mm-tools { flex-wrap: nowrap; }
+html:root .mm-selbar { min-width: 0; flex: 1 1 auto; gap: 10px !important; white-space: nowrap; }
+html:root .mm-selbar .ok-count { white-space: nowrap; }
+html:root .mm-selall { flex: none; white-space: nowrap; height: 28px; padding: 0 10px 0 5px !important; border-radius: 999px !important; background: var(--accent-soft) !important; color: var(--accent-text) !important; }
+html:root .mm-selall i { flex: none; }
+html:root .mm.selecting .mm-tool-btns { flex: none; }
+html:root .mm.selecting .mm-tool-btns .ok-ghost { white-space: nowrap; }
+html:root .mm.selecting .mm-item { position: relative; padding-left: 42px !important; }
+html:root .mm.selecting .mm-item.picked { background: var(--accent-soft) !important; border-color: var(--accent) !important; box-shadow: none !important; }
+html:root .mm-pick { position: absolute !important; left: 13px; top: 11px; margin: 0 !important; z-index: 1; }
+html:root .mm-pick .ok-svg, html:root .mm-pick svg { width: 11px; height: 11px; }
+html:root .mm:not(.selecting) .mm-pick { display: none; }
+html:root .mm-dock-bar { gap: 0; padding-left: 12px; }
+html:root .mm-dock-b { padding: 0 9px !important; }
+html:root .mm-dock-sep { margin: 0 4px 0 8px; }

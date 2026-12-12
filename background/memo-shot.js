@@ -132,6 +132,120 @@ export async function finishPage(sender) {
   return save(memoShot, tab, { data, w: canvas.width, h: canvas.height });
 }
 
+// 스크롤 칸 전체: 페이지 안에서 따로 스크롤되는 칸(content/shot.js가 data-ok87-box 표시를 붙임)을
+// 위에서부터 보이는 높이만큼씩 내리며 찍고, 그 칸 부분만 잘라 세로로 이어 붙인다. 끝나면 스크롤 원래대로.
+export async function finishBox(sender) {
+  const { memoShot } = await area().get('memoShot');
+  await area().remove('memoShot');
+  const tab = sender.tab;
+  if (!tab || !memoShot || memoShot.tabId !== tab.id) return { ok: false, reason: '캡처 시간이 지났어요. 다시 해 주세요.' };
+  const run = async (func, args = []) => (await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args }))[0]?.result;
+  // 칸이 화면 밖으로 걸쳐 있으면 먼저 보이게 맞춘다 (칸이 화면보다 크면 칸 위쪽에 맞춤)
+  const info = await run(() => {
+    const el = document.querySelector('[data-ok87-box]');
+    if (!el) return null;
+    const x0 = scrollX, y0 = scrollY;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) {
+      const dy = r.height <= innerHeight ? r.top - (innerHeight - r.height) / 2 : r.top;
+      window.scrollBy({ top: dy, left: 0, behavior: 'instant' });
+    }
+    return { x0, y0, st0: el.scrollTop, total: el.scrollHeight, vw: innerWidth };
+  });
+  if (!info) return { ok: false, reason: '고른 칸을 찾지 못했어요. 다시 해 주세요.' };
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 칸을 yy까지 내리고, 실제 내려간 위치와 화면에 보이는 칸 안쪽 영역을 돌려준다
+  const step = (y) => run((yy) => new Promise((res) => {
+    const el = document.querySelector('[data-ok87-box]');
+    if (!el) return res(null);
+    el.scrollTo({ top: yy, left: el.scrollLeft, behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const b = el.getBoundingClientRect();
+      const top = b.top + el.clientTop, left = b.left + el.clientLeft;
+      res({
+        st: el.scrollTop, top,
+        vt: Math.max(0, top), vb: Math.min(innerHeight, top + el.clientHeight),
+        vl: Math.max(0, left), vr: Math.min(innerWidth, left + el.clientWidth),
+        total: el.scrollHeight,
+      });
+    }));
+  }), [y]);
+  const MAX_SHOTS = 40;
+  let canvas = null, ctx = null, k = 1, s = 1, maxCss = 0, last = 0, prev = -1, filled = 0;
+  try {
+    for (let y = 0, i = 0; i < MAX_SHOTS; i++) {
+      const g = await step(y);
+      if (!g || g.vb - g.vt < 8 || g.vr - g.vl < 8) break;
+      if (i > 0 && g.st <= prev) break; // 더 안 내려감
+      if (i === 1) {
+        // 둘째 장부터: 칸 안의 고정 머리글, 칸 위에 떠 있는 고정 요소를 숨겨 반복되지 않게
+        await run(() => {
+          const box = document.querySelector('[data-ok87-box]');
+          if (!box) return;
+          const br = box.getBoundingClientRect();
+          for (const el of document.querySelectorAll('body *')) {
+            if (el === box || el.contains(box)) continue;
+            const p = getComputedStyle(el).position;
+            if (p !== 'fixed' && p !== 'sticky') continue;
+            const r = el.getBoundingClientRect();
+            const over = r.right > br.left && r.left < br.right && r.bottom > br.top && r.top < br.bottom;
+            if (!box.contains(el) && !over) continue;
+            el.dataset.ok87Hid = el.style.visibility || '-';
+            el.style.setProperty('visibility', 'hidden', 'important');
+          }
+        });
+      }
+      await pause(Math.max(0, 550 - (Date.now() - last))); // 캡처는 1초에 2번까지
+      last = Date.now();
+      const bmp = await createImageBitmap(await (await fetch(await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 92 }))).blob());
+      const vw = g.vr - g.vl, vh = g.vb - g.vt;
+      if (!canvas) {
+        k = bmp.width / Math.max(1, info.vw);
+        s = Math.min(1, MEMO_SHOT_MAX_SIDE / (vw * k));
+        maxCss = Math.min(g.total, Math.floor(MEMO_PAGE_MAX_HEIGHT / (k * s)));
+        canvas = new OffscreenCanvas(Math.max(1, Math.round(vw * k * s)), Math.max(1, Math.round(maxCss * k * s)));
+        ctx = canvas.getContext('2d');
+        ctx.imageSmoothingQuality = 'high';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      // 이번 장이 담은 칸 안쪽 위치 (칸 맨 위 기준)
+      const at = g.st + (g.vt - g.top);
+      ctx.drawImage(bmp, Math.round(g.vl * k), Math.round(g.vt * k), Math.round(vw * k), Math.round(vh * k),
+        0, Math.round(at * k * s), canvas.width, Math.round(vh * k * s));
+      bmp.close?.();
+      prev = g.st;
+      const end = at + vh;
+      filled = Math.max(filled, end);
+      if (end >= maxCss - 1) break; // 끝까지 담음
+      y = g.st + vh;
+    }
+  } catch (err) {
+    console.warn('[Ok87] 스크롤 칸 캡처 실패:', err);
+    canvas = null;
+  } finally {
+    await run((x0, y0, st0) => {
+      for (const el of document.querySelectorAll('[data-ok87-hid]')) {
+        const v = el.dataset.ok87Hid; el.style.removeProperty('visibility'); if (v !== '-') el.style.visibility = v; delete el.dataset.ok87Hid;
+      }
+      document.querySelector('[data-ok87-box]')?.scrollTo({ top: st0, behavior: 'instant' });
+      window.scrollTo({ top: y0, left: x0, behavior: 'instant' });
+    }, [info.x0, info.y0, info.st0]).catch(() => {});
+  }
+  if (!canvas) return { ok: false, reason: '이 칸은 찍지 못했어요. 드래그로 골라 보세요.' };
+  // 끝까지 못 담았으면 (장 수 한도 등) 빈 아래쪽을 잘라낸다
+  let out = canvas;
+  const usedH = Math.min(canvas.height, Math.round(filled * k * s));
+  if (usedH > 0 && usedH < canvas.height - 2) {
+    out = new OffscreenCanvas(canvas.width, usedH);
+    out.getContext('2d').drawImage(canvas, 0, 0);
+  }
+  let blob = await out.convertToBlob({ type: 'image/webp', quality: MEMO_SHOT_QUALITY });
+  if (blob.size > MEMO_SHOT_MAX_BYTES) blob = await out.convertToBlob({ type: 'image/webp', quality: 0.5 });
+  const data = await toDataURL(blob);
+  return save(memoShot, tab, { data, w: out.width, h: out.height });
+}
+
 // 페이지에서 적은 한 줄 메모
 export async function noteShot({ id, text }) {
   if (id && String(text || '').trim()) await updateMemo(id, { text });

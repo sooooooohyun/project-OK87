@@ -99,7 +99,7 @@
     .kma-pill.on::before { background: #9fc0ff; opacity: 1; animation: kma-beat 2.4s ease-in-out infinite; }
     .kma-pill.wait { color: var(--accent-text, #3b5287); background: var(--surface-2, #eef1f8); box-shadow: inset 0 0 0 1px var(--line-2); }
     @keyframes kma-beat { 50% { transform: scale(.6); opacity: .5; } }
-    #kma-result:empty, #kma-status:empty { display: none; }
+    #kma-result:empty, #kma-status:empty, #genius-result:empty { display: none; }
     /* 구글 계정 동기화 카드 */
     .sy-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .sy-badge { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent); color: var(--on-accent); }
@@ -241,7 +241,8 @@
     </div>
     <label><input id="shimeji-enabled" type="checkbox"> 페이지 위에 캐릭터 표시</label><br>
     <label><input id="fab-enabled" type="checkbox"> 페이지 위에 시메지 명령 버튼(동그란 버튼) 표시</label><br>
-    <label><input id="focus-block" type="checkbox"> 포모도로 집중 시간에 유튜브·인스타 같은 딴짓 사이트 막기</label>
+    <label><input id="focus-block" type="checkbox"> 포모도로 집중 시간에 유튜브·인스타 같은 딴짓 사이트 막기</label><br>
+    <label><input id="intent-model" type="checkbox"> 작은 AI 모델로 말뜻 알아보기 (끄면 예전 방식)</label>
   </section>
 
   <section>
@@ -273,6 +274,17 @@
       <button id="btn-delete-kma">키 삭제</button>
       <p id="kma-result" class="note"></p>
     </div>
+  </section>
+
+  <section id="song">
+    <h2>노래 찾기</h2>
+    <p class="note">가사로 노래를 찾을 때 키 없이도 Genius 가사 검색과 LRCLIB을 써요. 못 찾으면 그때만 Gemini에게 물어요.
+      Genius 키를 넣으면 공식 검색도 같이 써요. <a href="https://genius.com/api-clients" target="_blank">genius.com/api-clients</a>에서 앱을 만들고 "Generate Access Token"으로 받은 값을 붙여 넣으세요.</p>
+    <p id="genius-status" class="note"></p>
+    <input id="genius-key" type="password" placeholder="Access Token 붙여 넣기" autocomplete="off">
+    <button id="btn-save-genius">저장 및 테스트</button>
+    <button id="btn-delete-genius">키 삭제</button>
+    <p id="genius-result" class="note"></p>
   </section>
 
   <section>
@@ -321,6 +333,18 @@
     <label><input id="pattern-tips" type="checkbox"> 패턴에 맞춰 가끔 먼저 제안하기 (하루 한 번까지)</label>
     <p id="pattern-status" class="note"></p>
     <button id="btn-pattern-clear">기록 지우기</button>
+  </section>
+
+  <section id="memory">
+    <h2>AI 기억</h2>
+    <div class="nt-head">
+      <p class="note">"나 매운 거 싫어해"처럼 오래 갈 사실만 AI가 골라 짧게 기억하고, 다음 대화에 참고해요.</p>
+      <label class="nt-switch" title="AI 기억 켜기/끄기"><input id="mem-on" type="checkbox" aria-label="AI 기억 켜기"><span></span></label>
+    </div>
+    <div class="mem-meter" id="mem-meter"><i></i><span id="mem-count"></span></div>
+    <div id="mem-list"></div>
+    <form class="mem-add" id="mem-add"><input id="mem-input" type="text" maxlength="24" placeholder="직접 추가 (예: 견과류 알레르기)" autocomplete="off"><button type="submit">추가</button></form>
+    <button id="btn-mem-clear">모두 지우기</button>
   </section>
 
   <section>

@@ -130,6 +130,8 @@
           el.className = 'fr';
           el.alt = '';
           el.src = img.src;
+          const fy = SHIMEJI.footY?.[file]; // 발바닥 높이 맞추기 (config/images.js)
+          if (fy) el.style.transform = `translateY(${(fy * SIZE).toFixed(1)}px)`;
           await el.decode().catch(() => {});
           sprite.appendChild(el);
           frameEls.set(img.src, el);
@@ -165,6 +167,9 @@
   let hungry = false;   // 배고프면 놓인 간식을 먹으러 간다 (수치는 안 보여 줌)
   let eating = false;   // 먹겠다고 서비스 워커에 묻는 중
   let dizzyUntil = 0;   // 이 시각까지 어지러운 얼굴 (들린 채로 마구 흔들렸을 때)
+  // 매달리기 흔들림(진자): 각도(도), 각속도, 포인터 가로 속도(부드럽게), 잡는 순간 튀지 않게 남은 거리
+  const swing = { a: 0, v: 0, vx: 0, px: null, catchX: 0, catchY: 0 };
+  let grabPt = null; // 잡고 있는 포인터 위치 { x, y } (화면 좌표)
   const shake = { x: null, dir: 0, turns: [] }; // 흔들기 감지: 마지막 꺾인 지점, 가던 방향, 꺾인 시각들
 
   // 들고 있는 동안 좌우로 빠르게 여러 번 방향이 바뀌면 흔든 것으로 본다
@@ -242,6 +247,38 @@
 
   // 화면에 안 보일 때(패널 열림·숨기기·꺼짐)는 움직임 계산을 멈춘다
   let running = false;
+  // 잡힌 지점(그림 속 코트 등 윗부분)이 상자 안 어디인지(px). 그림이 뒤집히면 x도 반대로
+  function grabOffset() {
+    const g = SHIMEJI.grab || { x: 0.5, y: 0.16 };
+    const flipped = (dir === 1) !== (SHIMEJI.facing !== 'left');
+    return { gx: (flipped ? 1 - g.x : g.x) * SIZE, gy: g.y * SIZE };
+  }
+  // 포인터 (px, py)에 잡힌 지점이 딱 붙도록 x, y를 맞춘다
+  function hangAt(px, py, dt) {
+    const { gx, gy } = grabOffset();
+    // 잡는 순간 몸이 포인터 쪽으로 '톡' 끌려오게: 남은 거리를 빠르게 줄인다
+    const k = Math.exp(-dt * 22);
+    swing.catchX *= k; swing.catchY *= k;
+    x = px - gx + swing.catchX;
+    y = Math.max(window.innerHeight - (py - gy) - SIZE + swing.catchY, 0);
+    host.style.transformOrigin = `${gx.toFixed(1)}px ${gy.toFixed(1)}px`;
+  }
+  // 진자 흔들림: 끄는 방향 반대로 몸이 기울었다가 출렁이며 돌아오고, 가만히 들고 있으면 살랑살랑
+  function updateSwing(px, dt, now, hanging) {
+    if (dt <= 0) return;
+    if (hanging && px !== null) {
+      const raw = swing.px === null ? 0 : (px - swing.px) / dt;
+      swing.vx += (raw - swing.vx) * Math.min(1, dt * 12);
+      swing.px = px;
+    } else { swing.vx *= Math.exp(-dt * 8); swing.px = null; }
+    const lean = Math.max(-28, Math.min(28, swing.vx * 0.035)); // 오른쪽으로 끌면 다리가 왼쪽으로 처진다(+각도)
+    const idle = hanging ? Math.sin(now / 520) * 2.6 + Math.sin(now / 1370) * 1.2 : 0;
+    const target = hanging ? lean + idle : 0;
+    swing.v += ((target - swing.a) * 70 - swing.v * (hanging ? 5.5 : 9)) * dt; // 덜 감쇠된 스프링 = 출렁임
+    swing.a += swing.v * dt;
+    if (!hanging && Math.abs(swing.a) < 0.05 && Math.abs(swing.v) < 0.05) { swing.a = 0; swing.v = 0; }
+  }
+
   function startLoop() {
     if (running || host.style.display === 'none') return;
     running = true;
@@ -269,10 +306,13 @@
       // 마우스 커서에 매달리기: 머리가 커서 바로 아래에 오게
       mode = now < eatUntil ? 'eat' : 'drag';
       if (mouse) {
-        const nx = Math.min(Math.max(mouse.x - SIZE / 2, 0), window.innerWidth - SIZE);
-        if (Math.abs(nx - x) > 1) dir = nx > x ? 1 : -1;
-        x = nx;
-        y = Math.max(window.innerHeight - mouse.y - SIZE - 6, 0);
+        // 잡힌 지점(코트 등)이 커서에 매달리게
+        if (swing.px !== null && Math.abs(mouse.x - swing.px) > 2) {
+          const nd = mouse.x > swing.px ? 1 : -1;
+          if (nd !== dir) { const before = grabOffset().gx; dir = nd; swing.catchX += grabOffset().gx - before; } // 돌아설 때 휙 튀지 않게
+        }
+        updateSwing(mouse.x, dt, now, true);
+        hangAt(mouse.x, mouse.y, dt);
       }
     } else if (mode !== 'drag' && mode !== 'fall') {
       if (now < eatUntil) mode = 'eat';
@@ -282,6 +322,11 @@
       else if (cmd.mode === 'stay') { mode = 'idle'; modeUntil = now + 1000; } // 가만히 있기
     } else if (mode === 'drag' && !press) {
       mode = 'fall'; vy = 0; // 매달리기를 그만두면 떨어진다
+    }
+    if (!following) {
+      const held = mode === 'drag' && press?.dragging && grabPt;
+      updateSwing(held ? grabPt.x : null, dt, now, Boolean(held));
+      if (held) hangAt(grabPt.x, grabPt.y, dt);
     }
 
     // 배고프고 자유롭게 다니는 중이면 가장 가까운 간식으로 걸어가서 먹는다
@@ -324,6 +369,7 @@
       y -= vy * dt;
       if (y <= 0) {   // 바닥에 닿음
         y = 0;
+        x = Math.min(Math.max(x, 0), maxX); // 매달린 채 화면 끝을 넘었으면 안으로
         vy = 0;
         mode = 'idle';
         modeUntil = now + 1500;
@@ -332,7 +378,8 @@
 
     // 앉은 그림은 발끝이 엉덩이보다 아래라 그대로 두면 떠 보인다 → 바닥에 있을 때만 sinkY(크기 비율)만큼 내린다
     const sink = y === 0 && states[mode] ? (SHIMEJI.states[mode]?.sinkY || 0) * SIZE : 0;
-    const tf = `translate(${x.toFixed(1)}px, ${(sink - y).toFixed(1)}px)`;
+    const rot = Math.abs(swing.a) > 0.05 ? ` rotate(${swing.a.toFixed(2)}deg)` : '';
+    const tf = `translate(${x.toFixed(1)}px, ${(sink - y).toFixed(1)}px)${rot}`;
     if (tf !== lastTransform) { host.style.transform = tf; lastTransform = tf; }
     // 그림이 보는 방향과 가는 방향이 다르면 좌우 반전
     const flip = (dir === 1) !== (SHIMEJI.facing !== 'left');
@@ -347,6 +394,7 @@
   host.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     press = { startX: e.clientX, startY: e.clientY, dragging: false };
+    grabPt = null;
     shake.x = null; shake.dir = 0; shake.turns = [];
     host.setPointerCapture(e.pointerId);
   });
@@ -355,19 +403,25 @@
     if (!press) return;
     const moved = Math.hypot(e.clientX - press.startX, e.clientY - press.startY);
     if (!press.dragging && moved < DRAG_START) return;
-    press.dragging = true;
-    mode = 'drag';
+    if (!press.dragging) {
+      // 막 들어 올린 순간: 지금 자리에서 잡힌 지점까지 남은 거리를 기억해 두고 짧게 끌려오게
+      press.dragging = true;
+      mode = 'drag';
+      const { gx, gy } = grabOffset();
+      swing.catchX = x - (e.clientX - gx);
+      swing.catchY = y - Math.max(window.innerHeight - (e.clientY - gy) - SIZE, 0);
+      swing.px = null; swing.vx = 0;
+    }
     trackShake(e.clientX);
-    // 마우스가 캐릭터 머리 근처를 잡고 있는 것처럼 위치 맞추기
-    x = Math.min(Math.max(e.clientX - SIZE / 2, 0), window.innerWidth - SIZE);
-    y = Math.max(window.innerHeight - e.clientY - SIZE + 20, 0);
+    grabPt = { x: e.clientX, y: e.clientY }; // 실제 위치는 tick에서 잡힌 지점이 포인터에 붙도록 맞춘다
   });
 
   host.addEventListener('pointerup', () => {
     if (!press) return;
     if (press.dragging) {
-      mode = 'fall';   // 놓으면 떨어진다
+      mode = 'fall';   // 놓으면 떨어진다 (흔들림은 떨어지며 잦아든다)
       vy = 0;
+      grabPt = null;
     } else {
       // 거의 안 움직였으면 클릭 → 사이드패널 열기
       chrome.runtime.sendMessage({ type: 'OPEN_PANEL' }).catch(() => {});

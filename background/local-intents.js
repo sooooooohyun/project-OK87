@@ -939,7 +939,9 @@ function findTime(text) {
   if (!m) return { time: '', rest: text };
   let h = Number(m[2]);
   const min = m[3] ? Number(m[3]) : m[4] ? Number(m[4]) : /반/.test(m[0]) ? 30 : 0;
-  const pm = ['오후', '저녁', '밤'].includes(m[1]) || (!m[1] && h >= 1 && h <= 7);
+  // "7시 기상", "6시 출근"처럼 아침에 하는 일이면 오전으로 본다 (전에는 19:00이 됐다)
+  const morning = !m[1] && h >= 4 && h <= 7 && /(기상|일어나|깨워|출근|등교|조깅|모닝|아침\s*(운동|밥|식사|산책))/.test(text);
+  const pm = ['오후', '저녁', '밤'].includes(m[1]) || (!m[1] && h >= 1 && h <= 7 && !morning);
   if (pm && h < 12) h += 12;
   if (['오전', '아침'].includes(m[1]) && h === 12) h = 0;
   const time = validTime(`${h}:${String(min).padStart(2, '0')}`);
@@ -993,9 +995,30 @@ function findDate(text) {
   return { date: todayStr(), rest: text.replace(/오늘/, ' ') };
 }
 
+// 제목 끝의 말투·계획 표현 떼기: "운동할건데 할거야" → "운동", "책 읽을 거야" → "책 읽기", "헬스장 갈 예정" → "헬스장 가기", "운동 좀 하자" → "운동"
+const INTENT_END = /\s*(?:할\s*(?:거|꺼)(?:야|임|예요|에요|니까|라서|든)?|할\s*(?:건데|껀데)|할\s*(?:예정|계획|생각)(?:이야|이에요|임|이다)?|할게요?|할께|할래|할려고|하려고|하려구|하러|하자|해야\s*(?:해|돼|됨|함|지|겠다)|하기로\s*(?:했어|했음|함|했다|했어요))\s*[.!~]*$/;
+const VERB_END = /(\S*[가-힣])\s*(?:거(?:야|임|예요|에요|니까|라서)?|꺼야|건데|껀데|예정(?:이야|임)?|계획(?:이야|임)?|생각(?:이야|임)?|게요?|래)\s*[.!~]*$/;
+function stripIntent(text) {
+  let x = String(text || '').trim();
+  for (let i = 0; i < 4; i++) {
+    const before = x;
+    x = x.replace(INTENT_END, '').replace(/\s+좀$/, '').replace(/^좀\s+/, '').replace(/(?<=[가-힣])(을|를)$/, '').trim();
+    const v = VERB_END.exec(x);
+    if (v) {
+      const w = v[1], last = w.charCodeAt(w.length - 1) - 0xac00;
+      let stem = '';
+      if (w.endsWith('을')) stem = w.slice(0, -1); // 읽을 → 읽
+      else if (last >= 0 && last < 11172 && last % 28 === 8) stem = w.slice(0, -1) + String.fromCharCode(0xac00 + last - 8); // 갈 → 가, 볼 → 보
+      if (stem && stem.length >= 1 && w !== '할') x = (x.slice(0, v.index) + stem + '기').trim();
+    }
+    if (x === before) break;
+  }
+  return x || String(text || '').trim();
+}
+
 // "상담 가야 해" → "상담 가기", "숙제 해야 돼" → "숙제 하기"
 function toTodoText(text) {
-  return text
+  return stripIntent(text
     .replace(/\s*기로\s*했(어|음|다|어요)?[.!~ ]*$/, '기')
     .replace(/(보내야|가야|해야|봐야|사야|만나야|먹어야|챙겨야|내야|받아야|써야|찾아야|갚아야|읽어야|들러야)\s*(해|돼|됨|함|겠다|지|한다|된다|하는데|되는데)?[.!~ ]*$/,
       (_, verb) => ({ 가야: ' 가기', 해야: ' 하기', 봐야: ' 보기', 사야: ' 사기', 만나야: ' 만나기', 먹어야: ' 먹기', 챙겨야: ' 챙기기',
@@ -1003,9 +1026,10 @@ function toTodoText(text) {
     .replace(/\s+/g, ' ')
     .replace(/^\s*(나|저|난|전)\s+/, '')
     .replace(/\s*(인데|이야|이에요|예요|거든|이거든|있음|잡혔어|잡힘)$/, '')
-    .replace(/^\s*(에는|에|엔|까지)\s+/, '')
+    .replace(/^\s*(에는|에|엔|까지는|까지|는|은)\s+/, '') // "4시부터 네시반까지는 씻기" → "씻기"
+    .replace(/\s*(할\s*건데|할\s*껀데|하려고|할려고|할\s*예정이야|할\s*예정)\s*$/, '') // "운동할건데" → "운동"
     .replace(/(\S+기)\s하기$/, '$1')
-    .trim();
+    .trim());
 }
 
 // ── 탭 볼륨: "이 탭 볼륨 줄여줘", "유튜브 소리 30%로", "음소거", "원래대로 해줘" ──
@@ -1265,6 +1289,11 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
     const h = holidayIntent(t);
     if (h) return h;
   }
+  // 기간 일정 ("내일부터 일주일 동안 3시~4시 운동", "이번 주 내내 8시 헬스") → 그 기간 매일 같은 시간
+  if (!t.startsWith('/') && has('schedule')) {
+    const p = periodIntent(t);
+    if (p) return p;
+  }
   // 반복 고정 일정 ("매주 월요일 9시 회의", "평일 9시~6시 알바")
   if (!t.startsWith('/') && has('schedule')) {
     const r = recurringIntent(t);
@@ -1307,6 +1336,11 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
   if (has('memo') && !t.startsWith('/') && t.length <= 80) {
     const m = /^(?:적어\s*(?:둬|놔|줘)|기억해\s*(?:둬|줘))\s*[:：]?\s*(.+)$/.exec(t) || /^(.+?)\s*(?:라고\s*|이라고\s*)?(?:적어\s*(?:둬|놔|줘)|기억해\s*(?:둬|줘)|까먹지\s*않게\s*(?:해\s*줘|적어))[.!~ ]*$/.exec(t);
     const body = m && m[1].trim().replace(/^메모(에|로)?\s+/, '');
+    // "내일 3시 치과 적어 줘", "금요일 2시부터 4시까지 회의 적어줘" → 시간이 있으면 메모가 아니라 할 일·일정으로 (전에는 메모로 갔다)
+    if (body && !/^메모/.test(m[1].trim()) && (findTimeRange(body) || findTime(body).time) && !/비번|비밀번호|번호|코드|주소|계좌/.test(body)) {
+      const r = await localAnswerOne(body, { todos, schedules, limits, weather, activeModules, hasKey, focusing, pendingAsk });
+      if (r && (r.todos?.length || r.schedules?.length)) return r;
+    }
     if (body && body.length >= 3 && !/^(나|날|저|이거|그거|그것|이것)$/.test(body)) {
       return answer('memo', '메모에 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.', { actions: [`memo:add:${body.slice(0, 2000)}`] });
     }
@@ -1645,6 +1679,22 @@ const FP_LATER = /집중\s*(모드|시간|예약)|집중\s*(할래|할게|하자
 const FP_DAY = /내일|(^|\s)낼(?=\s)|모레|[월화수목금토일]요일|다음\s*주|\d{1,2}\s*월\s*\d{1,2}\s*일|\d+\s*일\s*(뒤|후)/;
 const addMinutes = (hhmm, m) => { const x = Math.min(timeToMin(hhmm) + m, 23 * 60 + 59); return validTime(`${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`); };
 const FP_VERB = { 그려야: '그리기', 그릴: '그리기', 써야: '쓰기', 쓸: '쓰기', 읽어야: '읽기', 만들어야: '만들기', 봐야: '보기' };
+// "나 그림그릴테니" → "그림 그리기", "책 읽으려고" → "책 읽기", "공부할테니까" → "공부". 못 읽으면 ''
+const FP_TASK_VERB = { 그릴: '그리기', 그리: '그리기', 쓸: '쓰기', 쓰: '쓰기', 읽을: '읽기', 읽으: '읽기', 읽: '읽기', 만들: '만들기', 볼: '보기', 보: '보기' };
+function taskFromEnding(raw) {
+  const r = String(raw || '').replace(/^(나|저|난|전|내가|제가|우린|우리)\s+/, '').trim();
+  const m = /^(.*?)\s*(그릴|그리|쓸|쓰|읽을|읽으|읽|만들|볼|보|할|해)\s*(테니까|테니|꺼니까|거니까|려고|ㄹ려고|건데|껀데|니까|게|래)\s*[.!~]*$/.exec(r);
+  if (!m) return '';
+  const noun = m[1].replace(/(을|를)$/, '').trim();
+  const verb = m[2];
+  if (verb === '할' || verb === '해') return /^[가-힣a-zA-Z]{2,10}$/.test(noun) ? noun : '';
+  const v = FP_TASK_VERB[verb];
+  if (!v) return '';
+  if (!noun) return v;
+  if (/^[가-힣a-zA-Z ]{1,8}$/.test(noun)) return `${noun} ${v}`;
+  return '';
+}
+
 export function focusPlanIntent(text) {
   const t = String(text || '').trim();
   if (!t || t.length > 90) return null;
@@ -1704,9 +1754,15 @@ export function focusPlanIntent(text) {
     plan.task = /공부해야/.test(tk[2]) ? `${tk[1]} 공부` : FP_VERB[v] ? `${tk[1]} ${FP_VERB[v]}` : `${tk[1].replace(/할$/, '')}하기`;
   }
   if (later && !plan.task) { // "내일 3시부터 4시까지 공부 집중모드 해 줘" → 남은 말 "공부"가 할 일
-    const rest = (findTimeRange(d.rest)?.rest ?? d.rest).replace(new RegExp(T_ONE, 'g'), ' ')
+    const base0 = (findTimeRange(d.rest)?.rest ?? d.rest).replace(new RegExp(T_ONE, 'g'), ' ');
+    const rest = base0
       .replace(/하루\s*종일|종일|하루\s*내내|집중\s*(모드|시간|예약)?|모드|예약|(해|켜|잡아|걸어)\s*줘|해야\s*하니까|하니까|니까|할래|할게|하자|좀|부터|까지|동안|으로|(^|\s)(로|에)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
-    if (/^[가-힣a-zA-Z ]{2,12}$/.test(rest) && !FP_BLOCK.test(rest) && !SITES.some(([re]) => re.test(rest)) && !/(말고|빼고|다른|탭|사이트|해야|하니까)/.test(rest)) plan.task = rest;
+    // "나 그림그릴테니", "책 읽으려고" → 주어 "나"와 -ㄹ테니·-려고 꼬리를 떼고 "그림 그리기", "책 읽기"로
+    const rest0 = base0
+      .replace(/하루\s*종일|종일|하루\s*내내|집중\s*(모드|시간|예약)?|모드|예약|(해|켜|잡아|걸어)\s*줘|좀|부터|까지|동안|으로|(^|\s)(로|에)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    const cleaned = taskFromEnding(rest0);
+    if (cleaned) plan.task = cleaned;
+    else if (/^[가-힣a-zA-Z ]{2,12}$/.test(rest) && !FP_BLOCK.test(rest) && !SITES.some(([re]) => re.test(rest)) && !/(말고|빼고|다른|탭|사이트|해야|하니까)/.test(rest)) plan.task = rest.replace(/^(나|저|난|전|내가|제가)\s+/, '').trim();
   }
   if (later && plan.mins && plan.date !== todayStr()) { // "내일 오후에 2시간 집중모드" → 지금부터가 아니라 그날 그 때부터
     const st = /오후|낮/.test(t) ? '13:00' : /저녁/.test(t) ? '18:00' : /밤/.test(t) ? '20:00' : /아침|오전/.test(t) ? '09:00' : '';
@@ -1867,17 +1923,36 @@ async function compound(t, ctx, { fp = null } = {}) {
   if (fp) clauses = clauses.filter((c) => !FP_BLOCK.test(c) && !/말고|빼고|하루\s*종일|집중/.test(c) && !T_RANGE.test(c)); // 집중 예약 조각은 이미 fp 로
   if (clauses.length < (fp ? 1 : 2) || clauses.length > 6) return fp;
   const parts = fp ? [fp] : [];
+  const from = new Map(); // 조각 → 그 조각이 나온 말
   let skipped = 0;
   for (const c of clauses) {
     let r = await localAnswerOne(c, ctx);
     let list = realAnswer(r) ? [r] : null;
     if (!list) list = await compoundExtra(c, ctx, parts[parts.length - 1]);
-    if (list) { parts.push(...list); continue; }
+    if (list) { list.forEach((x) => from.set(x, c)); parts.push(...list); continue; }
     if (isChatter(c)) { skipped++; continue; }
     if (fp) continue; // 집중 예약은 그대로 두고 모르는 조각만 뺀다
     return null; // 부탁하는 조각을 모름 → 한 문장으로
   }
   if (!parts.length || (parts.length === 1 && !skipped && !fp)) return null;
+  // 앞에서 말한 기간이 뒤 조각에도 걸린다: "일주일 동안 3~4시 운동하고 4시~4시 반 씻기" → 씻기도 일주일 동안 매일
+  const per = parts.flatMap((p) => p.schedules || []).find((x) => x.type === 'date' && x.endDate && x.start);
+  if (per) {
+    for (let k = 0; k < parts.length; k++) {
+      const p = parts[k], c = from.get(p) || '';
+      if ((p.schedules || []).includes(per)) continue;
+      // 조각에 날짜가 있으면: 앞 조각에서 이어받은 날짜(원래 문장에 한 번만 나옴)일 때만 기간을 잇는다 ("내일 … 운동하고 모레 5시 치과"는 그대로)
+      const dw = findDateExprs(c)[0]?.text || c.match(/(?<![가-힣])(오늘|내일|낼|모레)(?![가-힣])/)?.[1];
+      if (dw && t.split(dw).length - 1 >= 2) continue;
+      const items = [
+        ...(p.schedules || []).filter((x) => x.type === 'date' && !x.endDate && x.date === per.date && x.start),
+        ...(p.todos || []).filter((x) => x.date === per.date && x.time).map((x) => ({ type: 'date', title: x.text, date: x.date, start: x.time, end: '' }))
+      ];
+      if (!items.length || items.length !== (p.schedules || []).length + (p.todos || []).length) continue;
+      const out = items.map((x) => ({ ...x, endDate: per.endDate }));
+      parts[k] = answer('schedule', out.map((x) => `${formatKo(x.date)}부터 ${formatKo(x.endDate)}까지 매일 ${x.start}${x.end ? '~' + x.end : ''} "${x.title}" 넣었습니다.`).join('\n'), { schedules: out });
+    }
+  }
   return parts.length === 1 ? parts[0] : mergeAnswers(parts);
 }
 
@@ -1885,11 +1960,16 @@ export async function localAnswer(text, ctx = {}) {
   let t = String(text || '').trim();
   if (t.startsWith('/') || (ctx.pendingAsk?.seconds && Date.now() - (ctx.pendingAsk.at || 0) < 3 * 60000)) return localAnswerOne(t, ctx);
   t = normalizeDialect(nativeNums(t));
+  // "3~4시", "3-4시" → "3시~4시" (앞 숫자에 '시'가 없으면 시간 범위로 못 읽었다)
+  t = t.replace(/(?<![\d:.\/-])(\d{1,2})\s*(?:~|∼|-)\s*(\d{1,2})\s*시(?!간)/g, '$1시~$2시');
   if (Array.isArray(ctx.userSites)) USER_SITES = ctx.userSites;
   // "아 방금 넣은 거 할 일에도 넣어 줘" → 바로 전에 한 일(집중 예약·일정·할 일)을 가리킨다. 글자 그대로 넣지 않는다
   const ref = refIntent(t, ctx.lastDone);
   if (ref) return ref;
   // "켜진 거 전부 꺼 줘", "아까 했던 것들 지워 줘" → 모아서 보여 주고 확인 뒤에 (background/active-off.js)
+  // "나 방금 무슨 탭 켰었지" → 최근에 연 탭 (전에는 AI로 넘어가 답을 못 했다)
+  const rt = recentTabIntent(t);
+  if (rt) return rt;
   const bulk = bulkOffIntent(t);
   if (bulk) return bulk;
   // 정한 시각에 사이트 탭 열기 · 사이트 등록 ("내일 3시 티켓팅 10분 전에 티켓링크 켜 줘")
@@ -1905,6 +1985,11 @@ export async function localAnswer(text, ctx = {}) {
   // 사이트 시간 제한 지우기 ("유튜브 120분 제한 없애줘", "제한 풀어줘", "시간 제한 지워") — 전에는 숫자를 보고 제한을 다시 걸었다
   const lo = limitOffIntent(t);
   if (lo) return lo;
+  // 기간 일정 ("나 내일부터 3시부터 4시까지 일주일동안 운동할건데 적어줘"): 메모·할 일 규칙보다 먼저 (전에는 메모로 가거나 첫날 하루만 들어갔다)
+  if ((ctx.activeModules || []).includes('schedule')) {
+    const pd = periodIntent(t);
+    if (pd) return pd;
+  }
   // 쉼표·"그리고"로 나눈 큰 조각 단위로: 취소한 조각은 버리고, 정정은 조각 안에서만 고친다
   const segs = t.split(/\s*(?:[,，]|(?<=\s|^)그리고(?=\s))\s*/).map((x) => x.trim()).filter(Boolean);
   if (segs.length >= 2 || CANCEL_CLAUSE.test(t)) {
@@ -1964,6 +2049,36 @@ export async function localAnswer(text, ctx = {}) {
   return localAnswerOne(t, ctx);
 }
 
+
+// ── 최근 탭: "나 방금 무슨 탭 켰었지", "아까 열었던 탭 뭐였지", "최근 탭 보여 줘", "방금 닫은 탭 뭐였지" (background/tab-log.js) ──
+const RT_TAB = /(탭|창|사이트|페이지|홈페이지|유튜브|영상)/;
+const RT_WHEN = /(방금|아까|금방|좀\s*전|조금\s*전|최근|마지막|전에|아까전|오늘)/;
+const RT_DID = /(켰|킨|켠|열었|연\s|연$|열어\s*본|들어갔|들어간|봤|본\s|본$|보던|띄웠|띄운|닫|껐|끈\s|끈$|꺼\s*버린|꺼버린|접속)/;
+const RT_ASK = /(뭐|무슨|어떤|어디|알려|보여|목록|였지|였더라|더라|이었|였어|\?|기억|기록)/;
+// "방금 켰던 탭 꺼 줘", "아까 연 탭 닫아", "방금 연 거 꺼", "마지막 탭 닫아줘", "방금 연 탭 2개 닫아" → 확인 버튼 뒤에 닫기
+const RT_CLOSE = /(닫아|꺼|없애)\s*(줘|주라|줄래|주세요|버려|라|봐)?\s*[.!~]*$|(닫기|닫자|닫을래|끄기|끄자|끌래)\s*[.!~]*$/;
+const RT_NUM = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5 };
+function recentTabCloseIntent(t) {
+  if (t.length > 30 || !RT_CLOSE.test(t)) return null;
+  const tab = /(탭|창|사이트|페이지)/.test(t);
+  const ok = (/(방금|아까|금방|좀\s*전|조금\s*전|최근|마지막)/.test(t) && (tab ? /(켰|킨|켠|열었|연|띄운|띄웠|들어간|마지막|최근)/.test(t) : /(열었던|연\s*(거|것|걸))/.test(t)))
+    || /^(마지막|맨\s*뒤|맨\s*끝)\s*(탭|창)/.test(t);
+  if (!ok || /(집중|타이머|알람|블루|다크|소리|음소거|모드|기능|예약|제한|알림)/.test(t)) return null;
+  const n = /(\d)\s*개/.exec(t)?.[1] || RT_NUM[/(한|두|세|네|다섯)\s*개/.exec(t)?.[1]] || 1;
+  return answer('chat', '', { actions: [`tablog:close:${Math.min(Number(n), 5)}`] });
+}
+
+export function recentTabIntent(text) {
+  const t = String(text || '').trim();
+  const cl = recentTabCloseIntent(t);
+  if (cl) return cl;
+  if (t.length > 40 || !RT_TAB.test(t) || !RT_WHEN.test(t)) return null;
+  const list = /^(최근|방금|아까)\s*(에\s*)?(연|열었던|켠|켰던|본|봤던|닫은|들어간)?\s*(탭|사이트|창|페이지)\s*(목록|기록)?\s*(좀\s*)?(보여|알려|뭐)/.test(t);
+  if (!list && !(RT_DID.test(t + ' ') && RT_ASK.test(t))) return null;
+  if (/(요약|번역|읽어|저장|북마크|메모|닫아|꺼\s*줘|켜\s*줘|열어\s*줘|다시\s*열어)/.test(t)) return null; // 그 탭에 뭘 해 달라는 말은 다른 규칙으로
+  const closed = /(닫|껐|끈|꺼\s*버린|꺼버린)/.test(t);
+  return answer('chat', '', { actions: [`tablog:${closed ? 'closed' : 'opened'}`] });
+}
 
 // ── 한꺼번에 끄기·지우기 ──
 const BULK_GO = /(꺼|끄|지워|지우|삭제|없애|해제|취소|멈춰|중지|정리|되돌려|원래대로)/;
@@ -2038,6 +2153,93 @@ export function watchIntent(text) {
   return answer('chat', '', { actions: [`watch:draft:${JSON.stringify(r)}`] });
 }
 
+// ── 기간 일정: "내일부터 3시부터 4시까지 일주일동안 운동", "오늘부터 5일간 7시 영어 공부", "이번 주 내내 저녁 8시 헬스",
+//    "내일부터 금요일까지 매일 3시 운동" → 시작 날짜 ~ 끝 날짜 동안 매일 같은 시간 일정 하나 (type 'date' + endDate)
+// 예전에는 "일주일동안 운동"이 제목이 되고 첫날 하루만 들어갔다. 기간 말은 제목에서 뺀다.
+const PD_NUM = { 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5, 엿새: 6, 이레: 7, 열흘: 10, 보름: 15 };
+const PD_LEN = /(?<![가-힣\d])(?:한\s*)?(일주일|한\s*주|(\d{1,2})\s*주일?|(\d{1,2})\s*일|이틀|사흘|나흘|닷새|엿새|이레|열흘|보름|한\s*달|(\d)\s*개월|한\s*개월)\s*(?:간|동안|내내|연속|내리|연달아)(?:\s*(?:매일|날마다|맨날|계속|꾸준히))?/;
+// "내일부터 일주일 3시 운동"처럼 '동안' 없이 쓴 기간 (앞에 "~부터"가 있을 때만)
+const PD_LEN_BARE = /(?<=부터\s*(?:\S+\s+)?)(?<![가-힣\d])(?:한\s*)?(일주일|한\s*주|(\d{1,2})\s*주일|(\d{1,2})\s*일|이틀|사흘|나흘|열흘|보름|한\s*달|(\d)\s*개월|한\s*개월)(?=\s|$)(?!\s*(?:뒤|후|전|에|날))/;
+const PD_WEEK = /(?<![가-힣])(이번|요번|다음|담)?\s*(주말|주)\s*(?:내내|동안|간|매일|날마다)(?:\s*(?:매일|날마다|계속))?/;
+const PD_DAILY = /(?<![가-힣])(매일|날마다|맨날|매일매일)(?![가-힣])/;
+const PD_SKIP = /(\d\s*원|만\s*원|얼마|제한|차단|막아|집중|타이머|알람|마다|매주|격주|[일월화수목금토]{2,7}\s*(마다|에)|\d+\s*(시간|분)\s*(만|씩)|[?？]|뭐|있어|있나|있냐|언제|보여)/;
+export function periodIntent(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 70 || PD_SKIP.test(t)) return null;
+  let from = '', to = '', rest = t, label = '';
+  const len = PD_LEN.exec(t) || (/부터/.test(t) ? PD_LEN_BARE.exec(t) : null);
+  const wk = !len && PD_WEEK.exec(t);
+  const today = todayStr();
+  // 시작 날짜: "내일부터", "다음 주 월요일부터", "12월 14일부터" (없으면 날짜 하나, 그것도 없으면 오늘)
+  const startOf = (src) => {
+    const ds = findDateExprs(src);
+    const s = ds.find((d) => /^\s*(부터|에서|붙어)/.test(src.slice(d.index + d.length))) || (ds.length === 1 ? ds[0] : null);
+    if (s) return { date: s.date, rest: removeSpans(src, [s]).replace(/(^|\s)(부터|에서)(?=\s|$)/g, ' ') };
+    // "다음 주부터", "이번 주부터" → 그 주 월요일 (오늘보다 앞이면 오늘)
+    const w = /(?<![가-힣])(이번|요번|다음|담)\s*주\s*부터/.exec(src);
+    if (w) {
+      const wd = new Date(today + 'T00:00:00').getDay();
+      const mon = addDays(today, -((wd + 6) % 7) + (/다음|담/.test(w[1]) ? 7 : 0));
+      return { date: mon < today ? today : mon, rest: src.replace(w[0], ' ') };
+    }
+    return { date: today, rest: src.replace(/(?<![가-힣])(앞으로|지금부터|이제부터)(?![가-힣])/, ' ') };
+  };
+  if (len) {
+    const n = len[2] ? Number(len[2]) * 7 : len[3] ? Number(len[3]) : len[4] ? Number(len[4]) * 30
+      : /일주일|한\s*주/.test(len[1]) ? 7 : /달|개월/.test(len[1]) ? 30 : PD_NUM[len[1]] || 0;
+    if (!n || n < 2) return null;
+    const s = startOf(t.replace(len[0], ' '));
+    from = s.date; rest = s.rest; to = addDays(from, Math.min(n, 60) - 1);
+    label = `${Math.min(n, 60)}일 동안`;
+  } else if (wk) {
+    const next = /다음|담/.test(wk[1] || '');
+    const wd = new Date(today + 'T00:00:00').getDay();
+    const mon = addDays(today, -((wd + 6) % 7) + (next ? 7 : 0));
+    if (wk[2] === '주말') { from = addDays(mon, 5); to = addDays(mon, 6); } else { from = mon; to = addDays(mon, 6); }
+    if (from < today) from = today;
+    if (to <= from) return null;
+    rest = t.replace(wk[0], ' ');
+    label = `${next ? '다음' : '이번'} ${wk[2] === '주말' ? '주말' : '주'} 동안`;
+  } else {
+    // "내일부터 금요일까지 (매일) 3시 운동": 날짜 두 개 사이에 부터~까지 + (매일 또는 시간)
+    const ds = findDateExprs(t);
+    if (ds.length !== 2) return null;
+    const between = t.slice(ds[0].index + ds[0].length, ds[1].index);
+    const after = t.slice(ds[1].index + ds[1].length);
+    if (!/^\s*(부터|에서|~|∼|-)\s*$/.test(between) || !/^\s*(까지|꺼정)/.test(after)) return null;
+    if (!PD_DAILY.test(t) && !findTimeRange(removeSpans(t, ds)) && !findTime(removeSpans(t, ds)).time) return null;
+    from = ds[0].date; to = ds[1].date;
+    if (to <= from || daysBetween(from, to) > 59) return null;
+    rest = removeSpans(t, ds).replace(/(^|\s)(부터|에서|까지|꺼정)(?=\s|$)/g, ' ').replace(/^\s*[~∼-]\s*/, ' ');
+    label = `${daysBetween(from, to) + 1}일 동안`;
+  }
+  rest = rest.replace(new RegExp(PD_DAILY.source, 'g'), ' ').replace(/(?<![가-힣])(계속|꾸준히)(?![가-힣])/g, ' ');
+  // 시간: "3시부터 4시까지", "3시~4시", "저녁 8시" (오전·오후가 없으면 1~7시는 오후)
+  let start = '', end = '';
+  const rg = findTimeRange(rest);
+  if (rg) { start = rg.start; end = rg.end; rest = rg.rest; } else { const tm = findTime(rest); start = tm.time; rest = tm.rest; }
+  // 시간도 "부터" 날짜도 매일도 없으면 기간 말이 아닐 수 있다 ("일주일 동안 고민 중") → 다른 규칙이나 AI
+  if (!start && !/부터|에서/.test(t) && !PD_DAILY.test(t) && !wk) return null;
+  // 다른 날짜·시간이 또 있으면 여러 가지를 한 번에 말한 것 ("…운동하고 모레 5시에 치과") → 조각마다 따로
+  if (findDateExprs(rest).length || findTime(rest).time || /(?<=[가-힣])(하고|그리고)\s/.test(rest)) return null;
+  let title = rest
+    .replace(/(고정\s*)?(일정|스케줄|달력|캘린더)\s*(으로|에|로)?\s*(추가|넣어|등록|잡아|적어)\S*(\s*줘)?/g, ' ')
+    .replace(/(할\s*일에?\s*)?(추가해\s*줘?|넣어\s*줘?)|(잡아|넣어|적어|등록해|기록해)\s*(줘|주라|줄래|주세요|둬|놔)\s*[.!~]*$/g, ' ')
+    .replace(/(^|\s)(에는|에|엔|쯤|부터|까지|사이에?|동안|간|씩|그리고)(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  title = toTodoText(title)
+    .replace(/\s*(하려고|할려고|하려구|할\s*거니까|할\s*거라서|할\s*건데|할\s*껀데|할건데|할껀데|할\s*거야|할\s*꺼야|할\s*거임|할\s*예정이야|할\s*예정|할\s*계획이야|할\s*계획|할\s*거|할게|할래|하기로\s*했어|해야\s*해|해야\s*돼)\s*[.!~]*$/, '')
+    .replace(/\s*(갈|볼)\s*(거야|꺼야|거임|건데|껀데|거니까|래|게)\s*[.!~]*$/, (m0) => (/갈/.test(m0) ? ' 가기' : ' 보기'))
+    .replace(/\s*(하자|해|하기)$/, '')
+    .replace(/^(나|난|저|전|우리)\s+/, '')
+    .replace(/(을|를)$/, '')
+    .trim();
+  if (!title || title.length < 2 || /^\d/.test(title) || DATEISH.test(title)) return null;
+  const item = { type: 'date', title: title.slice(0, 60), date: from, endDate: to, start, end };
+  const time = start ? ` ${start}${end ? '~' + end : ''}` : ' 종일';
+  return answer('schedule', `${formatKo(from)}부터 ${formatKo(to)}까지 ${label} 매일${time} "${item.title}" 넣었습니다.${start ? ' 매일 시작 전에 알림이 갑니다.' : ''} 잘못 들어갔으면 ✕로 지우십시오.`, { schedules: [item] });
+}
+
 // ── 반복 고정 일정: "매주 월요일 9시 회의", "매일 아침 8시에 물 마시라고 알려 줘", "월수금마다 7시 운동", "평일 9시~6시 알바" ──
 const WD = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const WD_NAME = ['일', '월', '화', '수', '목', '금', '토'];
@@ -2062,6 +2264,10 @@ export function recurringIntent(text) {
     }
   }
   if (!days) return null;
+  // 시작 날짜: "내일부터 매일 3시 운동", "다음 주 월요일부터 평일 9시 알바" → 그날부터 (전에는 "내일부터"가 제목에 들어갔다)
+  let from = '';
+  const fd = findDateExprs(rest).find((d) => /^\s*(부터|에서)/.test(rest.slice(d.index + d.length)));
+  if (fd) { if (fd.date > todayStr()) from = fd.date; rest = removeSpans(rest, [fd]).replace(/(^|\s)(부터|에서)(?=\s|$)/, ' '); }
   // 시간: "9시", "9시부터 11시까지", "9시~6시", "아침 8시"
   let start = '', end = '';
   const range = /((?:오전|오후|아침|저녁|밤)?\s*\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)\s*(?:부터|~|-|에서)\s*((?:오전|오후|저녁|밤)?\s*\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)\s*(?:까지)?/.exec(rest);
@@ -2082,10 +2288,10 @@ export function recurringIntent(text) {
   title = title.replace(/(으라|라)고$/, '기').replace(/(있어|있음|있다|해|함|가|가요|해요)$/, '').trim();
   title = toTodoText(title).replace(/^(에|은|는)\s+/, '').trim();
   if (!title || title.length < 2 || /^\d/.test(title)) return null;
-  const item = { type: 'weekly', title: title.slice(0, 60), days, interval, anchor: todayStr(), start, end };
+  const item = { type: 'weekly', title: title.slice(0, 60), days, interval, anchor: from || todayStr(), start, end, ...(from ? { from } : {}) };
   const dayTxt = days.length === 7 ? '매일' : days.join() === '1,2,3,4,5' ? '평일' : days.join() === '0,6' ? '주말' : `${interval === 2 ? '격주' : '매주'} ${days.map((d) => WD_NAME[d]).join('·')}`;
   const timeTxt = start ? ` ${start}${end ? '~' + end : ''}` : '';
-  return answer('schedule', `${dayTxt}${timeTxt} "${item.title}" 고정 일정으로 기록했습니다.${start ? ' 시작 전에 알림이 갑니다.' : ''} 잘못 들어갔으면 ✕로 지우십시오.`, { schedules: [item] });
+  return answer('schedule', `${from ? formatKo(from) + '부터 ' : ''}${dayTxt}${timeTxt} "${item.title}" 고정 일정으로 기록했습니다.${start ? ' 시작 전에 알림이 갑니다.' : ''} 잘못 들어갔으면 ✕로 지우십시오.`, { schedules: [item] });
 }
 
 // ── 할 일 끝내기·지우기: "장보기 다 했어", "우산 챙기기 지워 줘" (지우기는 확인 카드) ──

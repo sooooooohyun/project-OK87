@@ -19,9 +19,9 @@ export function renderCalendar(container, { month, selectedDate, todos, schedule
 
   container.innerHTML = `
     <div class="cal-head">
-      <button class="cal-prev">◀</button>
+      <button class="cal-prev" type="button" title="지난달" aria-label="지난달"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
       <b>${year}년 ${m + 1}월</b>
-      <button class="cal-next">▶</button>
+      <button class="cal-next" type="button" title="다음 달" aria-label="다음 달"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
     <div class="cal-grid"></div>`;
   container.querySelector('.cal-prev').onclick = () => onMonth(toDateStr(new Date(year, m - 1, 1)));

@@ -44,6 +44,10 @@
     "https://api.mymemory.translated.net/*",
     "https://api.bigdatacloud.net/*",
     "https://api.bareun.ai/*",
+    "https://genius.com/*",
+    "https://api.genius.com/*",
+    "https://lrclib.net/*",
+    "https://itunes.apple.com/*",
     "https://gmail.googleapis.com/*",
     "https://oauth2.googleapis.com/*",
     "https://www.googleapis.com/*"

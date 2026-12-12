@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>Ok87 설정</title>
+  <link rel="stylesheet" href="../ui/ok87-ui.css">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { font-family: var(--ok-font); font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--bg); max-width: 600px; margin: 40px auto; padding: 0 20px; letter-spacing: -.005em; -webkit-font-smoothing: antialiased; }
+    h1 { font-size: 20px; font-weight: 650; letter-spacing: -.02em; margin: 0 0 4px; }
+    .lede { margin: 0 0 24px; color: var(--mute); }
+    h2 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 10px; }
+    h3 { font-size: 13px; font-weight: 600; margin: 18px 0 8px; }
+    section { margin-bottom: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+    section p { margin: 0 0 8px; }
+    input[type=password] { width: 100%; margin: 4px 0 8px; }
+    #user-name { width: 220px; margin: 2px 0 10px; }
+    .note { color: var(--mute); font-size: 12px; line-height: 1.55; }
+    .num { width: 4.5em; }
+    label { line-height: 2.1; }
+    button + button { margin-left: 4px; }
+    #city-results button { display: flex; margin: 4px 0; }
+    #city-name { width: 220px; }
+    /* AI 사용량: 얇은 막대 + 아래 글자 */
+    #usage-meter { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+    #usage-fill { height: 100%; width: 0; border-radius: 3px; background: var(--accent-text); transition: width .6s var(--ease), background .3s; }
+    #usage-fill.warn { background: var(--n-400); }
+    #usage-fill.full { background: var(--danger); }
+    #usage-text { display: block; margin: 8px 0 2px; font-size: 12.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+    details.fold > summary { cursor: pointer; list-style: none; color: var(--accent-text); font-size: 12px; font-weight: 550; }
+    details.fold > summary::before { content: '›'; display: inline-block; margin-right: 6px; transition: transform var(--dur) var(--ease); }
+    details.fold[open] > summary::before { transform: rotate(90deg); }
+    /* 패널 안에서 열 때: 칸마다 서랍처럼 접었다 편다 */
+    body.embed { margin: 0; padding: 12px; font-size: 13px; max-width: none; }
+    body.embed h1, body.embed .lede { display: none; }
+    body.embed details.drawer { border: 1px solid var(--line); border-radius: var(--r-lg); margin-bottom: 8px; background: var(--surface); overflow: hidden; }
+    body.embed details.drawer > summary { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; padding: 12px 12px 12px 14px; }
+    body.embed details.drawer > summary:hover { background: var(--surface-2); }
+    body.embed details.drawer[open] > summary { border-bottom: 1px solid var(--line); }
+    body.embed details.drawer > section { margin: 0; padding: 12px 14px 14px; border: none; border-radius: 0; background: none; }
+    body.embed details.drawer h2 { display: none; }
+    .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--hover); margin: 0 0 10px; }
+    .theme-seg button { min-height: 30px; border: none !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; margin: 0 !important; }
+    .theme-seg button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .size-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--hover); margin: 2px 0 12px; }
+    .size-seg button { min-height: 30px; border: none !important; background: transparent !important; color: var(--mute) !important; border-radius: var(--r-sm) !important; margin: 0 !important; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+    .size-seg button.on { background: var(--surface) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(23, 34, 56, .06); }
+    .theme-seg button.on { background: var(--surface) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--line-2), 0 1px 2px rgba(23, 34, 56, .06); }
+    /* 블루라이트 차단: 스위치 + 세기 막대(차가운 흰색 → 따뜻한 색) + 예약 */
+    .bl { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .bl-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+    .bl-title svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--accent-text); transition: color 400ms var(--ease); }
+    .bl.on .bl-title svg { color: #d0731f; }
+    .bl-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
+    .bl-k { color: var(--mute); font-size: 12px; flex: none; }
+    #bl-level-v { min-width: 3.2em; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+    #bl-level { flex: 1; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 999px; margin: 0; cursor: pointer;
+      background: linear-gradient(90deg, #e8eefb 0%, #ffd9b0 55%, #ffab5e 100%); box-shadow: inset 0 0 0 1px rgba(23, 34, 56, .08); }
+    #bl-level::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid var(--accent, #3b5287);
+      box-shadow: 0 1px 3px rgba(16, 26, 52, .25); transition: transform 260ms var(--spring-pop, cubic-bezier(.34, 1.56, .64, 1)); }
+    #bl-level:active::-webkit-slider-thumb { transform: scale(1.18); }
+    #bl-level:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 4px; }
+    .bl-preview { position: relative; height: 34px; border-radius: 10px; overflow: hidden; margin: 0 0 8px; border: 1px solid var(--line);
+      background: linear-gradient(90deg, #ffffff 0 34%, #3b5287 34% 67%, #172238 67%); }
+    .bl-preview i { position: absolute; inset: 0; background: rgb(255, 146, 48); mix-blend-mode: multiply; opacity: var(--a, .32); transition: opacity 500ms var(--ease); }
+    .bl-preview span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 11.5px; font-weight: 600; color: #172238; }
+    .bl-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; line-height: 1.6; }
+    .bl-auto input[type=time] { width: 9em; }
+    .bl-auto.off input[type=time] { opacity: .45; }
+    #bl-state { margin: 6px 0 0; min-height: 1.5em; transition: color 300ms var(--ease); }
+    .bl.on #bl-state { color: #b4581b; }
+    /* 크롬 알림: 큰 스위치 + 미리보기 카드 */
+    .nt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .nt-head .note { margin: 0; }
+    .nt-switch { position: relative; flex: none; width: 40px; height: 24px; }
+    .nt-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+    .nt-switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--n-300, #c5cbd8); transition: background 220ms var(--ease); }
+    .nt-switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(16, 26, 52, .25); transition: transform 320ms var(--spring-pop, cubic-bezier(.34, 1.56, .64, 1)); }
+    .nt-switch input:checked + span { background: var(--accent, #1e3060); }
+    .nt-switch input:checked + span::after { transform: translateX(16px); }
+    .nt-switch input:focus-visible + span { outline: 2px solid var(--accent-text, #3b5287); outline-offset: 2px; }
+    .nt-kinds { transition: opacity 220ms var(--ease); }
+    .nt-kinds.off { opacity: .4; pointer-events: none; }
+    .nt-toast { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-2, #f6f7fb); border: 1px solid var(--line); box-shadow: 0 6px 20px -12px rgba(16, 26, 52, .35); }
+    .nt-toast img { width: 36px; height: 36px; border-radius: 9px; flex: none; }
+    .nt-toast b { display: block; font-size: 12.5px; font-weight: 650; color: var(--ink); }
+    .nt-toast span { display: block; font-size: 12px; color: var(--mute); }
+    .nt-toast small { display: block; margin-top: 2px; font-size: 11px; color: var(--mute); opacity: .8; }
+    .nt-toast.pop { animation: nt-pop 520ms var(--spring-pop, cubic-bezier(.34, 1.56, .64, 1)) both; }
+    @keyframes nt-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+    #notify-status:empty { display: none; }
+    /* 기상청 날씨: 위치 칸 아래 얇은 구분선 + 상태 알약 */
+    .kma { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .kma-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .kma-head h3 { margin: 0; }
+    .kma-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--mute); background: var(--hover); transition: background 220ms var(--ease), color 220ms var(--ease); }
+    .kma-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }
+    .kma-pill.on { color: #fff; background: var(--accent, #1e3060); }
+    .kma-pill.on::before { background: #9fc0ff; opacity: 1; animation: kma-beat 2.4s ease-in-out infinite; }
+    .kma-pill.wait { color: var(--accent-text, #3b5287); background: var(--surface-2, #eef1f8); box-shadow: inset 0 0 0 1px var(--line-2); }
+    @keyframes kma-beat { 50% { transform: scale(.6); opacity: .5; } }
+    #kma-result:empty, #kma-status:empty, #genius-result:empty { display: none; }
+    /* 구글 계정 동기화 카드 */
+    .sy-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .sy-badge { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent); color: var(--on-accent); }
+    .sy-badge svg { width: 20px; height: 20px; }
+    .sy-head b { display: block; font-size: 13.5px; font-weight: 650; color: var(--ink); letter-spacing: -.01em; }
+    .sy-head .note { margin: 0; }
+    .sy-head .kma-pill { margin-left: auto; flex: none; }
+    .kma-pill.warn { color: var(--danger); background: var(--danger-soft); }
+    .sy-body { animation: sy-in 360ms var(--spring) both; }
+    @keyframes sy-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .sy-cid { display: block; margin: 0 0 10px; }
+    .sy-cid span { display: block; font-size: 12px; color: var(--mute); line-height: 1.6; }
+    .sy-cid input { width: 100%; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; }
+    .sy-go { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+    .sy-go svg, .sy-now svg { width: 16px; height: 16px; }
+    .sy-steps { margin: 10px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; line-height: 1.75; }
+    .sy-steps li { margin-bottom: 4px; }
+    .sy-uri { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 4px; padding: 4px 8px !important; min-height: 0 !important; border-radius: var(--r-sm) !important; background: var(--surface-2) !important; border: 1px solid var(--line-2) !important; color: var(--ink) !important; cursor: copy; }
+    .sy-uri code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sy-uri.done { border-color: var(--accent) !important; }
+    .sy-acct { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); }
+    .sy-avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; font-size: 13px; box-shadow: inset 0 0 0 1px var(--line-2); }
+    .sy-acct-t { min-width: 0; flex: 1; }
+    .sy-acct-t b { display: block; font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sy-acct-t span { display: block; font-size: 11.5px; color: var(--mute); }
+    .sy-acct-t span.bad { color: var(--danger); }
+    .sy-now { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; }
+    .sy-now.spin svg { animation: sy-spin 900ms linear infinite; }
+    @keyframes sy-spin { to { transform: rotate(360deg); } }
+    .sy-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+    .sy-row:last-of-type { border-bottom: none; }
+    .sy-row b { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+    .sy-row .note { margin: 0; }
+    .sy-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+    .sy-choice { display: grid; gap: 6px; margin: 4px 0 10px; }
+    .sy-choice button { display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 10px 12px !important; min-height: 0 !important; border-radius: var(--r-md) !important; border: 1px solid var(--line-2) !important; background: var(--surface) !important; color: var(--ink) !important; transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease); }
+    .sy-choice button:hover { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
+    .sy-choice button:active { transform: scale(.985); }
+    .sy-choice button i { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--line-2); }
+    .sy-choice button.rec i { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .sy-choice b { display: block; font-size: 12.5px; font-weight: 650; }
+    .sy-choice span { display: block; font-size: 11.5px; color: var(--mute); line-height: 1.5; }
+    .sy-hint { margin: 8px 0 0 !important; text-align: center; }
+    .sy-dev { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); border: 1px dashed var(--line-2); }
+    .sy-dev > b { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; color: var(--ink); margin-bottom: 2px; }
+    .sy-dev > b svg { color: var(--accent-text); }
+    .sy-steps code { font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--hover); }
+    #sync-msg:empty { display: none; }
+    #sync-msg { margin: 8px 0 0; font-size: 12px; color: var(--mute); }
+    #sync-msg.bad { color: var(--danger); }
+  </style>
+  <link rel="stylesheet" href="../ui/dark.css">
+  <link rel="stylesheet" href="../ui/system.css">
+</head>
+<body>
+  <h1>Ok87 설정</h1>
+  <p class="lede">키, 테마, 캐릭터, 알림을 여기서 바꿔요.</p>
+
+  <section>
+    <h2>Gemini API 키</h2>
+    <p class="note">
+      <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com</a>에 로그인 →
+      "API 키 만들기"를 누르고 키를 복사해서 아래에 붙여 넣으세요.
+    </p>
+    <p id="key-status" class="note"></p>
+    <input id="api-key" type="password" placeholder="키 붙여 넣기">
+    <button id="btn-save-key">저장 및 테스트</button>
+    <button id="btn-delete-key">키 삭제</button>
+    <p id="key-result"></p>
+    <p class="note">키는 내 브라우저에만 저장되고, 대화할 때 내 토큰이 사용됩니다.</p>
+
+    <h3>오늘 AI 사용량</h3>
+    <span id="usage-text"></span>
+    <div id="usage-meter"><div id="usage-fill"></div></div>
+    <p id="usage-detail" class="note"></p>
+    <p id="usage-range" class="note"></p>
+    <details class="fold">
+      <summary class="note">사용량은 어떻게 세나요?</summary>
+      <p class="note">Gemini가 답할 때마다 이번에 쓴 토큰 수를 같이 알려 줘요. Ok87이 그 값과 요청 횟수를 더해서 내 브라우저에 저장해요.
+        그래서 Ok87에서 쓴 양은 거의 정확하지만, 같은 키를 다른 곳(다른 앱, AI Studio 등)에서 쓴 양은 안 잡혀요.</p>
+      <p class="note">구글 AI Studio 사용량 화면과 같은 기준으로 세요. "오늘"은 구글처럼 미국 서부 시간 자정(한국 오후 5시, 여름엔 4시)에 0으로 돌아가요.
+        실패한 요청(400·429·503·시간 초과)도 구글이 세니까 같이 세고, 출력 토큰에는 AI가 생각하는 데 쓴 토큰도 들어가요.</p>
+      <p class="note">하루 한도는 직접 정하지 않아도 돼요. 구글이 "한도 넘었어요"(429)라고 답할 때 진짜 한도를 같이 알려 주는데, 그 값을 기억해서 자동으로 써요. 그 전까지는 추정값을 보여 줘요.</p>
+      <p class="note">이 기능이 생기기 전에 쓴 양이나, 같은 키를 다른 곳(AI Studio 등)에서 쓴 양은 안 잡혀요. 정확한 값은 <a href="https://aistudio.google.com/" target="_blank">AI Studio</a>에서 볼 수 있어요.</p>
+    </details>
+  </section>
+
+  <section id="sync">
+    <h2>구글 계정 동기화</h2>
+    <div class="sy-head">
+      <span class="sy-badge" id="sync-badge"></span>
+      <div>
+        <b>여러 컴퓨터에서 같은 Ok87</b>
+        <p class="note">할 일·일정·메모·설정을 내 구글 드라이브 숨김 폴더에 저장해요. 서버 없이 내 계정에만 있어요.</p>
+      </div>
+      <span class="kma-pill" id="sync-pill">꺼짐</span>
+    </div>
+    <div id="sync-body"></div>
+    <p id="sync-msg" role="status"></p>
+  </section>
+
+  <section id="theme">
+    <h2>화면 테마</h2>
+    <div class="theme-seg" role="radiogroup">
+      <button type="button" data-t="light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>밝게</button>
+      <button type="button" data-t="dark"><svg viewBox="0 0 24 24"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></svg>어둡게</button>
+      <button type="button" data-t="auto"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></svg>자동</button>
+    </div>
+    <label class="theme-page"><input id="page-dark" type="checkbox"> 웹페이지도 모두 어둡게 (사진·영상은 그대로)</label>
+    <div class="bl" id="bluelight">
+      <div class="nt-head">
+        <div>
+          <b class="bl-title"><svg viewBox="0 0 24 24"><path d="M12 2.8v2.4M4.9 6.4l1.6 1.6M19.1 6.4l-1.6 1.6M2.8 15h18.4"/><path d="M7 15a5 5 0 0 1 10 0"/><path d="M6.5 19h11M9.5 22h5"/></svg>블루라이트 차단</b>
+          <p class="note">화면에 따뜻한 색을 살짝 씌워 밤에 눈이 덜 피곤해요. 웹페이지와 Ok87 화면(긴 글·마인드맵 포함) 전부에 적용돼요.</p>
+        </div>
+        <label class="nt-switch" title="블루라이트 차단 켜기"><input id="bl-on" type="checkbox"><span></span></label>
+      </div>
+      <div class="bl-row">
+        <span class="bl-k">세기</span>
+        <input id="bl-level" type="range" min="5" max="90" step="1" aria-label="블루라이트 차단 세기">
+        <output id="bl-level-v">40%</output>
+      </div>
+      <div class="bl-preview" aria-hidden="true"><i></i><span>미리 보기</span></div>
+      <label class="bl-auto"><input id="bl-auto" type="checkbox"> 매일 <input id="bl-from" type="time"> 부터 <input id="bl-to" type="time"> 까지 저절로 켜기</label>
+      <p id="bl-state" class="note"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>캐릭터</h2>
+    <p class="note">OK87이 부를 이름이에요. 비워 두면 크롬에 로그인한 계정 이름으로 불러요.</p>
+    <input id="user-name" type="text" maxlength="20" placeholder="예: 민지" autocomplete="off">
+    <p class="note">캐릭터 크기 (바꾸면 새로 여는 페이지부터 적용돼요)</p>
+    <div class="size-seg" role="radiogroup" aria-label="캐릭터 크기">
+      <button type="button" data-size="96">작게</button>
+      <button type="button" data-size="128">보통</button>
+      <button type="button" data-size="160">크게</button>
+      <button type="button" data-size="192">아주 크게</button>
+    </div>
+    <label><input id="shimeji-enabled" type="checkbox"> 페이지 위에 캐릭터 표시</label><br>
+    <label><input id="fab-enabled" type="checkbox"> 페이지 위에 시메지 명령 버튼(동그란 버튼) 표시</label><br>
+    <label><input id="focus-block" type="checkbox"> 포모도로 집중 시간에 유튜브·인스타 같은 딴짓 사이트 막기</label>
+  </section>
+
+  <section>
+    <h2>패널에 늘 띄워 둘 기능</h2>
+    <p class="note">체크한 기능은 카드로 늘 보여요. 체크하지 않아도 대화에서 부르면 쓸 수 있어요.</p>
+    <div id="module-list"></div>
+  </section>
+
+  <section id="location">
+    <h2>위치 (날씨)</h2>
+    <p id="location-status" class="note"></p>
+    <p><button id="btn-browser-location">내 컴퓨터 위치 쓰기</button></p>
+    <p class="note">자동 감지는 IP로 추정해서 통신사 위치가 잡힐 수 있어요. 다르면 위 버튼을 누르거나 도시로 찾아 주세요.</p>
+    <input id="city-name" type="text" placeholder="도시 이름">
+    <button id="btn-search-city">찾기</button>
+    <button id="btn-auto-location">자동 감지로 돌아가기</button>
+    <div id="city-results"></div>
+
+    <div class="kma">
+      <div class="kma-head">
+        <h3>기상청 날씨</h3>
+        <span id="kma-pill" class="kma-pill">확인 중</span>
+      </div>
+      <p class="note">한국 안에서는 기상청 단기예보로 더 정확하게 보여 줘요. 키가 없거나 기상청이 안 될 땐 Open-Meteo로 저절로 바뀌어요.
+        키는 <a href="https://www.data.go.kr/data/15084084/openapi.do" target="_blank">공공데이터포털</a> "기상청_단기예보 조회서비스" 활용신청 → 일반 인증키(Decoding)를 붙여 넣으세요.</p>
+      <p id="kma-status" class="note"></p>
+      <input id="kma-key" type="password" placeholder="서비스키 붙여 넣기" autocomplete="off">
+      <button id="btn-save-kma">저장 및 테스트</button>
+      <button id="btn-delete-kma">키 삭제</button>
+      <p id="kma-result" class="note"></p>
+    </div>
+  </section>
+
+  <section id="song">
+    <h2>노래 찾기</h2>
+    <p class="note">가사로 노래를 찾을 때 키 없이도 Genius 가사 검색과 LRCLIB을 써요. 못 찾으면 그때만 Gemini에게 물어요.
+      Genius 키를 넣으면 공식 검색도 같이 써요. <a href="https://genius.com/api-clients" target="_blank">genius.com/api-clients</a>에서 앱을 만들고 "Generate Access Token"으로 받은 값을 붙여 넣으세요.</p>
+    <p id="genius-status" class="note"></p>
+    <input id="genius-key" type="password" placeholder="Access Token 붙여 넣기" autocomplete="off">
+    <button id="btn-save-genius">저장 및 테스트</button>
+    <button id="btn-delete-genius">키 삭제</button>
+    <p id="genius-result" class="note"></p>
+  </section>
+
+  <section>
+    <h2>Ok87이 먼저 말 걸기</h2>
+    <label><input id="trg-morning-on" type="checkbox"> 아침에 오늘 할 일 묻기</label>
+    <input id="trg-morning-time" type="time"> 이후 처음 사용할 때 (낮 12시 전까지)<br>
+    <label><input id="trg-before-on" type="checkbox"> 일정·시간 있는 할 일 시작 전 알림</label>
+    <input id="trg-before-min" type="number" min="5" max="180" class="num"> 분 전<br>
+    <label><input id="trg-limit-on" type="checkbox"> 사이트 사용 시간이 거의 다 되면 알림</label>
+    <input id="trg-limit-pct" type="number" min="50" max="99" class="num"> % 썼을 때<br>
+    <label><input id="trg-evening-on" type="checkbox"> 저녁에 하루 마무리 리포트와 내일 준비 묻기</label>
+    <input id="trg-evening-time" type="time"> 이후<br>
+    <label><input id="trg-rest-on" type="checkbox"> 오래 앉아 있으면 휴식 권유</label>
+    <input id="trg-rest-min" type="number" min="20" max="180" class="num"> 분 동안 쉬지 않았을 때<br>
+    <label><input id="trg-water-on" type="checkbox"> 물 마시기 알림</label>
+    <input id="trg-water-min" type="number" min="15" max="240" class="num"> 분 쓸 때마다 (포모도로 집중 중엔 끝나고 알려요)
+    <p class="note">말을 걸면 페이지 위 캐릭터에 말풍선이 뜨고, 툴바 아이콘에 빨간 ! 가 생겨요.
+      패널이 열려 있으면 패널 대사로 바로 보여 주고 ! 는 지워져요.</p>
+    <button id="btn-test-speech">말 걸기 테스트</button>
+  </section>
+
+  <section id="notify">
+    <h2>크롬 알림</h2>
+    <div class="nt-head">
+      <p class="note">Ok87 창을 안 보고 있어도 윈도우 오른쪽 아래에 알림으로 알려 줘요.</p>
+      <label class="nt-switch" title="크롬 알림 켜기/끄기"><input id="notify-on" type="checkbox" aria-label="크롬 알림 켜기"><span></span></label>
+    </div>
+    <div id="notify-kinds" class="nt-kinds">
+      <label><input id="notify-schedule" type="checkbox"> 일정·시간 있는 할 일 시작 전 (위 "먼저 말 걸기"의 분 설정을 따라요)</label><br>
+      <label><input id="notify-timer" type="checkbox"> 타이머 끝났을 때 ("한 번 더" 버튼)</label><br>
+      <label><input id="notify-pomodoro" type="checkbox"> 포모도로 집중·휴식 끝났을 때</label>
+    </div>
+    <div id="notify-preview" class="nt-toast" aria-hidden="true">
+      <img src="../assets/notify.png" alt="">
+      <div><b>[알림] 10분 후 일정</b><span>14:00 팀 회의. 준비하십시오.</span><small>OK87</small></div>
+    </div>
+    <button id="btn-test-notify">알림 테스트</button>
+    <p id="notify-status" class="note"></p>
+    <p class="note">알림이 안 뜨면 윈도우 설정 › 시스템 › 알림에서 Google Chrome이 켜져 있는지, 방해 금지 모드가 꺼져 있는지 확인해 주세요.</p>
+  </section>
+
+  <section id="patterns">
+    <h2>사용 패턴</h2>
+    <p class="note">자주 쓰는 기능, 쓰는 시간대, 많이 가는 사이트, 집중한 시간을 이 컴퓨터에만 저장해요. 비서에게는 "보통 밤 9시쯤 공부" 같은 요약만 알려 줘요.</p>
+    <label><input id="pattern-learn" type="checkbox"> 사용 패턴 기억하기</label><br>
+    <label><input id="pattern-tips" type="checkbox"> 패턴에 맞춰 가끔 먼저 제안하기 (하루 한 번까지)</label>
+    <p id="pattern-status" class="note"></p>
+    <button id="btn-pattern-clear">기록 지우기</button>
+  </section>
+
+  <section id="memory">
+    <h2>AI 기억</h2>
+    <div class="nt-head">
+      <p class="note">"나 매운 거 싫어해"처럼 오래 갈 사실만 AI가 골라 짧게 기억하고, 다음 대화에 참고해요.</p>
+      <label class="nt-switch" title="AI 기억 켜기/끄기"><input id="mem-on" type="checkbox" aria-label="AI 기억 켜기"><span></span></label>
+    </div>
+    <div class="mem-meter" id="mem-meter"><i></i><span id="mem-count"></span></div>
+    <div id="mem-list"></div>
+    <form class="mem-add" id="mem-add"><input id="mem-input" type="text" maxlength="24" placeholder="직접 추가 (예: 견과류 알레르기)" autocomplete="off"><button type="submit">추가</button></form>
+    <button id="btn-mem-clear">모두 지우기</button>
+  </section>
+
+  <section>
+    <h2>AI 전송 동의</h2>
+    <p class="note">체크한 기능만 내용을 Gemini로 보내요. 처음 쓸 때 한 번 물어보고, 여기서 언제든 끌 수 있어요.</p>
+    <label><input id="consent-page" type="checkbox"> 현재 페이지 요약에 페이지 글 보내기</label>
+    <br><label><input id="consent-tabs" type="checkbox"> 탭 정리에 탭 제목·주소 보내기</label>
+    <br><label><input id="consent-bookmarks" type="checkbox"> 북마크 정리에 북마크 제목·주소 보내기</label>
+  </section>
+
+  <section>
+    <h2>단축키</h2>
+    <p class="note">기본 단축키는 <b>Alt + Shift + O</b> (패널 열기)예요.</p>
+    <button id="btn-shortcuts">단축키 바꾸러 가기</button>
+  </section>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

@@ -120,7 +120,7 @@ async function renderNow() {
   const details = document.createElement('details');
   details.open = open;
   details.ontoggle = () => { open = details.open; };
-  details.innerHTML = `<summary><b>일정 (반복·여러 날) (${schedules.length})</b></summary>`;
+  details.innerHTML = `<summary><b>일정 (${schedules.length})</b></summary>`;
   const list = document.createElement('ul');
   list.className = 'todo-list';
   if (!schedules.length) list.innerHTML = '<li class="empty">고정 일정이 없어요.</li>';

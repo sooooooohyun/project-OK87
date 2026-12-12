@@ -17,6 +17,15 @@ export const SHIMEJI = {
   // 그림 속 캐릭터가 바라보는 방향 ('left' 또는 'right').
   // 걷는 방향과 반대로 보이면 이 값만 바꾸면 된다.
   facing: 'left',
+  // 잡힌 지점: 매달린 그림(drag·dizzy)에서 손에 잡히는 곳(코트 등 윗부분)을 그림 크기 비율로 적는다.
+  // 왼쪽을 보는 원래 그림 기준. 오른쪽으로 뒤집히면 코드가 x를 알아서 반대로 바꾼다.
+  grab: { x: 0.615, y: 0.345 },
+  // footY: 그림마다 땅을 딛는 발 높이가 달라서(서 있기 506px, 걷기 495px, 중간 동작 490px / 512px 기준)
+  // 걷는 동안 발이 붕 뜨거나 위아래로 튀어 보인다 → 그 그림을 크기의 몇 %만큼 아래로 내려 발바닥을 맞춘다
+  footY: {
+    'walk.1.webp': 11 / 512, 'walk.2.webp': 11 / 512,
+    'walkmid.1.webp': 16 / 512, 'walkmid.2.webp': 16 / 512
+  },
   // sinkY: 그 상태일 때 그림을 크기의 몇 %만큼 아래로 내릴지 (앉은 그림이 떠 보이지 않게. 0.08 = 8%)
   states: {
     // 서 있기: 눈 뜨고 3초 → 눈 감고 0.15초 (눈 깜빡임)
@@ -26,14 +35,13 @@ export const SHIMEJI = {
         ['idle.2.webp', 150]
       ]
     },
-    // 걷기: 서 있음(idle) → 중간 동작(walkmid) → 한 발 내딛음(walk) → 중간 동작 순서로 반복한다.
-    // 마지막 한 바퀴는 눈 감은 그림(.2)이라 걷다가 가끔 눈을 깜빡인다.
+    // 걷기: 한 발 내딛음(walk) ↔ 중간 동작(walkmid)을 번갈아 보여 준다. 옆모습 두 장이라 번갈아 보이면 양발이 교대로 나가는 것처럼 보인다.
+    // (정면 그림 idle을 끼우면 다리가 정면↔옆으로 튀어서 뺐다.) 마지막 한 바퀴는 눈 감은 그림(.2)이라 걷다가 가끔 눈을 깜빡인다.
     walk: {
       frames: [
-        ['idle.1.webp', 200], ['walkmid.1.webp', 200], ['walk.1.webp', 200], ['walkmid.1.webp', 200],
-        ['idle.1.webp', 200], ['walkmid.1.webp', 200], ['walk.1.webp', 200], ['walkmid.1.webp', 200],
-        ['idle.1.webp', 200], ['walkmid.1.webp', 200], ['walk.1.webp', 200], ['walkmid.1.webp', 200],
-        ['idle.2.webp', 200], ['walkmid.2.webp', 200], ['walk.2.webp', 200], ['walkmid.2.webp', 200]
+        ['walk.1.webp', 220], ['walkmid.1.webp', 220], ['walk.1.webp', 220], ['walkmid.1.webp', 220],
+        ['walk.1.webp', 220], ['walkmid.1.webp', 220], ['walk.1.webp', 220], ['walkmid.1.webp', 220],
+        ['walk.2.webp', 220], ['walkmid.2.webp', 220]
       ]
     },
     // 마우스로 잡혀 들렸을 때: 매달린 채 눈 뜨고 3초 → 눈 감고 0.15초 (drag.1 눈뜸, drag.2 눈감음)

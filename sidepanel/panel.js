@@ -12,6 +12,8 @@ import { featureFromWord } from '../config/slash-commands.js';
 import { SLASH_COMMANDS } from '../config/slash-commands.js';
 import { BOARD_GROUPS } from '../config/features.js';
 import '../ui/theme.js'; // 밝은/어두운 테마
+import { undoMemory } from '../background/user-memory.js';
+import { showSong, restoreSong } from './song-card.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -123,6 +125,7 @@ function say(text, { talking = true, reason = '', note = '' } = {}) {
   setThinking(false);
   $('speech').textContent = text;
   $('speech-choices').innerHTML = '';
+  $('speech-mem')?.remove();
   const extra = reason ? `원인: ${reason}` : note;
   $('speech-reason').hidden = !extra;
   $('speech-reason').textContent = extra;
@@ -131,21 +134,51 @@ function say(text, { talking = true, reason = '', note = '' } = {}) {
 }
 
 // ---- 생각 말풍선: AI에게 물어보는 동안만 (서비스 워커가 session 'aiThinking'을 켜고 끈다) ----
-function setThinking(on) {
+// word: Gemini에 물어보는 중이면 "음..", 내 컴퓨터(규칙·분류 모델·무료 검색)에서 처리 중이면 "흐음.."
+function setThinking(on, word = '음..') {
   const box = $('speech-box');
+  if (on && box.classList.contains('thinking')) { const tt = box.querySelector('.think-text'); if (tt) tt.textContent = word; return; }
   if (box.classList.contains('thinking') === on) return;
   box.classList.toggle('thinking', on);
   if (logOpen) showTyping(on);
   if (on) {
-    $('speech').innerHTML = '<span class="think-dots"><i></i><i></i><i></i></span><span class="think-text">음…</span>';
+    $('speech').innerHTML = '<span class="think-dots"><i></i><i></i><i></i></span><span class="think-text">' + word + '</span>';
     $('speech-choices').innerHTML = '';
     $('speech-reason').hidden = true;
+    $('speech-mem')?.remove();
   }
+}
+
+// ---- "기억해 둘게요" 칩: AI가 사용자에 대한 사실을 기억하거나 지웠을 때 말풍선 아래에 붙는다 ----
+// mem = { added: [{id,text}], removed: [{id,text,at}] } (background/user-memory.js applyMemory 결과)
+function showMemory(mem) {
+  $('speech-mem')?.remove();
+  if (!mem || !(mem.added?.length || mem.removed?.length)) return;
+  const fresh = mem.added?.length ? mem.added : mem.removed;
+  const label = !mem.added?.length ? '잊었어요' : mem.removed?.length ? '기억을 고쳤어요' : '기억해 둘게요';
+  const el = document.createElement('div');
+  el.id = 'speech-mem';
+  el.className = `mem-chip${mem.added?.length ? '' : ' forgot'}`;
+  el.innerHTML = `<span class="mem-ic">${iconSvg('bookmarks', 13, 2)}</span>
+    <span class="mem-body"><b>${label}</b><span class="mem-t">${esc(fresh.map((m) => m.text).join(' · '))}</span></span>
+    <button type="button" class="mem-btn mem-undo">취소</button>
+    <button type="button" class="mem-btn mem-open" title="기억 목록 보기" aria-label="기억 목록 보기"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg></button>`;
+  el.addEventListener('click', (e) => e.stopPropagation()); // 말풍선 클릭(지난 대화 열기)으로 번지지 않게
+  el.querySelector('.mem-undo').onclick = async () => {
+    await undoMemory(mem).catch(() => {});
+    el.classList.add('done');
+    el.querySelector('.mem-body').innerHTML = '<b>취소했어요</b><span class="mem-t">기억을 원래대로 돌렸어요</span>';
+    el.querySelectorAll('.mem-btn').forEach((b) => b.remove());
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 200); }, 1400);
+  };
+  el.querySelector(".mem-open").onclick = () => showSettings(true, 'memory');
+  $('speech-reason').after(el);
 }
 chrome.storage.onChanged.addListener((c, area) => {
   if (area !== 'session' && area !== 'local') return;
   if (!c.aiThinking) return;
-  setThinking(Boolean(c.aiThinking.newValue));
+  if (c.aiThinking.newValue) setThinking(true, '음..'); // Gemini를 실제로 부르는 순간부터
+  else if (!pendingLocalThink) setThinking(false);
 });
 
 // ---- 대화 기록 (chrome.storage.local 'chatLog') ----
@@ -243,6 +276,32 @@ async function setLogOpen(open) {
   }
 }
 $('speech-box').addEventListener('click', () => setLogOpen(true));
+
+// ---- 초상화 접기 / 펼치기 ('portraitFolded'에 기억) ----
+// 접으면 그림이 살짝 줄며 흐려진 채 위로 말려 들어가고, 손잡이에 작은 얼굴이 동그랗게 남는다
+function applyPortraitFold(folded, { animate = true } = {}) {
+  const ch = $('character');
+  const btn = $('btn-portrait');
+  if (!animate) ch.classList.add('pf-instant');
+  if (folded) btn.querySelector('.pf-av').innerHTML = avatarHTML();
+  ch.classList.toggle('folded', folded);
+  btn.setAttribute('aria-expanded', String(!folded));
+  btn.title = folded ? '초상화 펼치기' : '초상화 접기';
+  btn.setAttribute('aria-label', btn.title);
+  if (!animate) requestAnimationFrame(() => requestAnimationFrame(() => ch.classList.remove('pf-instant')));
+}
+$('btn-portrait').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (logOpen) return;
+  const folded = !$('character').classList.contains('folded');
+  applyPortraitFold(folded);
+  await chrome.storage.local.set({ portraitFolded: folded });
+});
+chrome.storage.local.get('portraitFolded').then(({ portraitFolded }) => applyPortraitFold(Boolean(portraitFolded), { animate: false }));
+// 접힌 손잡이의 작은 얼굴은 그림이 바뀌면(날씨 옷 등) 따라 바뀐다
+['layer-body', 'layer-face'].forEach((id) => $(id).addEventListener('load', () => {
+  if ($('character').classList.contains('folded')) $('btn-portrait').querySelector('.pf-av').innerHTML = avatarHTML();
+}));
 // 펼친 대화창은 아무 데나 누르면 접힌다 (버튼·링크 누르기, 글자 드래그로 고르기는 빼고)
 $('chat-log').addEventListener('click', (e) => {
   if (e.target.closest('button, a, input, textarea, .dm-head')) return;
@@ -1035,6 +1094,7 @@ $('user-input').addEventListener('keydown', (e) => {
 // 명령 모드에서도 맨 앞에 ?를 붙이면 그 한 번만 대화로. 대화 모드에서도 / 명령어는 명령으로 처리한다
 const ASK_ONCE = /^[?？]\s*/;
 const MODE_PLACEHOLDER = { cmd: '메시지 보내기…', talk: 'AI에게 물어보기…' };
+let pendingLocalThink = false; // 보낸 말의 답을 기다리는 중 (이때 Gemini가 끝나도 "흐음.." 말풍선은 답이 올 때까지 둔다)
 let chatMode = 'cmd';
 function applyChatMode(mode, { announce = false } = {}) {
   chatMode = mode === 'talk' ? 'talk' : 'cmd';
@@ -1087,16 +1147,24 @@ $('input-area').addEventListener('submit', async (e) => {
   if (!send) return;
   await addLog('user', text);
   let res;
+  // 답이 0.3초 안에 오면 아무것도 안 띄우고, 더 걸리면 먼저 "흐음.." (Gemini를 실제로 부르면 "음.."으로 바뀐다)
+  pendingLocalThink = true;
+  const thinkTimer = setTimeout(() => { if (pendingLocalThink) setThinking(true, '흐음..'); }, 300);
   try {
     res = await chrome.runtime.sendMessage({ type: talk ? 'TALK' : 'CHAT', text: send });
   } catch (err) {
     res = { ok: false, reason: `확장 프로그램 내부 오류 (${err.message})` };
   }
+  pendingLocalThink = false;
+  clearTimeout(thinkTimer);
+  setThinking(false);
   if (res?.ok && res.data.panel === 'summarize') { summarizeNow(); return; } // /요약, "이 페이지 요약해줘" → 요약 카드
   if (res?.ok) {
     // 답이 비어 오면(드물게 AI가 빈 답을 줄 때) 그냥 넘어가지 않고 다시 물어본다
     if (!String(res.data.reply || '').trim()) res.data.reply = '…입력 해석 불가. 조금 더 구체적으로 말씀하십시오.';
     say(res.data.reply, { note: res.local && !talk ? '이 정도는 간단.' : '' });
+    showMemory(res.data.memory);
+    if (res.data.song) { await showSong($('song-card'), res.data.song); $('content').scrollTo({ top: 0, behavior: 'smooth' }); } // 가사로 노래 찾기 → 위쪽 카드
     if (Array.isArray(res.data.choices) && res.data.choices.length) showChoices(res.data.choices); // 예: 준비물 만들까요?
     await addLog('bot', res.data.reply);
     // 대화 모드의 긴 답은 말풍선(4줄)에 다 안 들어가니 메신저 창을 펼쳐 전부 보여 준다
@@ -1130,6 +1198,7 @@ async function init() {
   say(settings.apiKey ? FALLBACK_LINES.greeting : FALLBACK_LINES.noKey, { talking: false });
   renderModules(settings);
   await showPending();
+  applyFabPending(); // 패널이 닫혀 있을 때 동그라미 버튼으로 부탁한 것
   // 지난 할 일·일정이 있으면 하루 한 번 정리할지 물어보기
   const res = await chrome.runtime.sendMessage({ type: 'PAST_SUMMARY' }).catch(() => null);
   if (res?.past) {
@@ -1259,6 +1328,21 @@ async function showPending() {
   await addLog('bot', pendingMessage.text);
   chrome.runtime.sendMessage({ type: 'CLEAR_SPEECH' }).catch(() => {});
 }
+// ---- 페이지 동그라미 버튼(fab.js)에서 나눈 대화 ----
+// 동그라미에서 한 말·답은 chatLog에 함께 쌓이고(지난 대화에 보임), AI가 준 할 일·일정 후보 같은 결과는 'fabAiPending'에 담겨 온다.
+// 동그라미는 패널이 닫혀 있을 때만 보이니, 다음에 패널을 열 때 각 기능에 넘긴다 (패널 대화와 똑같이)
+async function applyFabPending() {
+  const { fabAiPending } = await chrome.storage.local.get('fabAiPending');
+  if (!Array.isArray(fabAiPending) || !fabAiPending.length) return;
+  await chrome.storage.local.remove('fabAiPending');
+  for (const data of fabAiPending) {
+    for (const mod of MODULES) { try { mod.handlers.onAIResponse?.(data); } catch {} }
+  }
+}
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area !== 'local') return;
+  if (c.fabAiPending?.newValue?.length) applyFabPending();
+});
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.pendingMessage?.newValue) showPending();
   if (changes.weather) drawPortrait();
@@ -1338,6 +1422,7 @@ async function summarizeNow() {
     say(res?.reply || FALLBACK_LINES.error, { reason: res?.reason });
   }
 }
+restoreSong($('song-card'));
 summaryArea.get('pageSummary').then(({ pageSummary }) => { if (pageSummary?.points?.length) renderSummary(pageSummary); }).catch(() => {});
 
 // 설정이 바뀌면 설정 영역과 모듈만 다시 그림 (대사는 그대로)

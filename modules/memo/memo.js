@@ -2,7 +2,7 @@
 // 웹페이지에서 글자 드래그 → 우클릭 "Ok87 메모에 저장", 화면은 📸 스크린샷 버튼(또는 /스크린샷, 우클릭 "Ok87 스크린샷 메모").
 // 그림: 웹페이지 그림·파일을 카드에 끌어다 놓거나 붙여 넣으면 원본 그대로 저장 → PNG·JPG로 바꿔 받기.
 // 표: 편집기의 표 버튼으로 만들기, "표" 버튼(/표)으로 웹페이지 표 가져오기 (그림 표는 AI).
-import { loadMemos, addMemo, updateMemo, deleteMemo, deleteMemos, loadMemoImgs, loadFolders, addFolder, renameFolder, deleteFolder, shotsOf, removeShot } from './store.js';
+import { loadMemos, addMemo, updateMemo, deleteMemo, deleteMemos, moveMemos, pinMemos, mergeMemos, loadMemoImgs, loadFolders, addFolder, renameFolder, deleteFolder, shotsOf, removeShot } from './store.js';
 import { mountEditor, sanitize, textToHTML, checkHit } from './editor.js';
 import { serial } from '../serial.js';
 import { emptyHTML, ICON, okConfirm, esc, activeTab, hostOf } from '../ui.js';
@@ -26,7 +26,7 @@ const PAGE = 40; // 한 번에 그리는 개수 (더 보기로 늘림)
 let box = null;
 let listening = false;
 // 화면 상태 (패널을 다시 그려도 유지)
-const view = { mode: 'short', folder: '', query: '', sort: 'new', limit: PAGE, open: new Set(), big: new Set(), moving: '', sending: '', linking: '', linkQ: '', saving: '', editing: '', addingFolder: false, selecting: false, picked: new Set() };
+const view = { mode: 'short', folder: '', query: '', sort: 'new', limit: PAGE, open: new Set(), big: new Set(), moving: '', sending: '', linking: '', linkQ: '', saving: '', editing: '', addingFolder: false, selecting: false, picked: new Set(), dockMenu: '', lastPick: '' };
 const imgs = new Map(); // 사진 저장 키 → dataURL (한 번 읽으면 기억)
 let composer = null;
 let deferred = false;
@@ -100,6 +100,7 @@ function buildShell() {
       </form>
       <div class="ok-tools mm-tools"></div>
       <ul class="mm-list"></ul>
+      <div class="mm-dock" aria-hidden="true"></div>
       <div class="mm-long"></div>
     </div>`;
   // 짧은 메모 / 긴 글 나누기 (긴 글은 넓은 새 탭에서 쓴다)
@@ -270,32 +271,25 @@ async function renderNow() {
         <span class="ok-count"><b>${view.picked.size}</b>개 고름</span>
       </span>
       <span class="mm-tool-btns">
-        <button type="button" class="ok-ghost mm-seldel"${view.picked.size ? '' : ' disabled'}>${icon('trash', 14)}지우기</button>
         <button type="button" class="ok-ghost mm-selend">완료</button>
       </span>`;
     tools.querySelector('.mm-selall').onclick = () => {
       if (all) for (const m of list) view.picked.delete(m.id); else for (const m of list) view.picked.add(m.id);
       render();
     };
-    tools.querySelector('.mm-selend').onclick = () => { view.selecting = false; view.picked.clear(); render(); };
-    tools.querySelector('.mm-seldel').onclick = async () => {
-      const n = view.picked.size;
-      if (!n || !(await okConfirm(`메모 ${n}개를 지울까요?\n붙은 스크린샷도 같이 지워져요.`, { ok: '지우기', danger: true }))) return;
-      const ids = [...view.picked];
-      view.picked.clear(); view.selecting = false;
-      await deleteMemos(ids);
-    };
+    tools.querySelector('.mm-selend').onclick = endSelect;
   } else tools.innerHTML = `
     <span class="ok-count">${q ? `전체에서 ${list.length}개 찾음` : `${list.length}개`}</span>
     <span class="mm-tool-btns">
       ${inFolder ? `<button type="button" class="mm-ib mm-fren" title="폴더 이름 바꾸기">${icon('edit', 15)}</button>
         <button type="button" class="mm-ib mm-fdel" title="폴더 지우기 (메모는 남아요)">${icon('trash', 15)}</button>` : ''}
       <button type="button" class="ok-ghost mm-sort" title="정렬 바꾸기">${icon('sort', 14)}${view.sort === 'new' ? '최신순' : '오래된순'}</button>
-      ${list.length ? `<button type="button" class="ok-ghost mm-selmode" title="여러 개 골라서 지우기">${icon('todo', 14)}선택</button>` : ''}
+      ${list.length ? `<button type="button" class="ok-ghost mm-selmode" title="여러 개 골라서 폴더로 옮기기 · 고정 · 합치기 · 지우기 (카드를 길게 눌러도 돼요)">${icon('todo', 14)}선택</button>` : ''}
     </span>`;
   tools.querySelector('.mm-sort')?.addEventListener('click', () => { view.sort = view.sort === 'new' ? 'old' : 'new'; render(); });
-  tools.querySelector('.mm-selmode')?.addEventListener('click', () => { view.selecting = true; view.editing = ''; view.moving = ''; render(); });
+  tools.querySelector('.mm-selmode')?.addEventListener('click', () => startSelect());
   box.querySelector('.mm').classList.toggle('selecting', view.selecting);
+  renderDock(memos, folders);
   if (inFolder && !view.selecting) {
     tools.querySelector('.mm-fren').onclick = () => folderInput(fname[view.folder], (n) => renameFolder(view.folder, n));
     tools.querySelector('.mm-fdel').onclick = async () => {
@@ -339,9 +333,15 @@ function renderFolders(memos, folders) {
   for (const b of row.querySelectorAll('.mm-chip[data-f]')) {
     b.onclick = () => { view.folder = b.dataset.f; view.limit = PAGE; render(); };
     // 메모를 폴더 칩에 끌어다 놓으면 옮겨진다
-    b.ondragover = (e) => { if (e.dataTransfer.types.includes('ok87/memo')) { e.preventDefault(); b.classList.add('drop'); } };
+    b.ondragover = (e) => { if (e.dataTransfer.types.includes('ok87/memo') || e.dataTransfer.types.includes('ok87/memos')) { e.preventDefault(); b.classList.add('drop'); } };
     b.ondragleave = () => b.classList.remove('drop');
-    b.ondrop = (e) => { e.preventDefault(); b.classList.remove('drop'); const id = e.dataTransfer.getData('ok87/memo'); if (id) updateMemo(id, { folder: b.dataset.f }); };
+    b.ondrop = (e) => {
+      e.preventDefault(); b.classList.remove('drop');
+      let many = [];
+      try { many = JSON.parse(e.dataTransfer.getData('ok87/memos') || '[]'); } catch { many = []; }
+      if (Array.isArray(many) && many.length) { moveSelected(many, b.dataset.f); return; }
+      const id = e.dataTransfer.getData('ok87/memo'); if (id) updateMemo(id, { folder: b.dataset.f });
+    };
   }
   row.querySelector('.mm-newf').onclick = () => folderInput('', async (n) => {
     const f = await addFolder(n);
@@ -421,14 +421,40 @@ function itemHTML(m, i, q, fname, folders) {
 function wireItem(li, m, folders) {
   if (!m) return;
   if (view.selecting) {
-    // 고르는 중: 카드 아무 데나 누르면 고르기/풀기 (다른 동작은 막음)
+    // 고르는 중: 카드 아무 데나 누르면 고르기/풀기 (다른 동작은 막음). Shift+누르기 = 사이 것까지 한꺼번에
     li.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
-      if (view.picked.has(m.id)) view.picked.delete(m.id); else view.picked.add(m.id);
+      if (e.shiftKey && view.lastPick && view.lastPick !== m.id) {
+        const ids = [...box.querySelectorAll('.mm-list .mm-item')].map((x) => x.dataset.id);
+        const a = ids.indexOf(view.lastPick), b = ids.indexOf(m.id);
+        if (a >= 0 && b >= 0) {
+          const on = !view.picked.has(m.id);
+          for (const id of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) if (on) view.picked.add(id); else view.picked.delete(id);
+          view.lastPick = m.id; render(); return;
+        }
+      }
+      toggle(view.picked, m.id);
+      view.lastPick = m.id;
       render();
     }, true);
+    // 고른 카드를 끌어 폴더 칩에 놓으면 고른 것 전부 옮겨짐
+    li.draggable = view.picked.has(m.id);
+    li.ondragstart = (e) => {
+      const ids = view.picked.has(m.id) ? [...view.picked] : [m.id];
+      e.dataTransfer.setData('ok87/memos', JSON.stringify(ids));
+      e.dataTransfer.effectAllowed = 'move';
+      const ghost = document.createElement('div');
+      ghost.className = 'mm-drag-ghost';
+      ghost.textContent = `메모 ${ids.length}개`;
+      document.body.append(ghost);
+      e.dataTransfer.setDragImage(ghost, 14, 14);
+      setTimeout(() => ghost.remove(), 0);
+      box.querySelector('.mm')?.classList.add('dragging-many');
+    };
+    li.ondragend = () => box.querySelector('.mm')?.classList.remove('dragging-many');
     return;
   }
+  wireLongPress(li, m);
   const a = li.querySelector('.mm-src');
   if (a) a.href = m.url;
   // 끌기: 폴더 칩으로 옮기기 + 열려 있는 긴 글 탭 본문에 놓으면 그 자리에 들어감 (ok87/memo = 메모 id)
@@ -688,6 +714,134 @@ async function openViewer(m, key) {
 
 function toggle(set, id) { if (set.has(id)) set.delete(id); else set.add(id); }
 
+// ── 여러 개 고르기: 길게 누르기 · 아래 바 (폴더로 · 고정 · 합치기 · 지우기) ──
+function startSelect(firstId = '') {
+  view.selecting = true; view.editing = ''; view.moving = ''; view.sending = ''; view.saving = ''; view.linking = ''; view.dockMenu = '';
+  if (firstId) { view.picked.add(firstId); view.lastPick = firstId; }
+  render();
+}
+function endSelect() {
+  view.selecting = false; view.picked.clear(); view.dockMenu = ''; view.lastPick = '';
+  render();
+}
+
+// 카드를 0.45초 꾹 누르면 선택 모드로 들어가며 그 카드가 골라진다 (손가락·마우스 둘 다)
+function wireLongPress(li, m) {
+  let t = 0, sx = 0, sy = 0;
+  const cancel = () => { clearTimeout(t); t = 0; li.classList.remove('mm-pressing'); };
+  li.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, a, input, textarea, [contenteditable="true"], .mm-move, .mm-editbox')) return;
+    sx = e.clientX; sy = e.clientY;
+    li.classList.add('mm-pressing');
+    t = setTimeout(() => {
+      t = 0; li.classList.remove('mm-pressing');
+      if (getSelection().toString()) return;
+      // 손을 뗄 때 생기는 눌림 한 번은 삼킨다 (안 그러면 바로 풀려 버림)
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', eat, { capture: true }), 900);
+      navigator.vibrate?.(12);
+      startSelect(m.id);
+    }, 450);
+  });
+  li.addEventListener('pointermove', (e) => { if (t && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) cancel(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'dragstart']) li.addEventListener(ev, cancel);
+  li.addEventListener('contextmenu', (e) => { if (e.pointerType === 'touch' || li.classList.contains('mm-pressing')) e.preventDefault(); });
+}
+
+function renderDock(memos, folders) {
+  const dock = box.querySelector('.mm-dock');
+  if (!dock) return;
+  const ids = [...view.picked];
+  const show = view.selecting && view.mode === 'short' && ids.length > 0;
+  dock.classList.toggle('show', show);
+  dock.setAttribute('aria-hidden', String(!show));
+  if (!show) { view.dockMenu = ''; dock.classList.remove('menu'); return; }
+  const picked = memos.filter((m) => view.picked.has(m.id));
+  const allPinned = picked.length && picked.every((m) => m.pinned);
+  const same = new Set(picked.map((m) => m.folder || ''));
+  const here = same.size === 1 ? [...same][0] : null; // 고른 게 모두 같은 폴더면 그 칩에 표시
+  const count = (id) => memos.filter((m) => (m.folder || '') === id).length;
+  dock.classList.toggle('menu', view.dockMenu === 'folder');
+  dock.innerHTML = `
+    ${view.dockMenu === 'folder' ? `<div class="mm-dock-menu" role="menu">
+      <p class="mm-dock-h">${icon('folder', 13)}<span><b>${ids.length}개</b>를 어디로 옮길까요?</span></p>
+      <div class="mm-dock-fl">
+        ${[{ id: '', name: '폴더 없음' }, ...folders].map((f, i) => `<button type="button" class="mm-dock-f${here === f.id ? ' on' : ''}" data-to="${f.id}" style="--i:${i}" role="menuitem">
+          ${f.id ? icon('folder', 13) : icon('close', 12)}<span>${esc(f.name)}</span><i>${count(f.id)}</i></button>`).join('')}
+        ${folders.length < 20 ? `<form class="mm-dock-new" style="--i:${folders.length + 1}">${icon('folderPlus', 13)}<input maxlength="20" placeholder="새 폴더 만들어 넣기"><button type="submit" title="만들고 옮기기">${icon('check', 13, 2.6)}</button></form>` : ''}
+      </div>
+    </div>` : ''}
+    <div class="mm-dock-bar">
+      <span class="mm-dock-n"><b>${ids.length}</b>개</span>
+      <span class="mm-dock-sep"></span>
+      <button type="button" class="mm-dock-b${view.dockMenu === 'folder' ? ' on' : ''}" data-a="folder" title="폴더로 옮기기">${icon('folder', 15)}<span>폴더로</span></button>
+      <button type="button" class="mm-dock-b" data-a="pin" title="${allPinned ? '고정 풀기' : '맨 위에 고정'}">${icon(allPinned ? 'pinOff' : 'pin', 15)}<span>${allPinned ? '고정 풀기' : '고정'}</span></button>
+      <button type="button" class="mm-dock-b" data-a="merge" title="하나의 메모로 합치기"${ids.length < 2 ? ' disabled' : ''}>${icon('list', 15)}<span>합치기</span></button>
+      <button type="button" class="mm-dock-b danger" data-a="del" title="지우기">${icon('trash', 15)}</button>
+    </div>`;
+  dock.querySelector('[data-a="folder"]').onclick = () => { view.dockMenu = view.dockMenu === 'folder' ? '' : 'folder'; renderDock(memos, folders); };
+  dock.querySelector('[data-a="pin"]').onclick = async () => {
+    await pinMemos(ids, !allPinned);
+    say(allPinned ? `메모 ${ids.length}개 고정을 풀었어요.` : `메모 ${ids.length}개를 맨 위에 고정했어요.`);
+    endSelect();
+  };
+  dock.querySelector('[data-a="merge"]').onclick = () => mergeSelected(picked);
+  dock.querySelector('[data-a="del"]').onclick = async () => {
+    if (!(await okConfirm(`메모 ${ids.length}개를 지울까요?\n붙은 스크린샷도 같이 지워져요.`, { ok: '지우기', danger: true }))) return;
+    view.picked.clear(); view.selecting = false; view.dockMenu = '';
+    await deleteMemos(ids);
+    say(`메모 ${ids.length}개를 지웠어요.`);
+  };
+  for (const b of dock.querySelectorAll('.mm-dock-f')) b.onclick = () => moveSelected(ids, b.dataset.to, folders);
+  const nf = dock.querySelector('.mm-dock-new');
+  if (nf) nf.onsubmit = async (e) => {
+    e.preventDefault();
+    const name = nf.querySelector('input').value.trim();
+    if (!name) { nf.querySelector('input').focus(); return; }
+    const f = await addFolder(name);
+    if (!f) { say('폴더는 20개까지 만들 수 있어요.'); return; }
+    moveSelected(ids, f.id, [...folders, f]);
+  };
+}
+
+async function moveSelected(ids, to, folders = null) {
+  const list = folders || await loadFolders();
+  const name = list.find((f) => f.id === to)?.name;
+  const n = await moveMemos(ids, to);
+  view.picked.clear(); view.selecting = false; view.dockMenu = '';
+  render();
+  say(!n ? '이미 그 폴더에 있어요.' : to ? `메모 ${n}개를 "${name}" 폴더로 옮겼어요.` : `메모 ${n}개를 폴더 밖으로 뺐어요.`);
+  // 옮긴 폴더 칩을 살짝 튀게
+  requestAnimationFrame(() => {
+    const chip = box?.querySelector(`.mm-folders .mm-chip[data-f="${to}"]`);
+    if (chip) { chip.classList.remove('mm-got'); void chip.offsetWidth; chip.classList.add('mm-got'); }
+  });
+}
+
+async function mergeSelected(picked) {
+  const ms = [...picked].sort((a, b) => a.createdAt - b.createdAt);
+  if (ms.length < 2) return;
+  const parts = ms.map((m, i) => ({ m, title: i && m.name ? m.name : '' }));
+  const text = parts.map(({ m, title }) => [title, m.text].filter(Boolean).join('\n')).filter(Boolean).join('\n\n');
+  const rich = ms.some((m) => m.html);
+  const html = rich ? parts.map(({ m, title }) => (title ? `<b>${esc(title)}</b><br>` : '') + (m.html ? sanitize(m.html) : textToHTML(m.text))).filter((x) => x).join('<br><br>') : '';
+  if (text.length > 2000) { say(`합치면 ${text.length.toLocaleString()}자라 너무 길어요. (2,000자까지)`); return; }
+  if (!(await okConfirm(`메모 ${ms.length}개를 하나로 합칠까요?\n가장 먼저 쓴 메모에 쓴 순서대로 모이고, 나머지는 지워져요.`, { ok: '합치기' }))) return;
+  const keep = await mergeMemos(ms.map((m) => m.id), { text, html });
+  view.picked.clear(); view.selecting = false; view.dockMenu = '';
+  if (keep) { view.flash = keep.id; view.open.add(keep.id); say(`메모 ${ms.length}개를 하나로 합쳤어요.`); } else say('합치지 못했어요.');
+  render();
+}
+
+// Esc: 폴더 고르기 닫기 → 선택 모드 끝내기
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !view.selecting || !box?.isConnected || e.isComposing) return;
+  if (/^(INPUT|TEXTAREA)$/.test(e.target?.tagName) && !e.target.closest('.mm-dock')) return;
+  e.preventDefault();
+  if (view.dockMenu) { view.dockMenu = ''; render(); } else endSelect();
+});
+
 // 이미 있는 메모에 스크린샷 붙이기
 async function attachShotTo(id) {
   const r = await chrome.runtime.sendMessage({ type: 'MEMO_SHOT_START', attachTo: id }).catch(() => null);
@@ -742,7 +896,7 @@ function startEdit(li, m) {
   f.querySelector('.mm-save').onclick = () => end(true);
 }
 
-// 스크린샷 고르는 중에 패널에 포커스가 있어도 Enter(화면 전체) · P(페이지 전체) · Esc(취소)가 먹게
+// 스크린샷 고르는 중에 패널에 포커스가 있어도 Enter(화면 전체) · P(페이지 전체) · S(스크롤 칸) · H(시메지) · Esc(취소)가 먹게
 let shotAt = 0; // 고르기를 시작한 시각 (2분 지나면 무시: 페이지를 떠나 버린 경우)
 if (chrome.storage.session) {
   chrome.storage.session.get('memoShot').then(({ memoShot }) => { shotAt = memoShot?.at || 0; }).catch(() => {});
@@ -751,7 +905,7 @@ if (chrome.storage.session) {
 document.addEventListener('keydown', (e) => {
   if (!shotAt || Date.now() - shotAt > 120000 || e.isComposing) return;
   const typing = /^(INPUT|TEXTAREA)$/.test(e.target?.tagName) && e.target.value;
-  const key = e.key === 'Escape' || e.key === 'Enter' ? e.key : (!typing && /^p$/i.test(e.key) ? 'p' : '');
+  const key = e.key === 'Escape' || e.key === 'Enter' ? e.key : (!typing && /^[psh]$/i.test(e.key) ? e.key.toLowerCase() : '');
   if (!key || (e.key === 'Enter' && typing)) return;
   e.preventDefault(); e.stopPropagation();
   chrome.runtime.sendMessage({ type: 'MEMO_SHOT_KEY', key }).catch(() => {});
