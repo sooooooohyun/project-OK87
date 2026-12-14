@@ -8,6 +8,7 @@ html:root .song-card .sg-badge { display: inline-flex; align-items: center; gap:
 html:root .song-card .sg-tag { padding: 1px 7px; border-radius: var(--r-sm); font-size: 11px; font-weight: 550; line-height: 18px; color: var(--mute); background: var(--hover); white-space: nowrap; }
 html:root .song-card .sg-tag.sure { color: var(--on-accent); background: var(--accent); }
 html:root .song-card .sg-by { padding: 1px 7px; border: 1px solid var(--line-2); border-radius: var(--r-sm); font-size: 11px; font-weight: 550; line-height: 16px; color: var(--ink-2); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html:root .song-card .sg-lang { flex: none; font-size: 11px; font-weight: 550; line-height: 18px; color: var(--faint); white-space: nowrap; }
 html:root .song-card .sg-by.ai { flex: none; color: var(--accent-text); border-color: var(--accent); }
 /* 라벨이 두 개(출처 + AI)면 300px 한 줄에 들어가게 촘촘히 */
 html:root .song-card .sg-head:has(.sg-by ~ .sg-by) { gap: 4px; }
@@ -43,13 +44,16 @@ html:root .song-card .sg-act:disabled { color: var(--mute); cursor: default; bac
 
 /* 다른 후보 */
 html:root .song-card .sg-others { display: flex; flex-direction: column; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+html:root .song-card .sg-more { margin: 10px 0 0; font-size: 11.5px; color: var(--mute); animation: sg-wait 1.2s var(--ease) infinite alternate; }
+@keyframes sg-wait { from { opacity: 1; } to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { html:root .song-card .sg-more { animation: none; } }
 html:root .song-card .sg-oh { font-size: 11px; font-weight: 550; color: var(--faint); margin-bottom: 2px; }
-html:root .song-card .sg-other { display: flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 6px; margin: 0 -6px; width: calc(100% + 12px); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font-size: 12.5px; text-align: left; cursor: pointer; transition: background var(--dur) var(--ease); }
+html:root .song-card .sg-other { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; min-width: 0; height: auto; padding: 6px 6px; margin: 0 -6px; width: calc(100% + 12px); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font-size: 12.5px; line-height: 1.35; text-align: left; cursor: pointer; transition: background var(--dur) var(--ease); }
 html:root .song-card .sg-other:hover { background: var(--hover); }
-html:root .song-card .sg-other b { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; max-width: 66%; }
-html:root .song-card .sg-other span { color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 0; }
-html:root .song-card .sg-other .ok-svg { margin-left: auto; color: var(--faint); flex: none; }
-html:root .song-card .sg-src { margin: 8px 0 0; font-size: 11px; color: var(--faint); line-height: 1.45; }
+html:root .song-card .sg-other b { grid-column: 1; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+html:root .song-card .sg-other span { grid-column: 1; font-size: 11.5px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+html:root .song-card .sg-other .ok-svg { grid-column: 2; grid-row: 1 / 3; color: var(--faint); }
+html:root .song-card .sg-src { margin: 8px 0 0; font-size: 11px; color: var(--faint); line-height: 1.45; word-break: keep-all; }
 
 /* 못 찾음 · 찾는 중 */
 html:root .song-card .sg-empty { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px dashed var(--line-2); border-radius: var(--r-md); text-align: center; }

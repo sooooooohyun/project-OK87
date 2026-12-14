@@ -14,6 +14,7 @@ import { BOARD_GROUPS } from '../config/features.js';
 import '../ui/theme.js'; // 밝은/어두운 테마
 import { undoMemory } from '../background/user-memory.js';
 import { showSong, restoreSong } from './song-card.js';
+import './drop-anywhere.js'; // 그림·엑셀 파일을 패널 아무 데나 놓으면 바로 저장
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,17 +58,120 @@ async function drawPortrait() {
     $('portrait-badge').textContent = outfit.emoji;
     $('portrait-badge').hidden = false;
   }
+  showImage($('layer-pin'), PORTRAIT.pin);
   setFace('normal');
 }
 
 // 평소 표정: 친한 친구 단계부터는 웃는 얼굴 (그림이 없으면 보통 얼굴)
 let levelIndex = 0;
 function setFace(name) {
+  lifeOn = false;
   if (name === 'normal' && levelIndex >= 2) {
-    showImage($('layer-face'), PORTRAIT.face.happy, () => showImage($('layer-face'), PORTRAIT.face.normal));
+    showImage($('layer-face'), PORTRAIT.face.happy, () => lifeStart());
     return;
   }
-  showImage($('layer-face'), PORTRAIT.face[name], () => showImage($('layer-face'), PORTRAIT.face.normal));
+  if (name === 'normal' || !PORTRAIT.face[name]) { lifeStart(); return; }
+  showImage($('layer-face'), PORTRAIT.face[name], () => lifeStart());
+}
+
+// ---- 살아 있는 표정: 불규칙한 눈 깜빡임, 가끔 왼쪽 곁눈질, 말할 때 입 움직임 ----
+// 기본 표정 그림일 때만 움직인다 (웃는 얼굴 같은 다른 표정 그림은 그대로 둔다).
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
+let lifeOn = false; let lidState = 'open'; let gazeLeft = false; let gazeFlip = false; let mouthOpen = false;
+let blinkTimer = 0; let gazeTimer = 0; let mouthTimers = [];
+let lifeGen = 0; const preloaded = [];
+const rnd = (a, b) => a + Math.random() * (b - a);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function eyeFile() {
+  const E = PORTRAIT.eyes; const left = gazeLeft;
+  if (lidState === 'closed') return E.closed;
+  if (lidState === 'half') return left ? E.halfLeft : E.half;
+  return left ? E.openLeft : E.open;
+}
+function paintLife() {
+  const face = $('layer-face'); const mouth = $('layer-mouth');
+  if (!lifeOn) { mouth.hidden = true; return; }
+  const f = eyeFile();
+  const src = chrome.runtime.getURL(`assets/${f}`);
+  if (face.getAttribute('src') !== src) { face.hidden = false; face.onerror = () => { face.hidden = true; }; face.src = src; }
+  const m = mouthOpen ? PORTRAIT.mouth.open : PORTRAIT.mouth.closed;
+  const msrc = chrome.runtime.getURL(`assets/${m}`);
+  mouth.hidden = false;
+  mouth.onerror = () => { mouth.hidden = true; };
+  if (mouth.getAttribute('src') !== msrc) mouth.src = msrc;
+}
+function lifeStart() {
+  lifeOn = true; lidState = 'open'; mouthOpen = false; gazeFlip = false;
+  lifeGen++; // 진행 중이던 깜빡임은 버린다
+  // 눈·입 그림은 한 번만 미리 읽어 붙잡아 둔다 (오래 두면 캐시에서 빠져 첫 프레임이 튄다)
+  if (!preloaded.length) {
+    for (const f of Object.values(PORTRAIT.eyes).concat(Object.values(PORTRAIT.mouth))) {
+      const im = new Image(); im.src = chrome.runtime.getURL(`assets/${f}`);
+      im.decode?.().catch(() => {});
+      preloaded.push(im);
+    }
+  }
+  paintLife();
+  if (!blinkTimer) scheduleBlink();
+  if (!gazeTimer) scheduleGaze();
+}
+async function blinkOnce() {
+  const gen = lifeGen; const t0 = performance.now();
+  // 뜸 → 반쯤 → 감음 → 반쯤 → 뜸. 눈동자 방향은 눈을 감은 순간에만 바뀐다 (휙 돌아가지 않고, 뜰 때 이미 그쪽을 보고 있다)
+  for (const [st, ms] of [['half', rnd(45, 70)], ['closed', rnd(55, 95)], ['half', rnd(60, 90)], ['open', 0]]) {
+    // 타이머가 밀렸거나(0.7초 넘김) 화면이 가려졌으면 반쯤 감은 채 멈추지 않고 바로 뜬 눈으로
+    if (!lifeOn || gen !== lifeGen || document.hidden || performance.now() - t0 > 700) {
+      if (gen === lifeGen) { lidState = 'open'; paintLife(); }
+      return;
+    }
+    lidState = st;
+    if (st === 'closed' && gazeFlip) { gazeLeft = !gazeLeft; gazeFlip = false; scheduleGaze(); }
+    paintLife();
+    if (ms) await wait(ms);
+  }
+}
+function scheduleBlink() {
+  // 2~6초 사이 제멋대로. 가끔(약 18%) 연달아 두 번 깜빡인다
+  clearTimeout(blinkTimer);
+  blinkTimer = setTimeout(async () => {
+    blinkTimer = 0;
+    if (lifeOn && !REDUCED.matches && !document.hidden) {
+      await blinkOnce();
+      if (Math.random() < 0.18) { await wait(rnd(110, 200)); await blinkOnce(); }
+    }
+    scheduleBlink();
+  }, rnd(2200, 6200));
+}
+// 가려진 동안엔 깜빡임을 멈추고, 다시 보이면 뜬 눈에서 새로 시작한다 (밀린 타이머가 한꺼번에 터지지 않게)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearTimeout(blinkTimer); blinkTimer = 0; lifeGen++;
+    if (lifeOn) { lidState = 'open'; gazeFlip = false; paintLife(); }
+  } else if (lifeOn && !blinkTimer) {
+    lidState = 'open'; paintLife(); scheduleBlink();
+  }
+});
+// 왼쪽 보기는 가끔만: 10~25초 뒤 다음 깜빡임에서 왼쪽으로 옮기고, 6~14초(그 사이 몇 번 깜빡인 뒤) 또 한 번 깜빡이며 정면으로 돌아온다
+function scheduleGaze() {
+  clearTimeout(gazeTimer);
+  gazeTimer = setTimeout(() => { gazeTimer = 0; if (!REDUCED.matches) gazeFlip = true; }, gazeLeft ? rnd(6000, 14000) : rnd(10000, 25000));
+}
+// 말할 때: 글자 수에 맞춰 입을 여닫되 박자는 불규칙하게, 쉼표·마침표에서는 입을 다물고 잠깐 쉰다
+function talkMouth(text) {
+  mouthTimers.forEach(clearTimeout); mouthTimers = [];
+  mouthOpen = false; paintLife();
+  if (REDUCED.matches || !text) return;
+  const chars = [...String(text)].slice(0, 90);
+  let t = 0;
+  const at = (ms, open) => mouthTimers.push(setTimeout(() => { mouthOpen = open && lifeOn; paintLife(); }, ms));
+  for (let i = 0; i < chars.length; i += Math.round(rnd(1, 2))) {
+    const c = chars[i];
+    if (/[.,!?…~]|\n/.test(c)) { at(t, false); t += rnd(240, 380); continue; }
+    if (/\s/.test(c)) continue;
+    at(t, true); t += rnd(70, 135);
+    at(t, false); t += rnd(55, 115);
+  }
+  at(t + 40, false);
 }
 
 // ---- 호감도는 숫자로 보여 주지 않고, 표정으로만 드러난다 ----
@@ -79,6 +183,13 @@ async function renderPetStatus() {
   if (changed) setFace('normal');
 }
 
+
+// ---- 초상화·프로필 그림 끌어내기 막기 (누르기·쓰다듬기는 그대로) ----
+// TODO: 볼 잡아당기기 애니메이션(프레임 3개) - 그림 도착 후 구현
+document.addEventListener('dragstart', (e) => {
+  const el = e.target instanceof Element ? e.target : e.target?.parentElement;
+  if (el?.closest('#portrait, .dm-av, .pf-av')) e.preventDefault();
+});
 
 // ---- 쓰다듬기: 초상화 위쪽(머리)에서 좌우로 6번 이상 문지르면 기뻐함 ----
 function setupPetting() {
@@ -129,8 +240,8 @@ function say(text, { talking = true, reason = '', note = '' } = {}) {
   const extra = reason ? `원인: ${reason}` : note;
   $('speech-reason').hidden = !extra;
   $('speech-reason').textContent = extra;
-  setFace(talking ? 'talk' : 'normal');
-  if (talking) setTimeout(() => setFace('normal'), 1500);
+  setFace('normal');
+  if (talking) talkMouth(text);
 }
 
 // ---- 생각 말풍선: AI에게 물어보는 동안만 (서비스 워커가 session 'aiThinking'을 켜고 끈다) ----
@@ -191,8 +302,8 @@ async function addLog(who, text) {
 
 // 프로필 사진: 초상화 그림이 있으면 그걸 동그랗게 잘라서, 없으면 캐릭터 이모지
 function avatarHTML() {
-  const imgs = ['layer-body', 'layer-face'].map((id) => $(id)).filter((im) => im?.src && im.naturalWidth);
-  if (imgs.length) return imgs.map((im) => `<img src="${im.src}" alt="">`).join('');
+  const imgs = ['layer-body', 'layer-face', 'layer-mouth', 'layer-pin'].map((id) => $(id)).filter((im) => im?.src && im.naturalWidth && !im.hidden);
+  if (imgs.length) return imgs.map((im) => `<img src="${im.src}" alt="" draggable="false">`).join('');
   return `<span class="dm-ic">${iconSvg('bot', 18, 1.8)}</span>`;
 }
 const dayKey = (t) => new Date(t).toDateString();
@@ -299,7 +410,7 @@ $('btn-portrait').addEventListener('click', async (e) => {
 });
 chrome.storage.local.get('portraitFolded').then(({ portraitFolded }) => applyPortraitFold(Boolean(portraitFolded), { animate: false }));
 // 접힌 손잡이의 작은 얼굴은 그림이 바뀌면(날씨 옷 등) 따라 바뀐다
-['layer-body', 'layer-face'].forEach((id) => $(id).addEventListener('load', () => {
+['layer-body', 'layer-face', 'layer-mouth', 'layer-pin'].forEach((id) => $(id).addEventListener('load', () => {
   if ($('character').classList.contains('folded')) $('btn-portrait').querySelector('.pf-av').innerHTML = avatarHTML();
 }));
 // 펼친 대화창은 아무 데나 누르면 접힌다 (버튼·링크 누르기, 글자 드래그로 고르기는 빼고)
@@ -1158,6 +1269,7 @@ $('input-area').addEventListener('submit', async (e) => {
   pendingLocalThink = false;
   clearTimeout(thinkTimer);
   setThinking(false);
+  if (res?.ok && res.data.closeCards) for (const id of [...opened]) await toggleCard(id, false); // "아래 메뉴 다 닫아 줘"
   if (res?.ok && res.data.panel === 'summarize') { summarizeNow(); return; } // /요약, "이 페이지 요약해줘" → 요약 카드
   if (res?.ok) {
     // 답이 비어 오면(드물게 AI가 빈 답을 줄 때) 그냥 넘어가지 않고 다시 물어본다
@@ -1328,6 +1440,30 @@ async function showPending() {
   await addLog('bot', pendingMessage.text);
   chrome.runtime.sendMessage({ type: 'CLEAR_SPEECH' }).catch(() => {});
 }
+
+let ok87NoticeTimer = 0;
+async function showOk87Toast() {
+  const { ok87Toast } = await chrome.storage.local.get('ok87Toast');
+  const box = $('ok87-notice');
+  if (!box || !ok87Toast) return;
+  box.querySelector('b').textContent = ok87Toast.title || '[알림]';
+  box.querySelector('span').textContent = ok87Toast.message || '';
+  const button = box.querySelector('button');
+  if (ok87Toast.button) {
+    button.hidden = false;
+    button.textContent = ok87Toast.button.label;
+    button.onclick = async () => {
+      await chrome.runtime.sendMessage({ type: 'CHOICE', action: ok87Toast.button.action }).catch(() => {});
+      box.hidden = true;
+    };
+  } else {
+    button.hidden = true;
+    button.onclick = null;
+  }
+  box.hidden = false;
+  clearTimeout(ok87NoticeTimer);
+  ok87NoticeTimer = setTimeout(() => { box.hidden = true; }, 7000);
+}
 // ---- 페이지 동그라미 버튼(fab.js)에서 나눈 대화 ----
 // 동그라미에서 한 말·답은 chatLog에 함께 쌓이고(지난 대화에 보임), AI가 준 할 일·일정 후보 같은 결과는 'fabAiPending'에 담겨 온다.
 // 동그라미는 패널이 닫혀 있을 때만 보이니, 다음에 패널을 열 때 각 기능에 넘긴다 (패널 대화와 똑같이)
@@ -1345,9 +1481,11 @@ chrome.storage.onChanged.addListener((c, area) => {
 });
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.pendingMessage?.newValue) showPending();
+  if (changes.ok87Toast?.newValue) showOk87Toast();
   if (changes.weather) drawPortrait();
   if (changes.pet) renderPetStatus();
 });
+showOk87Toast();
 
 // ---- 현재 페이지 요약: 캐릭터가 읽어 주지 않고 위쪽 요약 카드에 정리 (처음 한 번 동의를 받는다) ----
 const summaryArea = chrome.storage.session || chrome.storage.local;

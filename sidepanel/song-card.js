@@ -7,8 +7,9 @@ import { SONG_DEBUG } from '../config/defaults.js';
 const area = chrome.storage.session || chrome.storage.local;
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SRC = { genius: 'Genius', lrclib: 'LRCLIB', ai: 'AI' };
-const VIA = { 'ai-english': '한글로 적은 영어를 AI가 영어로 바꿔 찾음', 'ai-guess': 'AI가 떠올린 제목', search: '' };
+const VIA = { 'ai-english': '한글로 적은 가사를 AI가 원래 말로 바꿔 찾음', 'ai-guess': 'AI가 떠올린 제목', search: '' };
 let audio = null;
+let live = null; // 지금 그려진 카드 (뒤늦게 온 결과로 갱신할 때 쓴다)
 
 // 가사 줄에서 찾은 말을 표시 (글은 먼저 이스케이프)
 function markLine(line, query) {
@@ -27,6 +28,7 @@ function stopAudio() {
 
 export function renderSongCard(card, st, { onClose } = {}) {
   stopAudio();
+  live = st ? { card, st, onClose } : null;
   if (!st) { card.hidden = true; card.innerHTML = ''; return; }
   card.hidden = false;
   card.classList.add('song-card');
@@ -49,7 +51,8 @@ export function renderSongCard(card, st, { onClose } = {}) {
     const by = !SONG_DEBUG ? '' : st.via === 'search' ? (s.srcs || []).map((x) => SRC[x]).filter(Boolean).slice(0, 1).join('') : 'AI'; // 여러 곳에서 찾았으면 아래 줄에 전부
     // 결과엔 안 쓰였어도 Gemini를 불렀으면 AI 표시를 따로 하나 더 (이미 AI 표시면 하나만)
     const aiToo = SONG_DEBUG && st.usedAI && by !== 'AI' ? '<span class="sg-by ai">AI</span>' : '';
-    card.innerHTML = head(`<span class="sg-tag${st.sure ? ' sure' : ''}">${st.sure ? '가사 일치' : '후보'}</span>${by ? `<span class="sg-by${st.via === 'search' ? '' : ' ai'}">${esc(by)}</span>` : ''}${aiToo}`) + `
+    const lang = SONG_DEBUG && st.lang && st.lang !== 'unknown' ? `<span class="sg-lang">${esc(st.lang.toUpperCase())}</span>` : ''; // 어느 말로 알아들었나
+    card.innerHTML = head(`<span class="sg-tag${st.sure ? ' sure' : ''}">${st.sure ? '가사 일치' : '후보'}</span>${by ? `<span class="sg-by${st.via === 'search' ? '' : ' ai'}">${esc(by)}</span>` : ''}${aiToo}${lang}`) + `
       <div class="sg-main">
         <div class="sg-art${s.art ? '' : ' blank'}">
           ${s.art ? `<img alt="" src="${esc(s.art)}">` : icon('song', 22, 1.8)}
@@ -68,7 +71,8 @@ export function renderSongCard(card, st, { onClose } = {}) {
         <button class="ok-ghost sg-act sg-memo" type="button">${icon('memo', 13, 2)}메모</button>
       </div>
       ${st.others?.length ? `<div class="sg-others"><span class="sg-oh">다른 후보</span>${st.others.map((o, i) => `
-        <button class="sg-other" type="button" data-i="${i}"><b>${esc(o.title)}</b><span>${esc(o.artist)}</span>${icon('right', 13, 2.2)}</button>`).join('')}</div>` : ''}
+        <button class="sg-other" type="button" data-i="${i}"><b>${esc(o.title)}</b><span>${esc(o.artist || '가수 정보 없음')}</span>${icon('right', 13, 2.2)}</button>`).join('')}</div>` : ''}
+      ${st.partial ? '<p class="sg-more" role="status">더 찾는 중…</p>' : ''}
       ${note ? `<p class="sg-src">${esc(note)}</p>` : ''}`;
   }
   card.querySelector('.sg-x').onclick = () => { stopAudio(); area.remove('songFind'); renderSongCard(card, null); onClose?.(); };
@@ -103,18 +107,31 @@ export function renderSongCard(card, st, { onClose } = {}) {
       const others = [st.best, ...st.others.filter((_, k) => k !== i)];
       let next = { ...st, best: pick, others, sure: false, via: st.via === 'ai-guess' ? 'search' : st.via };
       renderSongCard(card, next, { onClose });
+      chrome.runtime.sendMessage({ type: 'SONG_PICK', lyric: st.lyric, song: { title: pick.title, artist: pick.artist } }).catch(() => {});
       const res = await chrome.runtime.sendMessage({ type: 'SONG_ENRICH', song: pick }).catch(() => null);
       if (res?.song) { next = { ...next, best: { ...pick, ...res.song } }; await area.set({ songFind: next }); renderSongCard(card, next, { onClose }); }
     };
   });
 }
 
+// 먼저 띄운 카드를 다 찾은 결과로 바꾼다 (그사이 닫았거나 다른 노래를 찾았으면 그대로 둔다)
+async function applyUpdate(u) {
+  if (!u?.song || !live?.st.partial || live.st.id !== u.id) return;
+  const { card, onClose } = live;
+  await area.set({ songFind: u.song }).catch(() => {});
+  renderSongCard(card, u.song, { onClose });
+}
+chrome.storage.onChanged?.addListener((changes) => { if (changes.songUpdate) applyUpdate(changes.songUpdate.newValue); });
+const catchUp = async () => applyUpdate((await area.get('songUpdate').catch(() => ({}))).songUpdate); // 카드를 그리기 전에 이미 끝난 경우
+
 // 패널에서 부르는 곳
 export async function showSong(card, st, opts) {
   await area.set({ songFind: st }).catch(() => {});
   renderSongCard(card, st, opts);
+  if (st.partial) await catchUp();
 }
 export async function restoreSong(card, opts) {
   const { songFind } = await area.get('songFind').catch(() => ({}));
   if (songFind?.at && Date.now() - songFind.at < 6 * 3600000) renderSongCard(card, songFind, opts);
+  await catchUp();
 }

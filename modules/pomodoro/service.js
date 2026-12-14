@@ -24,19 +24,20 @@ const ALARM = 'pomodoro';
 
 // minutes: 집중 시간(분). 안 주면 기본 25분. 휴식은 늘 기본 5분.
 // allow: 이번 포모도로 동안만 열어 둔 사이트 (휴식까지 이어지고, 새로 시작하면 비움)
-async function startPhase(phase, task, minutes, allow = []) {
-  const min = phase === 'work'
+async function startPhase(phase, task, minutes, allow = [], open = false) {
+  const min = open ? 24 * 60 : phase === 'work'
     ? Math.min(180, Math.max(1, Math.round(Number(minutes) || POMODORO_WORK_MINUTES)))
     : POMODORO_BREAK_MINUTES;
   const startedAt = Date.now();
   const endsAt = startedAt + min * 60000;
-  await chrome.storage.local.set({ pomodoro: { phase, task, startedAt, endsAt, minutes: min, allow } });
+  await chrome.storage.local.set({ pomodoro: { phase, task, startedAt, endsAt, minutes: min, allow, open } });
   await chrome.alarms.create(ALARM, { when: endsAt });
 }
 
-export async function startPomodoro(task = '', minutes) {
+// open: 끄라고 할 때까지 (안전하게 24시간 뒤에는 끝난다)
+export async function startPomodoro(task = '', minutes, { open = false } = {}) {
   await chrome.storage.local.set({ focusPause: null }); // 새로 시작하면 "잠깐 풀기"는 없앰
-  await startPhase('work', String(task).slice(0, 100), minutes);
+  await startPhase('work', String(task).slice(0, 100), minutes, [], open);
 }
 
 export async function stopPomodoro() {

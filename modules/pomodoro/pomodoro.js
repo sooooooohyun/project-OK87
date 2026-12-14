@@ -33,17 +33,18 @@ async function renderNow() {
         <button class="pomo-stop">그만하기</button>
       </div>
     </div>`;
-  box.querySelector('.pomo-task').textContent = pomodoro.task || (work ? `${Math.round(total / 60000)}분 집중` : '잠깐 쉬어 가요');
+  box.querySelector('.pomo-task').textContent = pomodoro.task || (pomodoro.open ? '끄라고 하실 때까지' : work ? `${Math.round(total / 60000)}분 집중` : '잠깐 쉬어 가요');
   box.querySelector('.pomo-stop').onclick = () => chrome.runtime.sendMessage({ type: 'POMODORO_STOP' });
   const fg = box.querySelector('.ring-fg');
   const tick = () => {
     if (!box.isConnected) { clearInterval(timer); return; }
     const leftMs = Math.max(0, pomodoro.endsAt - Date.now());
-    const left = Math.round(leftMs / 1000);
+    // 끄라고 할 때까지: 남은 시간 대신 지난 시간, 링은 꽉 채운 채
+    const left = Math.round((pomodoro.open ? Date.now() - pomodoro.startedAt : leftMs) / 1000);
     box.querySelector('.pomo-time').textContent =
       `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
     // 남은 만큼만 링이 남는다
-    fg.style.strokeDashoffset = (C * (1 - leftMs / total)).toFixed(1);
+    fg.style.strokeDashoffset = (pomodoro.open ? 0 : C * (1 - leftMs / total)).toFixed(1);
   };
   tick();
   timer = setInterval(tick, 1000);

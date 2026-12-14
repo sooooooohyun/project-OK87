@@ -1893,3 +1893,26 @@ async function renderLinks() {
 chrome.storage.onChanged.addListener((c, a) => {
   if (a === 'local' && (c.memos || c.noteLinks || c.writings)) { clearTimeout(linksT); linksT = setTimeout(renderLinks, 400); }
 });
+
+// 패널 계산기의 그래프 → 지금 열려 있는 글의 커서 자리에 그림으로 넣기 ('writerInbox' = [{ doc, html, at }])
+// (이 화면이 글을 저장하므로 패널이 글을 직접 고치지 않고 여기에 맡긴다. 가져가면 목록에서 지워서 패널이 알 수 있다)
+let inboxBusy = false;
+async function takeWriterInbox() {
+  if (inboxBusy || !cur) return;
+  inboxBusy = true;
+  try {
+    const { writerInbox = [] } = await chrome.storage.local.get('writerInbox');
+    const mine = writerInbox.filter((x) => x.doc === cur.id && /^<img src="data:image\/png;base64,[A-Za-z0-9+/=]+" alt="[^"<>]*">$/.test(x.html || ''));
+    if (!mine.length) return;
+    await chrome.storage.local.set({ writerInbox: writerInbox.filter((x) => !mine.includes(x)) });
+    doc.focus();
+    if (savedRange && !selRange()) { getSelection().removeAllRanges(); getSelection().addRange(savedRange); }
+    else if (!selRange()) placeCaretEnd();
+    for (const x of mine) insertSmart(x.html);
+    normalize();
+    queueSave();
+    renderOutline();
+    toast('계산기 그래프를 넣었어요.');
+  } finally { inboxBusy = false; }
+}
+chrome.storage.onChanged.addListener((c, a) => { if (a === 'local' && c.writerInbox && (c.writerInbox.newValue || []).length) takeWriterInbox(); });

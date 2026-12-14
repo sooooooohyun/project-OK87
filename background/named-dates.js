@@ -1,7 +1,7 @@
 // 기억해 둘 날 (AI 안 씀): "3월 22일은 동생 생일이야", "엄마 생신은 음력 8월 15일"
 // storage 'namedDates' = [{ id, who, kind, month, day, lunar, remind(며칠 전 알림, 0=없음), notified:{'YYYY-MM-DD':true}, createdAt }]
 // "엄마 생신 전날 선물 사야 해" 같은 말은 local-intents.js 가 여기 계산으로 날짜를 바꿔 넣는다.
-// 미리 알림: 한 시간마다 확인, 오전 9시~밤 10시 사이에 한 번씩 (크롬 알림 + 캐릭터 한마디).
+// 미리 알림: 한 시간마다 확인, 오전 9시~밤 10시 사이에 한 번씩 (OK87 창 알림 + 캐릭터 한마디).
 import { todayStr, addDays, daysBetween, formatKo } from '../modules/date-utils.js';
 import { addDday } from '../modules/dday/store.js';
 import { notify } from './notify.js';

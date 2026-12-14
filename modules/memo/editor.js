@@ -3,6 +3,7 @@
 //  "- " / "* " → 점 목록, "1. " → 번호 목록, "[] " → 체크 목록, "> " → 인용, "# " → 큰 글씨
 //  Tab / Shift+Tab → 목록 들여쓰기 / 내어쓰기, Ctrl+B · Ctrl+I, Ctrl+Enter 저장, Esc 취소
 import { icon } from '../../ui/icons.js';
+import { tidyRegion } from './sheetfile.js';
 
 // ── 허용하는 태그·속성만 남긴다 (붙여 넣은 웹 글의 스타일·스크립트는 버림) ──
 const KEEP = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'BR', 'DIV', 'P', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'FONT', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TH', 'TD']);
@@ -69,7 +70,9 @@ function tsvLike(t) {
 }
 function tsvToTable(t) {
   const esc = (x) => x.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const rows = String(t).replace(/\r/g, '').replace(/\n+$/, '').split('\n').slice(0, 80);
+  // 시트를 통째로 복사해도 채워진 표 영역만 남긴다
+  const grid = tidyRegion(String(t).replace(/\r/g, '').replace(/\n+$/, '').split('\n').slice(0, 400).map((l) => l.split('\t')));
+  const rows = (grid.length ? grid : [[String(t)]]).slice(0, 80).map((r) => r.join('\t'));
   const n = Math.max(...rows.map((r) => r.split('\t').length));
   return `<table><tbody>${rows.map((r) => { const c = r.split('\t'); while (c.length < n) c.push(''); return `<tr>${c.map((x) => `<td>${esc(x.replace(/^"|"$/g, '').trim()) || '<br>'}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
 }

@@ -68,7 +68,7 @@ export const POMODORO_LINES = {
   started: (task, min) => `집중 모드 개시. ${min}분.${task ? ` 대상: "${task}".` : ''} 저는 데이터 정리를 하겠습니다.`
 };
 
-// 크롬 알림 (윈도우 오른쪽 아래 알림). 짧고 건조하게. 이모지 금지.
+// OK87 창 알림 (패널/페이지 오른쪽 아래). 짧고 건조하게. 이모지 금지.
 export const NOTIFY_LINES = {
   before: (title, start, left) => ({ title: `[알림] ${left}분 후 일정`, message: `${start} ${title}. 준비하십시오.` }),
   timerDone: (label, len) => ({
@@ -80,6 +80,8 @@ export const NOTIFY_LINES = {
     message: `${min ? `${Math.round(min)}분 ` : ''}집중 완료.${task ? ` "${task}"` : ''} 기록되었습니다. 휴식 ${breakMin}분 개시.`
   }),
   breakDone: { title: '[알림] 휴식 종료', message: '휴식 종료. 다음 집중을 개시하시겠습니까?' },
+  rest: (min) => ({ title: '[알림] 휴식 필요', message: `${min}분째 쉬지 않았습니다. 일어나서 스트레칭하십시오.` }),
+  water: { title: '[알림] 물 마시기', message: '수분 보충 시각입니다.' },
   test: { title: '[알림] 테스트', message: '알림 수신 확인. 이 위치로 보고합니다.' }
 };
 

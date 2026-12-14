@@ -54,10 +54,10 @@ const daysBetweenStr = (a, b) => Math.round((new Date(b) - new Date(a)) / 864000
 // 규칙 목록: [정규식, (match, base, anchor) => 날짜 | null]
 // anchor: 범위의 앞 날짜 ("그 다음주 토요일"의 기준)
 const RULES = [
-  // 명절·공휴일 이름: "추석에", "설날 전날", "크리스마스 이브"
+  // 명절·공휴일 이름: "추석에", "설날 전날", "크리스마스부터"
   [/(?<![가-힣])(크리스마스\s*이브|성탄\s*이브)/, (m, base) => { const y = Number(base.slice(0, 4)); const d = `${y}-12-24`; return d >= base ? d : `${y + 1}-12-24`; }],
-  [/(?<![가-힣])(설날|구정|추석|한가위|어린이날|크리스마스|성탄절|광복절|한글날|개천절|삼일절|현충일|석가탄신일|부처님\s*오신\s*날|초파일)(?=\s|$|에|엔|은|는|이|가|까지|날|연휴|때|전|당일|\?)/, (m, base) => {
-    const name = { 구정: '설날', 한가위: '추석', 크리스마스: '성탄절', 석가탄신일: '부처님오신날', 초파일: '부처님오신날' }[m[1]] || m[1].replace(/\s+/g, '');
+  [/(?<![가-힣])(설날|구정|추석|한가위|어린이날|새해|신정|크리스마스|성탄절|광복절|한글날|개천절|삼일절|현충일|석가탄신일|부처님\s*오신\s*날|초파일)(?=\s|$|에|엔|은|는|이|가|까지|부터|에서|날|연휴|때|전|당일|\?)/, (m, base) => {
+    const name = { 구정: '설날', 한가위: '추석', 새해: '신정', 크리스마스: '성탄절', 석가탄신일: '부처님오신날', 초파일: '부처님오신날' }[m[1]] || m[1].replace(/\s+/g, '');
     const hits = upcomingHolidays(base).filter((h) => h.name.split('·').includes(name));
     if (!hits.length) return null;
     return hits.length >= 3 && /설날|추석/.test(name) && daysBetweenStr(hits[0].date, hits[1].date) === 1 ? hits[1].date : hits[0].date; // 명절은 가운데 날(당일)
@@ -86,16 +86,16 @@ const RULES = [
   [/(\d{1,2})\s*월\s*(\d{1,2})\s*일/, (m, base) => monthDay(base, Number(m[1]), Number(m[2]))],
   [/(?<![\d:])(\d{1,2})\s*[/.]\s*(\d{1,2})(?![\d:시])/, (m, base) => monthDay(base, Number(m[1]), Number(m[2]))],
   // "일주일 후 수요일", "2주 뒤 금요일" → N주 뒤부터 처음 오는 X요일
-  [/(일주일|(\d+|한|두|세|네)\s*주\s*(?:일)?)\s*(?:후|뒤)(?:에)?\s*(?:의\s*)?([일월화수목금토])(?:요일|욜)/, (m, base) => {
+  [/(일주일|이\s*주|삼\s*주|(\d+|한|두|세|네)\s*주\s*(?:일)?)\s*(?:후|뒤)(?:에)?\s*(?:의\s*)?([일월화수목금토])(?:요일|욜)/, (m, base) => {
     // N주가 지난 뒤 처음 오는 X요일
-    const n = m[1] === '일주일' ? 1 : num(m[2]);
+    const n = m[1] === '일주일' ? 1 : /^이\s*주$/.test(m[1]) ? 2 : /^삼\s*주$/.test(m[1]) ? 3 : num(m[2]);
     return n ? nextWeekday(addDays(base, 7 * n), WD[m[3]]) : null;
   }],
-  [/(일주일|(\d+|한|두|세|네)\s*주\s*(?:일)?)\s*(?:후|뒤)/, (m, base) => {
-    const n = m[1] === '일주일' ? 1 : num(m[2]);
+  [/(일주일|이\s*주|삼\s*주|(\d+|한|두|세|네)\s*주\s*(?:일)?)\s*(?:후|뒤)/, (m, base) => {
+    const n = m[1] === '일주일' ? 1 : /^이\s*주$/.test(m[1]) ? 2 : /^삼\s*주$/.test(m[1]) ? 3 : num(m[2]);
     return n ? addDays(base, 7 * n) : null;
   }],
-  [/(\d+|한|두|세)\s*(?:달|개월)\s*(?:후|뒤)/, (m, base) => {
+  [/(\d+|한|두|세|이|삼)\s*(?:달|개월)\s*(?:후|뒤)/, (m, base) => {
     const n = num(m[1]);
     if (!n) return null;
     const d = parseDateStr(base); d.setMonth(d.getMonth() + n);

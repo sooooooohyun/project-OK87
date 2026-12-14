@@ -33,7 +33,12 @@ function parse(buf) {
   const { D, H, n, labels } = hdr;
   const ids = new Uint32Array(buf.slice(o, o + n * 4)); o += n * 4;
   const scale = new Float32Array(buf.slice(o, o + n * 4)); o += n * 4;
-  const q = new Int8Array(buf, o, n * D); o += n * D;
+  let q;
+  if (hdr.q4) { // 4비트 2개를 1바이트에 담은 형식 (용량 절반)
+    const p = new Uint8Array(buf, o, n * D / 2); o += n * D / 2;
+    q = new Int8Array(n * D);
+    for (let i = 0; i < p.length; i++) { q[2 * i] = (p[i] & 15) - 8; q[2 * i + 1] = (p[i] >> 4) - 8; }
+  } else { q = new Int8Array(buf, o, n * D); o += n * D; }
   const f32 = (len) => { const a = new Float32Array(buf.slice(o, o + len * 4)); o += len * 4; return a; };
   const w1 = f32(H * D), b1 = f32(H), w2 = f32(labels.length * H), b2 = f32(labels.length);
   const slot = new Map();

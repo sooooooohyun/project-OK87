@@ -10,6 +10,22 @@ export async function addColor(hex) {
   return true;
 }
 
+// 꾹 눌러 지우기 / 되돌리기
+export async function removeColor(hex) {
+  const { colors = [] } = await chrome.storage.local.get('colors');
+  const idx = colors.findIndex((c) => c.hex === hex);
+  if (idx < 0) return null;
+  const [item] = colors.splice(idx, 1);
+  await chrome.storage.local.set({ colors });
+  return { item, idx };
+}
+export async function restoreColor(item, idx) {
+  const { colors = [] } = await chrome.storage.local.get('colors');
+  if (colors.some((c) => c.hex === item.hex)) return;
+  colors.splice(Math.min(idx, colors.length), 0, item);
+  await chrome.storage.local.set({ colors: colors.slice(0, COLOR_KEEP) });
+}
+
 export function hexToRgb(hex) {
   const n = parseInt(String(hex).slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];

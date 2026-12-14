@@ -132,35 +132,78 @@
     document.addEventListener('mouseup', swallow, true);
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', onScroll, true);
-    if (isSheet()) { root.querySelector('.t').textContent = '셀을 고르고 Ctrl+C 하면 표로 가져와요'; listenCopy(); }
+    if (isSheet()) { root.querySelector('.t').textContent = '표 안의 칸 하나를 누르고 Ctrl+A → Ctrl+C'; listenCopy(); }
   }
 
   // 스프레드시트에서 복사한 셀 → 표 (사이트가 클립보드에 넣은 HTML 표나 탭으로 나뉜 글을 그대로 읽음)
   function listenCopy() {
     if (copyOn) return;
     copyOn = true;
-    const onCopy = (e) => {
-      // 사이트 자기 복사 처리가 끝난 뒤 읽는다
-      let html = '', text = '';
-      try { html = e.clipboardData?.getData('text/html') || ''; text = e.clipboardData?.getData('text/plain') || ''; } catch {}
-      if (!html && !text) text = String(getSelection() || '');
+    const done = (html, text) => {
       const got = rowsFromClip(html, text);
       window.removeEventListener('copy', onCopy);
       copyOn = false;
       stop();
       if (got.rows.length) send({ kind: 'html', rows: got.rows, caption: '' });
-      else toast('복사한 셀을 읽지 못했어요. 메모 쓰는 칸에 Ctrl+V 하면 표로 들어가요.', 3600);
+      else toast('복사한 셀을 읽지 못했어요. 표 안의 칸을 누르고 Ctrl+A 한 번(채워진 영역 선택) 뒤 Ctrl+C 해 보세요.', 4200);
+    };
+    const onCopy = (e) => {
+      // 사이트 자기 복사 처리가 끝난 뒤 읽는다
+      let html = '', text = '';
+      try { html = e.clipboardData?.getData('text/html') || ''; text = e.clipboardData?.getData('text/plain') || ''; } catch {}
+      if (!html && !text) text = String(getSelection() || '');
+      if (!html && !text) {
+        // 시트가 복사 내용을 늦게 넣는 경우: 잠깐 뒤 클립보드에서 직접 읽기
+        setTimeout(async () => {
+          let t = '', h = '';
+          try { t = await navigator.clipboard.readText(); } catch {}
+          done(h, t);
+        }, 180);
+        return;
+      }
+      done(html, text);
     };
     window.addEventListener('copy', onCopy); // 버블 단계: 사이트 처리 다음
+  }
+  // 복사한 셀 → 채워진 표 영역만 (앞뒤 빈 줄·빈 열 자르고, 빈 줄로 갈라진 덩어리가 여럿이면 가장 큰 것만)
+  function tidyCells(rows) {
+    const R = rows.length;
+    const C = Math.max(0, ...rows.map((r) => r.length));
+    const has = (r, c) => Boolean(rows[r]?.[c]?.t);
+    const seen = Array.from({ length: R }, () => new Array(C).fill(false));
+    let best = null;
+    for (let r0 = 0; r0 < R; r0++) for (let c0 = 0; c0 < C; c0++) {
+      if (!has(r0, c0) || seen[r0][c0]) continue;
+      const st = [[r0, c0]]; seen[r0][c0] = true;
+      let top = r0, bot = r0, left = c0, right = c0, n = 0;
+      while (st.length) {
+        const [r, c] = st.pop(); n++;
+        top = Math.min(top, r); bot = Math.max(bot, r); left = Math.min(left, c); right = Math.max(right, c);
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+          const nr = r + dr, nc = c + dc;
+          if (nr < 0 || nc < 0 || nr >= R || nc >= C || seen[nr][nc] || !has(nr, nc)) continue;
+          seen[nr][nc] = true; st.push([nr, nc]);
+        }
+      }
+      if (!best || n > best.n) best = { n, top, bot, left, right };
+    }
+    if (!best) return [];
+    const out = [];
+    for (let r = best.top; r <= best.bot; r++) {
+      const row = [];
+      for (let c = best.left; c <= best.right; c++) row.push(rows[r][c] || { t: '' });
+      if (row.some((c) => c.t)) out.push(row);
+    }
+    return out;
   }
   function rowsFromClip(html, text) {
     if (html && /<table/i.test(html)) {
       const t = new DOMParser().parseFromString(html, 'text/html').querySelector('table');
-      if (t) return readTable(t);
+      if (t) { const got = readTable(t); return { ...got, rows: tidyCells(got.rows) }; }
     }
     const lines = String(text || '').replace(/\r/g, '').replace(/\n+$/, '').split('\n');
     if (!lines.some((l) => l.includes('\t')) && lines.length < 2) return { rows: [] };
-    return { rows: lines.slice(0, 80).map((l) => l.split('\t').map((c) => ({ t: c.replace(/^"|"$/g, '').trim() }))) };
+    return { rows: tidyCells(lines.slice(0, 400).map((l) => l.split('\t').map((c) => ({ t: c.replace(/^"|"$/g, '').trim() })))) };
   }
   function stop() {
     document.removeEventListener('mousemove', onMove, true);

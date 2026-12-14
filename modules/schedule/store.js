@@ -71,6 +71,12 @@ export async function deleteSchedule(id) {
   await saveSchedules((await loadSchedules()).filter((s) => s.id !== id));
 }
 
+export function isDailySchedule(s) {
+  const days = new Set((s?.days || []).map(Number));
+  return s?.type === 'weekly' && (Number(s.interval) || 1) === 1
+    && days.size === 7 && [0, 1, 2, 3, 4, 5, 6].every((day) => days.has(day));
+}
+
 // 이 일정이 그 날짜에 있는지
 export function occursOn(s, dateStr) {
   if (s.type === 'date') return s.endDate ? dateStr >= s.date && dateStr <= s.endDate : s.date === dateStr;

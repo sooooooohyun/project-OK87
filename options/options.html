@@ -69,7 +69,7 @@
     .bl-auto.off input[type=time] { opacity: .45; }
     #bl-state { margin: 6px 0 0; min-height: 1.5em; transition: color 300ms var(--ease); }
     .bl.on #bl-state { color: #b4581b; }
-    /* 크롬 알림: 큰 스위치 + 미리보기 카드 */
+    /* OK87 창 알림: 큰 스위치 + 미리보기 카드 */
     .nt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .nt-head .note { margin: 0; }
     .nt-switch { position: relative; flex: none; width: 40px; height: 24px; }
@@ -307,15 +307,17 @@
   </section>
 
   <section id="notify">
-    <h2>크롬 알림</h2>
+    <h2>OK87 창 알림</h2>
     <div class="nt-head">
-      <p class="note">Ok87 창을 안 보고 있어도 윈도우 오른쪽 아래에 알림으로 알려 줘요.</p>
-      <label class="nt-switch" title="크롬 알림 켜기/끄기"><input id="notify-on" type="checkbox" aria-label="크롬 알림 켜기"><span></span></label>
+      <p class="note">패널이나 페이지의 오른쪽 아래에 OK87 창 알림을 띄워요.</p>
+      <label class="nt-switch" title="OK87 창 알림 켜기/끄기"><input id="notify-on" type="checkbox" aria-label="OK87 창 알림 켜기"><span></span></label>
     </div>
     <div id="notify-kinds" class="nt-kinds">
       <label><input id="notify-schedule" type="checkbox"> 일정·시간 있는 할 일 시작 전 (위 "먼저 말 걸기"의 분 설정을 따라요)</label><br>
       <label><input id="notify-timer" type="checkbox"> 타이머 끝났을 때 ("한 번 더" 버튼)</label><br>
-      <label><input id="notify-pomodoro" type="checkbox"> 포모도로 집중·휴식 끝났을 때</label>
+      <label><input id="notify-pomodoro" type="checkbox"> 포모도로 집중·휴식 끝났을 때</label><br>
+      <label><input id="notify-rest" type="checkbox"> 오래 쉬지 않았을 때 휴식 알림</label><br>
+      <label><input id="notify-water" type="checkbox"> 물 마시기 알림</label>
     </div>
     <div id="notify-preview" class="nt-toast" aria-hidden="true">
       <img src="../assets/notify.png" alt="">

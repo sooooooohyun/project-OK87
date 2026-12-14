@@ -6,7 +6,17 @@
 export const PORTRAIT = {
   body: { default: 'body_default.webp' },
   face: { normal: 'face_normal.webp', talk: 'face_talk.webp', happy: 'face_happy.webp', eat: 'face_eat.webp' },
-  prop: {}
+  prop: {},
+  // 머리핀: 항상 꽂혀 있는 장식 (표정과 따로 겹침)
+  pin: 'pin_hair.webp',
+  // 기본 표정의 눈 단계: 뜸 → 반쯤 → 다 감음. Left는 눈동자가 왼쪽을 볼 때. (깜빡임·곁눈질에 쓴다)
+  eyes: {
+    open: 'face_normal.webp', openLeft: 'face_normal_left.webp',
+    half: 'face_blink.webp', halfLeft: 'face_blink_left.webp',
+    closed: 'face_closed.webp'
+  },
+  // 입은 표정과 따로 겹쳐 그린다 (말할 때만 여닫는다)
+  mouth: { closed: 'mouth_closed.webp', open: 'mouth_open.webp' }
 };
 
 // 시메지 상태별 프레임. 그림은 512x512 (화면에는 설정 크기 96~192px로 줄여 보여 줘서 선명하다).

@@ -95,11 +95,12 @@ async function latestOpen(n) {
 
 // "방금 켰던 탭 꺼 줘" → 어떤 탭인지 보여 주고 확인 버튼 (탭 닫기는 사용자가 눌러야 실행)
 export async function closeAsk(n = 1) {
-  const tabs = await latestOpen(Math.min(Math.max(n, 1), 5));
+  const now = n === 'current';
+  const tabs = now ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true })).slice(0, 1) : await latestOpen(Math.min(Math.max(n, 1), 5));
   if (!tabs.length) return { reply: '닫을 탭을 찾지 못했습니다.' };
   const name = (t) => `"${clip(t.title || host(t.url), 30)}" (${host(t.url)})`;
   const reply = tabs.length === 1
-    ? `가장 최근에 연 탭은 ${name(tabs[0])}입니다. 닫으시겠습니까?`
+    ? `${now ? '지금 보고 있는 탭' : '가장 최근에 연 탭'}은 ${name(tabs[0])}입니다. 닫으시겠습니까?`
     : `가장 최근에 연 탭 ${tabs.length}개입니다. 닫으시겠습니까?\n${tabs.map((t) => `· ${name(t)}`).join('\n')}`;
   return { reply, choices: [{ label: tabs.length === 1 ? '닫기' : `${tabs.length}개 닫기`, action: `tablog:doclose:${tabs.map((t) => t.id).join(',')}`, tone: 'danger' }, { label: '그대로 두기', action: 'tablog:keep' }] };
 }

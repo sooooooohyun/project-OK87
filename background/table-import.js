@@ -119,6 +119,31 @@ function cleanRows(raw) {
 }
 
 // 표 → 메모 (html: 표, text: "칸 | 칸" 줄들 — 검색·퀴즈용)
+export async function createBlankTableMemo(rows = 3, cols = 3) {
+  const r = Math.min(TABLE_MAX_ROWS, Math.max(1, Number(rows) || 3));
+  const c = Math.min(TABLE_MAX_COLS, Math.max(1, Number(cols) || 3));
+  const body = Array.from({ length: r }, () => `<tr>${Array.from({ length: c }, () => '<td><br></td>').join('')}</tr>`).join('');
+  const text = Array.from({ length: r }, () => Array.from({ length: c }, () => '').join(' | ')).join('\n');
+  return addMemo({ text, html: `<table><tbody>${body}</tbody></table>`, title: `${r}×${c} 표` });
+}
+
+export async function createNamedTableMemo(headers = []) {
+  const clean = headers.map((x) => String(x).trim().slice(0, TABLE_CELL_MAX)).filter(Boolean).slice(0, TABLE_MAX_COLS);
+  if (!clean.length) return null;
+  const head = `<tr>${clean.map((name) => `<th>${esc(name)}</th>`).join('')}</tr>`;
+  const body = Array.from({ length: 5 }, () => `<tr>${clean.map(() => '<td><br></td>').join('')}</tr>`).join('');
+  const text = [clean.join(' | '), ...Array.from({ length: 5 }, () => clean.map(() => '').join(' | '))].join('\n');
+  return addMemo({ text, html: `<table><tbody>${head}${body}</tbody></table>`, title: clean.join(', ') });
+}
+
+export async function createVerticalTableMemo(headers = []) {
+  const clean = headers.map((x) => String(x).trim().slice(0, TABLE_CELL_MAX)).filter(Boolean).slice(0, TABLE_MAX_ROWS);
+  if (!clean.length) return null;
+  const body = clean.map((name) => `<tr><th>${esc(name)}</th><td><br></td></tr>`).join('');
+  const text = clean.map((name) => `${name} | `).join('\n');
+  return addMemo({ text, html: `<table><tbody>${body}</tbody></table>`, title: clean.join(', ') });
+}
+
 async function saveTable(rows, { url, title, folder, caption = '' }) {
   const body = rows.map((r) => `<tr>${r.map((c) => {
     const tag = c.th ? 'th' : 'td';

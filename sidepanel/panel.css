@@ -7,6 +7,39 @@ body {
   font-size: 14px;
   min-width: 300px;
 }
+#ok87-notice {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10000;
+  width: min(276px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--sh-pop);
+  animation: ok87-notice-in var(--dur) var(--ease);
+}
+#ok87-notice[hidden] { display: none; }
+.ok87-notice-copy { min-width: 0; flex: 1; }
+.ok87-notice-copy b, .ok87-notice-copy span { display: block; }
+.ok87-notice-copy b { font-size: 12.5px; font-weight: 650; }
+.ok87-notice-copy span { margin-top: 2px; color: var(--ink-2); font-size: 12px; line-height: 1.45; }
+#ok87-notice button {
+  flex: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+@keyframes ok87-notice-in { from { opacity: 0; transform: translateY(8px); } }
 .small { font-size: 12px; color: #5a73a6; margin: 4px 0; }
 button { cursor: pointer; }
 

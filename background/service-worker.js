@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS, FEATURES, POMODORO_WORK_MINUTES, FOCUS_BLOCK_SITES, T
 import { getSettings } from '../config/settings.js';
 import { callAI, callTalk, testKey, summarizePage } from './ai.js';
 import { localAnswer } from './local-intents.js';
+import { fixKeyboard } from './keyboard-typo.js';
+import { followUp, noteTurn, lastChoice } from './followup.js';
 import { classifyIntent, decide, LABEL_KO } from './intent-model/intent-model.js';
 import { rescue } from './intent-model/rescue.js';
 import { initScheduler, clearSpeech, speak, handleChoice, pastSummary } from './scheduler.js';
@@ -13,14 +15,14 @@ import { startPomodoro, stopPomodoro, allowForSession } from '../modules/pomodor
 import { addMemo } from '../modules/memo/store.js';
 import { startShot, finishShot, finishPage, finishBox, keyShot, noteShot } from './memo-shot.js';
 import { saveImageFromUrl } from './image-save.js';
-import { startTablePick, finishTablePick, tableFromImage } from './table-import.js';
+import { startTablePick, finishTablePick, tableFromImage, createBlankTableMemo, createNamedTableMemo, createVerticalTableMemo } from './table-import.js';
 import { createMap, openMap, loadMaps, loadMap, inboxImage } from '../modules/mindmap/store.js';
 import { writerChat, writerAction, writerLocal, writerFocus } from './writer-bridge.js';
 import { runAITask } from './ai-tasks.js';
 import { readAloud, ttsMessage } from './read-aloud.js';
 import { tarotAI } from './tarot-ai.js';
 import { geminiCalls } from './providers/gemini.js';
-import { songAskIntent, songChat, enrichSong, testGeniusKey } from './song-find.js';
+import { songAskIntent, songChat, enrichSong, testGeniusKey, rememberSong } from './song-find.js';
 import { convert } from '../modules/exchange/service.js';
 import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addReadLater } from '../modules/readlater/store.js';
@@ -234,7 +236,10 @@ async function shimejiTellAnswer(res) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // 처리 중 오류가 나도 보낸 쪽이 기다리다 멈추지 않게 항상 답한다
   const before = geminiCalls();
-  handleMessage(msg, sender).then((res) => {
+  handleMessage(msg, sender).then(async (res) => {
+    // "응", "그거 지워줘"가 가리킬 수 있게 방금 답을 기억
+    if (msg?.type === 'CHAT') await noteTurn(msg.text, res?.data).catch(() => {});
+    else if (msg?.type === 'CHOICE') await noteTurn('', res).catch(() => {});
     // 이 말에 Gemini를 썼는지 패널에 알려 준다 (답 아래 "음.." / "흐음..")
     if (res && typeof res === 'object' && (msg?.type === 'CHAT' || msg?.type === 'TALK')) res.usedGemini = geminiCalls() > before;
     sendResponse(res);
@@ -433,12 +438,22 @@ async function handleMessage(msg, sender) {
       return aiThinking(() => callTalk({ apiKey: settings.apiKey, userText: text, history, weather: weather || null }), { tellShimeji: true });
     }
     case 'CHAT': {
+      msg = { ...msg, text: fixKeyboard(msg.text) }; // 한/영 키를 안 바꾸고 친 말 (dkssud → 안녕)
       // "좀 더 생각해 봐", "못 알아듣네", "답답해" → 방금 한 부탁을 AI에게 다시 (규칙으로 답한 게 틀렸을 때)
       const esc = await escalateToAI(String(msg.text || ''));
       if (esc) return esc;
       // 대화 친절도 → 호감도 (AI 안 씀). 욕설이면 크게 깎이고 AI에 보내지 않는다
       const ka = await chatAffection(String(msg.text || '')).catch(() => null);
       if (ka?.rude) return { ok: true, local: true, data: { intent: 'chat', reply: RUDE_REPLY, todos: [], schedules: [], limits: [], actions: [] } };
+      const settings = await getSettings();
+      // 직전 말에 이어지는 한마디: "응"/"아니", "원래대로", "그거 지워줘"
+      const fu = await followUp(String(msg.text || ''), { hasKey: Boolean(settings.apiKey) }).catch((err) => { console.warn('[Ok87] 이어받기 실패:', err); return null; });
+      if (fu?.res) return fu.res;
+      if (fu?.choice) {
+        const r = await handleMessage({ type: 'CHOICE', action: fu.choice }, sender);
+        return { ok: true, local: true, data: { intent: r?.open || 'chat', reply: r?.reply || '처리했습니다.', choices: r?.choices, todos: [], schedules: [], limits: [], actions: [] } };
+      }
+      const askAI = fu?.askAI || null;
       // 긴 글 탭을 보고 있을 때 "이거 보완해 줘" → 그 글을 고쳐서 글 화면에 바뀐 곳을 보여 준다
       const wr = await writerChat(String(msg.text || ''));
       if (wr) return wr;
@@ -454,9 +469,8 @@ async function handleMessage(msg, sender) {
         return { ok: true, local: true, data: { intent: 'habits', todos: [], schedules: [], limits: [], actions: [],
           reply: h ? `습관 "${h.text}" 등록했습니다. 매일 체크하시면 연속 기록이 쌓입니다. 잘못 들어갔으면 ✕로 지우십시오.` : '이미 있는 습관이거나 한도 초과입니다.' } };
       }
-      const settings = await getSettings();
       const activeModules = FEATURES; // AI는 모든 기능을 쓸 수 있다 (패널 카드 고정과 상관없음)
-      const { todos, schedules, weather, pomodoro, pendingAsk, namedDates, ndateAsk, siteOpenAsk, lastDone } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'pomodoro', 'pendingAsk', 'namedDates', 'ndateAsk', 'siteOpenAsk', 'lastDone']);
+      const { todos, schedules, weather, pomodoro, pendingAsk, namedDates, ndateAsk, siteOpenAsk, lastDone, lastCalc } = await chrome.storage.local.get(['todos', 'schedules', 'weather', 'pomodoro', 'pendingAsk', 'namedDates', 'ndateAsk', 'siteOpenAsk', 'lastDone', 'lastCalc']);
       const ctx = {
         activeModules,
         todos: Array.isArray(todos) ? todos : [],
@@ -467,14 +481,16 @@ async function handleMessage(msg, sender) {
         ndateAsk: ndateAsk || null,
         siteOpenAsk: siteOpenAsk || null, // 모르는 사이트라 주소를 되물은 예약 (한 마디 동안)
         userSites: await loadUserSites().catch(() => []), // 채팅으로 등록한 사이트
-        lastDone: lastDone || null // 바로 전에 넣은 일 ("방금 넣은 거 할 일에도")
+        lastDone: lastDone || null, // 바로 전에 넣은 일 ("방금 넣은 거 할 일에도")
+        lastCalc: lastCalc || null // 바로 전에 계산한 값 ("그거 회식비로" → 가계부)
       };
       // 1) 기본 질문은 코드로 바로 답한다 (AI 사용 안 함, 키 없어도 됨)
       const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
-      let local = await localAnswer(msg.text, { ...ctx, hasKey: Boolean(settings.apiKey), focusing, pendingAsk: pendingAsk || null });
+      let local = askAI ? null : await localAnswer(msg.text, { ...ctx, hasKey: Boolean(settings.apiKey), focusing, pendingAsk: pendingAsk || null });
+      if (local && Number.isFinite(local.calcValue)) await chrome.storage.local.set({ lastCalc: { v: local.calcValue, at: Date.now() } });
       // 1-2) 작은 분류 모델 (설정에서 끌 수 있음). 규칙이 다른 종류로 잘못 읽은 것 같으면 AI에게 넘기고, 못 알아들은 말에는 힌트를 붙인다.
       let hint = null, vetoed = null;
-      if (settings.intentModel !== false && !pendingAsk && !String(msg.text).trim().startsWith('/')) {
+      if (settings.intentModel !== false && !pendingAsk && !askAI && !local?.sure && !String(msg.text).trim().startsWith('/')) {
         const pred = await classifyIntent(msg.text);
         if (pred) {
           const d = decide({ local, pred });
@@ -511,10 +527,13 @@ async function handleMessage(msg, sender) {
         return { ok: true, data: local, local: true };
       }
       if (local) { const data = await runLocalActions(local); await rememberLast(data); return { ok: true, data, local: true }; }
+      // "○○ 켜줘"인데 모르는 이름이면 북마크에서 찾아 연다
+      const mark = askAI ? null : await openFromBookmarks(msg.text).catch(() => null);
+      if (mark) return { ok: true, local: true, data: { intent: 'chat', reply: mark, todos: [], schedules: [], limits: [], actions: [] } };
       // 2) 나머지만 AI에게
       const { condition } = await chrome.storage.local.get('condition');
       const patterns = await patternForAI().catch(() => ''); // 사용 패턴 요약 몇 줄 (꺼져 있거나 아직 모자라면 '')
-      const ai = await aiThinking(() => callAI({ apiKey: settings.apiKey, userText: msg.text, ...ctx, condition, patterns, intentHint: hint }), { tellShimeji: true });
+      const ai = await aiThinking(() => callAI({ apiKey: settings.apiKey, userText: askAI || msg.text, ...ctx, condition, patterns, intentHint: hint }), { tellShimeji: true });
       // AI가 실패했는데 규칙의 답이 있었다면 그걸 쓴다 (넘기기만 하고 아무 답도 못 받는 일이 없게)
       if (!ai?.ok && vetoed) { const data = await runLocalActions(vetoed); await rememberLast(data); return { ok: true, data, local: true }; }
       await rememberLast(ai?.data).catch(() => {});
@@ -559,9 +578,11 @@ async function handleMessage(msg, sender) {
     case 'PAST_SUMMARY':
       return { ok: true, past: await pastSummary() };
     case 'CHOICE':
+      if (String(msg.action || '').startsWith('last:')) return { ok: true, ...(await lastChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('pattern:')) return { ok: true, ...(await patternChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('ndate:')) return { ok: true, ...((await namedDateAction(String(msg.action))) || { reply: '' }) };
       if (String(msg.action || '').startsWith('todo:')) return { ok: true, ...((await todoAction(String(msg.action))) || { reply: '' }) };
+      if (String(msg.action || '').startsWith('schedule:')) return { ok: true, ...((await todoAction(String(msg.action))) || { reply: '' }) };
       if (String(msg.action || '').startsWith('watch:')) return { ok: true, ...(await watchChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('focusplan:')) return { ok: true, ...(await planChoice(String(msg.action))) };
       if (String(msg.action || '').startsWith('ytgate:')) return { ok: true, ...((await ytGateAction(String(msg.action))) || { reply: '' }) };
@@ -644,16 +665,18 @@ async function handleMessage(msg, sender) {
     }
     case 'TRANSLATE':
       return translate(msg.text || '');
+    case 'SONG_PICK': // 카드에서 다른 후보를 고름 → 다음에 같은 말이면 그 곡부터
+      await rememberSong(String(msg.lyric || ''), msg.song || {}, true);
+      return { ok: true };
     case 'SONG_ENRICH':
       // 노래 찾기 카드에서 다른 후보를 눌렀을 때 앨범 그림·미리듣기 붙이기
       return { ok: true, song: await enrichSong(msg.song || {}) };
     case 'TEST_GENIUS_KEY':
       return testGeniusKey(String(msg.key || ''));
     case 'TEST_NOTIFY': {
-      // 설정 페이지의 "알림 테스트" 버튼 (설정이 꺼져 있어도 보낸다)
-      const level = await chrome.notifications.getPermissionLevel().catch(() => 'granted');
+      // 설정 페이지의 "알림 테스트" 버튼 (사이드패널/페이지 오른쪽 아래 창 알림)
       await notify('test', NOTIFY_LINES.test.title, NOTIFY_LINES.test.message);
-      return { ok: level === 'granted', level };
+      return { ok: true, level: 'granted' };
     }
     case 'TEST_SPEECH':
       // 설정 페이지의 "말 걸기 테스트" 버튼
@@ -729,6 +752,56 @@ async function runLocalActions(local) {
   if (has('timer:stop')) local.reply = (await stopTimer()) ? TIMER_LINES.stopped : TIMER_LINES.none;
   // 메모 (조각이 여러 개면 여러 번)
   for (const a of local.actions.filter((x) => x.startsWith('memo:add:'))) await addMemo({ text: a.slice(9) });
+  const tableAct = arg('table:create:');
+  if (tableAct != null) {
+    const m = /^(\d+)x(\d+)$/i.exec(tableAct);
+    if (m) {
+      const memo = await createBlankTableMemo(Number(m[1]), Number(m[2]));
+      local.reply = memo ? `${m[1]}×${m[2]} 표를 메모에 만들었습니다.` : '표를 만들지 못했습니다.';
+      local.intent = 'memo';
+    }
+  }
+  const tableHeaders = arg('table:headers:');
+  if (tableHeaders != null) {
+    const memo = await createNamedTableMemo(tableHeaders.split('|').map((x) => x.trim()).filter(Boolean));
+    local.reply = memo ? '가로 열 이름을 붙인 표를 메모에 만들었습니다.' : '표 열 이름을 읽지 못했습니다.';
+    local.intent = 'memo';
+  }
+  const tableVertical = arg('table:vertical:');
+  if (tableVertical != null) {
+    const memo = await createVerticalTableMemo(tableVertical.split('|').map((x) => x.trim()).filter(Boolean));
+    local.reply = memo ? '세로 항목 이름을 붙인 표를 메모에 만들었습니다.' : '표 항목 이름을 읽지 못했습니다.';
+    local.intent = 'memo';
+  }
+  // 열린 현재 탭의 검색칸에만 입력한다. 새 탭은 만들지 않고 열려 있는 페이지를 사용한다.
+  const pageSearch = arg('page:search:');
+  if (pageSearch != null) {
+    const tab = await activeTab();
+    if (!tab?.id) local.reply = '열려 있는 창을 찾지 못했습니다.';
+    else {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          args: [pageSearch],
+          func: (query) => {
+            const input = document.querySelector('input[type="search"], input[name="q"], textarea[name="q"], input[role="searchbox"], input[type="text"]');
+            if (!input) return false;
+            input.focus();
+            input.value = query;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            const form = input.closest('form');
+            if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
+            else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+            return true;
+          }
+        });
+        local.reply = `열린 창의 검색칸에 "${pageSearch}"를 입력했습니다.`;
+      } catch {
+        local.reply = '이 페이지에서는 검색칸을 찾지 못했습니다.';
+      }
+    }
+  }
   // 집중 예약: 확인 카드만 띄운다 (예약은 사용자가 누른 뒤)
   const planAct = arg('focusplan:draft:');
   if (planAct != null) {
@@ -797,8 +870,9 @@ async function runLocalActions(local) {
   if (has('pomodoro:start')) {
     const task = arg('task:') || '';
     const min = Number(arg('min:')) || POMODORO_WORK_MINUTES;
-    await startPomodoro(task, min);
-    local.reply = POMODORO_LINES.started(task, min);
+    const openEnd = has('open:1');
+    await startPomodoro(task, min, { open: openEnd });
+    local.reply = openEnd ? '끄라고 하실 때까지 집중합니다. 끝낼 때는 "집중 꺼줘"라고 하십시오.' : POMODORO_LINES.started(task, min);
   }
   if (has('pomodoro:stop')) local.reply = (await pomoChoice('pomo:stop')).reply;
   // 한꺼번에 끄기·지우기: 목록 + 확인 버튼만 (끄고 지우는 건 버튼을 누른 뒤)
@@ -809,7 +883,7 @@ async function runLocalActions(local) {
   if (tabAct) { const r = await recentTabs(tabAct.slice(7)); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
   // "방금 켰던 탭 꺼 줘" → 어떤 탭인지 보여 주고 닫기 확인
   const closeAct = arg('tablog:close:');
-  if (closeAct != null) { const r = await closeAsk(Number(closeAct) || 1); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
+  if (closeAct != null) { const r = await closeAsk(closeAct === 'current' ? 'current' : Number(closeAct) || 1); local.reply = r.reply; if (r.choices) local.choices = r.choices; }
   const allowAct = arg('focus:allow:');
   if (allowAct != null) local.reply = await allowSite(allowAct);
   if (has('pet:feed')) {
@@ -820,6 +894,7 @@ async function runLocalActions(local) {
     const r = await startShot();
     local.reply = r.ok ? '페이지에서 드래그로 영역을 지정하거나, 위 막대에서 화면 전체 · 페이지 전체를 고르십시오.' : r.reason;
   }
+  if (has('scroll:start') || has('scroll:stop')) local.reply = await autoScroll(has('scroll:start'));
   if (has('reader:toggle')) local.reply = await toggleReader();
   for (const c of ['start', 'stop']) if (has(`tts:${c}`)) local.reply = (await readAloud(c)).reply;
   const tarotQ = arg('tarot:ask:');
@@ -915,7 +990,7 @@ async function logDone(texts) {
 ensurePet().catch(() => {});
 initScheduler();
 initCleanup(); // 안 쓰는 캐시·초안·지난 날씨 자동 정리 (background/cleanup.js)
-// 크롬 알림 버튼: 'timer:<초>:<이름>' 한 번 더, 'focus:<할 일>' 집중 개시
+// 창 알림 버튼: 'timer:<초>:<이름>' 한 번 더, 'focus:<할 일>' 집중 개시
 initNotify(async (action) => {
   const [kind, a1 = '', a2 = ''] = action.split(':');
   if (kind === 'timer') {
@@ -926,6 +1001,8 @@ initNotify(async (action) => {
     const task = decodeURIComponent(a1);
     await startPomodoro(task);
     await speak(POMODORO_LINES.started(task, POMODORO_WORK_MINUTES));
+  } else if (kind === 'water' || kind === 'rest') {
+    await handleChoice(action);
   }
 });
 initPatterns(); // 사용 패턴 기록 (같은 1분 알람)
@@ -935,6 +1012,49 @@ initSiteOpen(); // 정한 시각에 사이트 탭 열기
 initNamedDates();
 initWatch(); // 조건 알림 (비 오면, 영하면, 예산 넘으면)
 initTabLog(); // 최근에 연 탭 기억 ("방금 무슨 탭 켰었지")
+
+// "롤 20 켜줘"처럼 사전에 없는 이름: 북마크 제목·주소에서 찾는다
+async function openFromBookmarks(text) {
+  const m = /^(.{2,20}?)\s*(?:을|를)?\s*(?:켜\s*줘|켜|열어\s*줘|열어|들어가\s*줘)[.!~]*$/.exec(String(text || '').trim());
+  if (!m) return null;
+  const squash = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const q = squash(m[1]);
+  if (q.length < 2) return null;
+  const all = [];
+  const walk = (nodes) => { for (const n of nodes || []) { if (n.url) all.push(n); else walk(n.children); } };
+  walk(await chrome.bookmarks.getTree());
+  const web = all.filter((b) => /^https?:/.test(b.url));
+  const host = (u) => { try { return squash(new URL(u).hostname.replace(/^www\./, '')); } catch { return ''; } };
+  const hit = web.find((b) => squash(b.title) === q) || web.find((b) => squash(b.title).includes(q)) || web.find((b) => host(b.url).includes(q));
+  if (!hit) return null;
+  await chrome.tabs.create({ url: hit.url });
+  return `북마크에서 "${(hit.title || hit.url).slice(0, 40)}"을(를) 열었습니다.`;
+}
+
+// 지금 탭 자동 스크롤. 마우스·키보드를 건드리면 멈춘다
+async function autoScroll(on) {
+  const tab = await activeTab();
+  if (!tab?.id || !/^https?:|^file:/.test(tab.url || '')) return '이 페이지는 스크롤할 수 없습니다. 일반 웹페이지에서 실행하십시오.';
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [on], func: (start) => {
+      window.__ok87Scroll?.();
+      if (!start) return;
+      let id = 0, y = window.scrollY, prev = 0;
+      const stop = () => { cancelAnimationFrame(id); for (const e of ['wheel', 'keydown', 'mousedown', 'touchstart']) removeEventListener(e, stop, true); window.__ok87Scroll = null; };
+      const step = (now) => {
+        y += prev ? Math.min(now - prev, 100) * 0.06 : 0;
+        prev = now;
+        window.scrollTo({ top: y, behavior: 'instant' });
+        if (y >= document.documentElement.scrollHeight - innerHeight) return stop();
+        id = requestAnimationFrame(step);
+      };
+      for (const e of ['wheel', 'keydown', 'mousedown', 'touchstart']) addEventListener(e, stop, true);
+      window.__ok87Scroll = stop;
+      id = requestAnimationFrame(step);
+    } });
+  } catch { return '이 페이지는 스크롤할 수 없습니다.'; }
+  return on ? '천천히 내립니다. 휠이나 키를 건드리면 멈춥니다.' : '스크롤을 멈췄습니다.';
+}
 
 // web:open:<주소>|<부를 이름>[|new]  (local-intents.js siteIntent)
 async function openSite(act) {

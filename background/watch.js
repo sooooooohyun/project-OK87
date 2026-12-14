@@ -2,7 +2,7 @@
 // 규칙: storage 'watchRules' = [{ id, cond, label, th, date, notBefore, repeat, note, expires, lastFired, createdAt }]
 //   cond: rain | cold | hot | dust | budget | spend
 // 확인: 30분 알람 + 날씨 캐시·가계부가 바뀔 때. 날씨는 getWeather()의 캐시가 새것이면 다시 받지 않는다.
-// 맞으면 크롬 알림 + 캐릭터 한마디. 한 번짜리는 알린 뒤 지우고, "~마다"는 하루(예산은 한 달)에 한 번만.
+// 맞으면 OK87 창 알림 + 캐릭터 한마디. 한 번짜리는 알린 뒤 지우고, "~마다"는 하루(예산은 한 달)에 한 번만.
 import { todayStr, addDays, formatKo } from '../modules/date-utils.js';
 import { getWeather, getLocation } from '../modules/weather/service.js';
 import { loadLedger, loadLedgerSettings, monthSummary, thisMonth, won } from '../modules/ledger/store.js';

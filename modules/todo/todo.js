@@ -109,7 +109,7 @@ async function renderNow() {
   if (!box?.isConnected) return; // 카드가 닫혀 있으면 다시 그리지 않음
   const allTodos = await loadTodos();
   const schedules = await loadSchedules();
-  const { namedDates = [], todoShowCal } = await chrome.storage.local.get(['namedDates', 'todoShowCal']);
+  const { namedDates = [], todoShowCal, todoLunar } = await chrome.storage.local.get(['namedDates', 'todoShowCal', 'todoLunar']);
   if (!calPrefLoaded) { calPrefLoaded = true; if (todoShowCal === false) showCalendar = false; }
   const todos = allTodos.filter((t) => t.date === selectedDate).sort(byTime);
   const isToday = selectedDate === todayStr();
@@ -148,6 +148,8 @@ async function renderNow() {
       todos: allTodos,
       schedules,
       namedDates,
+      lunar: todoLunar !== false,
+      onLunar: (on) => { chrome.storage.local.set({ todoLunar: on }); render(); },
       onPick: (date) => { selectedDate = date; render(); },
       onMonth: (month) => { calendarMonth = month; render(); }
     });

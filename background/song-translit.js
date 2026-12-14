@@ -8,12 +8,12 @@ const WORDS = {
   it: '잇 이트', the: '더 디', a: '어', and: '앤 앤드 엔', or: '오어', to: '투 터', of: '오브 어브', in: '인', on: '온', at: '앳', for: '포 포어',
   with: '위드 윗', be: '비', is: '이즈', am: '앰 엠', was: '워즈', can: '캔', "can't": '캔트 캔', "don't": '돈트 돈', do: '두', know: '노우 노',
   yeah: '예 예아 예에', oh: '오 오우', baby: '베이비', babe: '베이브', love: '러브 럽', like: '라이크 라익', wanna: '워너 워나 원나', gonna: '거너 고나 가나 가너',
-  gotta: '가타 가러 갓타', want: '원트 원', need: '니드', go: '고', get: '겟', got: '갓', let: '렛', "let's": '렛츠 렛스', run: '런', up: '업', down: '다운', all: '올',
+  gotta: '가타 가러 갓타', want: '원트 원', need: '니드', go: '고', get: '겟', got: '갓', let: '렛', "let's": '렛츠 렛스', run: '런', up: '업', under: '언더', down: '다운', all: '올',
   night: '나잇 나이트', day: '데이', tonight: '투나잇 투나이트', time: '타임', feel: '필', heart: '하트', dance: '댄스', party: '파티', girl: '걸', boy: '보이',
   dream: '드림', fire: '파이어', light: '라이트', shine: '샤인', star: '스타', sky: '스카이', fly: '플라이', high: '하이', hold: '홀드', hand: '핸드',
   kiss: '키스', cry: '크라이', die: '다이', live: '리브', life: '라이프', world: '월드', everything: '에브리띵 에브리씽', every: '에브리', body: '바디',
   everybody: '에브리바디', somebody: '썸바디 섬바디', nobody: '노바디', crazy: '크레이지', stop: '스탑 스톱', come: '컴', back: '백', again: '어게인',
-  forever: '포에버 포레버', never: '네버', ever: '에버', just: '저스트', so: '쏘 소', good: '굿', bad: '배드 뱃', hot: '핫', cool: '쿨', sweet: '스윗 스위트',
+  forever: '포에버 포레버', never: '네버', ever: '에버', just: '저스트', so: '쏘 소', good: '굿', bad: '배드 뱃', hot: '핫', cool: '쿨', sweet: '스윗 스위트', skin: '스킨',
   honey: '허니', sugar: '슈가', right: '라잇', now: '나우', how: '하우', what: '왓', why: '와이', who: '후', when: '웬', where: '웨어', this: '디스', that: '댓',
   here: '히어', there: '데어', say: '세이', tell: '텔', talk: '토크', call: '콜', look: '룩', see: '씨 시', watch: '와치', make: '메이크', take: '테이크',
   give: '기브 깁', keep: '킵', break: '브레이크', fall: '폴', free: '프리', slave: '슬레이브', master: '마스터', boss: '보스', money: '머니', bang: '뱅',
@@ -25,12 +25,13 @@ const WORDS = {
   forget: '포겟', remember: '리멤버', believe: '빌리브', hey: '헤이', yo: '요', shut: '셧', sexy: '섹시', style: '스타일', bubble: '버블', jump: '점프',
   rise: '라이즈', fight: '파이트', kill: '킬', dead: '데드', wild: '와일드', young: '영', old: '올드', new: '뉴', big: '빅', little: '리틀', only: '온리',
   maybe: '메이비', coming: '커밍', going: '고잉', loving: '러빙', miss: '미스', lie: '라이', truth: '트루스', real: '리얼', fake: '페이크', show: '쇼',
-  dynamite: '다이너마이트', butter: '버터', attention: '어텐션', hype: '하입', next: '넥스트', level: '레벨', bounce: '바운스', touch: '터치', ready: '레디',
+  dynamite: '다이너마이트', butter: '버터', attention: '어텐션', hype: '하입', next: '넥스트 넥슽 넥쓰트', level: '레벨', bounce: '바운스', touch: '터치', ready: '레디',
   heaven: '헤븐', angel: '엔젤', devil: '데빌', moon: '문', sun: '썬 선', fantasy: '판타지', magic: '매직', crush: '크러쉬 크러시', wish: '위시', dope: '도프',
   savage: '새비지', energy: '에너지', power: '파워', fine: '파인', mine: '마인', sign: '사인', talking: '토킹', walking: '워킹',
   thinking: '띵킹 씽킹', dancing: '댄싱', shining: '샤이닝', boyfriend: '보이프렌드', girlfriend: '걸프렌드', friend: '프렌드', yes: '예스', ok: '오케이',
   blood: '블러드', sweat: '스웻', tear: '티어', wings: '윙스', spring: '스프링', winter: '윈터', snow: '스노우', together: '투게더', bring: '브링', thing: '띵 씽',
   think: '띵크 씽크', will: '윌', jude: '쥬드 주드', 'make it': '메이킷 메잌잇', 'thank you': '땡큐 쌩큐', 'you ': '큐', 'rock you': '락큐', 'take it': '테이킷', 'make you': '메이큐',
+  lovely: '러블리', beautiful: '뷰티풀', wonderful: '원더풀', "isn't": '이즌', help: '헬프', save: '세이브', from: '프롬',
   tiger: '타이거', "it's": '잇츠', 'eye of the': '아이오브더'
 };
 
@@ -45,9 +46,19 @@ const HANGUL = /^[가-힣]+$/;
 // 흔한 한국어 낱말·토씨: 이런 말은 영어로 바꾸지 않는다 ("다시"가 "da see"가 되지 않게)
 const KOREAN_WORDS = /^(다시|너|나|내|네|난|넌|널|날|우리|그대|사랑|오늘|내일|지금|이제|모두|하나|둘|셋|마음|눈물|하늘|바람|별|꿈|노래|시간|세상|사람|이렇게|그렇게|정말|진짜|계속|아직|자꾸|그냥|함께|같이|멈출|수가|없어|있어|해|줘|봐|가|와|돼|좋아|싫어|미안|고마워|안녕|보고|싶어|싶다|몰라|알아|말해|하고|그리고|근데|또|더|다|좀|막|왜|어디|언제|누구)$/;
 
+// 진짜 한국어 가사인가: 흔한 한국어 낱말·토씨가 붙은 덩어리가 절반을 넘으면 영어 등으로 바꾸지 않는다
+const KOREAN_STEM = /^(사랑|바다|당신|나는|너는|우리|그대|해변|여자|남자|왕자|공주|마음|눈물|하늘|노래|아무|대답|바보|지우|힘들|정신|맨정신|오빠|언니|누나|어디|오늘|내일|사람|시간|세상|생각|기억|이제|다시|정말|모든|함께|영원|하루|그냥|자꾸|아직|좋|없|있|싶|몰라|알아|보고|흔들|신이)|(은|는|을|를|에게|에서|처럼|까지|부터|하면|해서|했어|해요|니까|지만|어요|아요|던|못해|할까|일까|인데|는데|걸)$|^(너|나|내|네|난|넌|널|날|왜|수|할|눈|코|입|손|길|밤|꿈|별|봄|말|그|이|저|더|다|또|좀|꼭|잘|못|안)(가|의|도|만)?$/;
+export function isKoreanLyric(lyric) {
+  const toks = String(lyric || '').split(/[\s~!?.,]+/).filter((t) => /[가-힣]/.test(t) && !/^(오+|아+|음+|우+|워+|예|야)$/.test(t));
+  return toks.length >= 2 && toks.filter((t) => KOREAN_STEM.test(t)).length > toks.length / 2;
+}
+
 // 한 덩어리(띄어쓰기 없는 한글)를 표 단어로 전부 쪼갤 수 있으면 영어 단어 배열, 아니면 null
 // 조각 수가 적을수록, 한 글자 조각이 적을수록 좋다 (DP)
-export function splitHangul(chunk) {
+export const splitHangul = (chunk) => splitWith(chunk, TABLE, MAX_LEN);
+export const isKoreanWord = (w) => KOREAN_WORDS.test(w);
+// 다른 언어 표(song-lang.js)도 같은 방법으로 쪼갠다
+export function splitWith(chunk, table, maxLen) {
   const s = String(chunk || '');
   if (!s || !HANGUL.test(s)) return null;
   const n = s.length;
@@ -55,8 +66,8 @@ export function splitHangul(chunk) {
   best[0] = { cost: 0, words: [] };
   for (let i = 0; i < n; i++) {
     if (!best[i]) continue;
-    for (let L = 1; L <= MAX_LEN && i + L <= n; L++) {
-      const en = TABLE.get(s.slice(i, i + L));
+    for (let L = 1; L <= maxLen && i + L <= n; L++) {
+      const en = table.get(s.slice(i, i + L));
       if (!en) continue;
       const cost = best[i].cost + 1 + (L === 1 ? 0.6 : 0);
       if (!best[i + L] || cost < best[i + L].cost) best[i + L] = { cost, words: [...best[i].words, en] };

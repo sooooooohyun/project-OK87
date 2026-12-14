@@ -1,0 +1,39 @@
+/* v8: 색 추출 꾹 눌러 삭제 · 날씨 새로고침 · D-day D+ · 달력 음력 껐다 켜기 (토큰만 사용 → 다크 자동) */
+/* 색 추출 */
+html:root .cp-sw, html:root .cp-big { touch-action: manipulation; user-select: none; -webkit-user-select: none; transition: transform 550ms cubic-bezier(.3, .7, .3, 1), box-shadow 200ms ease, opacity 550ms ease; }
+html:root .cp-sw.pressing, html:root .cp-big.pressing { transform: scale(.8); opacity: .55; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--danger); }
+html:root .cp-hint { margin: 10px 0 0; font-size: 10.5px; line-height: 1.4; color: var(--faint); }
+html:root .cp-undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 6px 6px 6px 10px; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: 12px; animation: cp-undo-in 260ms cubic-bezier(.2, .9, .3, 1.2); }
+html:root .cp-undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html:root .cp-undo-btn { flex: none; min-height: 24px; padding: 0 10px; border: none; border-radius: 6px; background: rgba(255, 255, 255, .18); color: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+html:root .cp-undo-btn:hover { background: rgba(255, 255, 255, .3); }
+@keyframes cp-undo-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* 날씨 새로고침: 위치 찾는 동안 빙글 */
+html:root .weather-refresh.spin svg { animation: wx-spin 900ms linear infinite; }
+html:root .weather-refresh:disabled { opacity: .7; cursor: progress; }
+@keyframes wx-spin { to { transform: rotate(360deg); } }
+
+/* D-day */
+html:root .dd-opts { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 8px; }
+html:root .dd-seg { display: flex; padding: 2px; gap: 2px; border-radius: var(--r-sm); background: var(--hover); }
+html:root .dd-seg button { flex: 1; min-width: 0; min-height: 26px; padding: 0 6px; border: none; border-radius: 6px; background: transparent; color: var(--mute); font-size: 11.5px; font-weight: 550; white-space: nowrap; cursor: pointer; transition: background 180ms ease, color 180ms ease; }
+html:root .dd-seg button:hover { color: var(--ink); }
+html:root .dd-seg button.on { background: var(--surface); color: var(--accent-text, var(--accent)); box-shadow: 0 1px 2px rgba(23, 34, 56, .12); }
+html:root .dd-note { margin: 0; font-size: 10.5px; line-height: 1.4; color: var(--faint); }
+html:root .dd-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-text); font-size: 9.5px; font-style: normal; font-weight: 600; line-height: 1.6; vertical-align: 1px; white-space: nowrap; }
+html:root .dd-list li.up b { color: var(--accent-text, var(--accent)); }
+
+/* 달력 음력 */
+html:root .cal-sub { display: flex; justify-content: flex-end; margin: -2px 0 6px; }
+html:root .cal-lunar-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 20px; padding: 0 8px 0 5px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--faint); font-size: 10px; font-weight: 550; cursor: pointer; transition: background 180ms ease, color 180ms ease, border-color 180ms ease; }
+html:root .cal-lunar-btn i { position: relative; width: 14px; height: 8px; border-radius: 999px; background: var(--line-2, var(--line)); transition: background 180ms ease; }
+html:root .cal-lunar-btn i::after { content: ''; position: absolute; top: 1px; left: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--surface); transition: transform 200ms cubic-bezier(.3, .8, .3, 1.2); }
+html:root .cal-lunar-btn.on { color: var(--accent-text, var(--accent)); border-color: var(--accent); }
+html:root .cal-lunar-btn.on i { background: var(--accent); }
+html:root .cal-lunar-btn.on i::after { transform: translateX(6px); }
+html:root .cal-lunar { display: block; font-size: 8.5px; line-height: 1.2; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { html:root .cp-sw, html:root .cp-big, html:root .cp-undo, html:root .weather-refresh.spin svg { animation: none; transition: none; } }
+html:root .dd-list li > span:nth-of-type(1) { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+html:root .dd-list li > span.small { white-space: nowrap; flex: none; }
+html:root .dd-tag { display: table; margin: 3px 0 0; }

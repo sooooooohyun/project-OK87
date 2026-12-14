@@ -10,11 +10,12 @@ import { icon } from '../../ui/icons.js';
 import { sendTo, memoText } from '../link.js';
 import { dragHasImage, imagesFromDrop, imagesFromPaste, ingestImage, downloadAs, forAI, fmtLabel } from './image.js';
 import { renderWritingList, countWritings } from '../writing/panel.js';
-import { openWriting } from '../writing/store.js';
+import { openWriting, createWriting } from '../writing/store.js';
 import { buildGraph, neighborsOf, addLink, removeLink, buildLinkMap, LINK_RE } from './links.js';
 
 // "보내기"로 이어 줄 기능들 (메모 글은 꾸밈을 뺀 맨 글자로 보낸다)
 const SEND_TO = [
+  { id: 'writing', label: '긴 글로' },
   { id: 'todo', label: '할 일로' },
   { id: 'charcount', label: '글자 수 세기' },
   { id: 'wrongnote', label: '오답노트로' },
@@ -202,7 +203,7 @@ function wireDrop(el) {
 }
 
 // 그림 여러 장 저장 (한 장 = 메모 하나). 어느 페이지에서 왔는지는 지금 보고 있는 탭으로 적는다.
-async function saveImages(list) {
+export async function saveImages(list) {
   say(list.length > 1 ? `그림 ${list.length}장 저장하는 중…` : '그림 저장하는 중…');
   const tab = await activeTab();
   const page = /^https?:/.test(tab?.url || '') ? { url: tab.url, title: tab.title || '' } : { url: '', title: '' };
@@ -215,6 +216,7 @@ async function saveImages(list) {
     } catch (e2) { err = e2.message; }
   }
   say(ok ? `그림 ${ok}장을 저장했어요. 받기 버튼으로 PNG·JPG로 받을 수 있어요.${err ? ` (${list.length - ok}장은 실패)` : ''}` : err || '그림을 저장하지 못했어요.');
+  return { ok, fail: list.length - ok, err };
 }
 
 // 그림 → 표 (AI). 처음 한 번은 동의를 받는다.
@@ -500,6 +502,16 @@ function wireItem(li, m, folders) {
     const to = b.dataset.send;
     const t = memoText(m);
     view.sending = '';
+    if (to === 'writing') {
+      // 짧은 메모(표 포함) → 새 긴 글. 메모는 그대로 남는다
+      const html = `${m.html ? sanitize(m.html) : textToHTML(m.text || '').replace(/^/, '<p>').replace(/$/, '</p>')}`;
+      createWriting(m.name || m.title || '', html).then((d) => {
+        if (!d) { say('긴 글이 가득 찼어요. 안 쓰는 글을 지우고 다시 해 주세요.'); return; }
+        say('긴 글로 옮겼어요. 메모는 그대로 남아 있어요.');
+        openWriting(d.id);
+      });
+      return;
+    }
     if (to === 'todo') {
       // 여러 줄이면 줄마다 할 일 하나 (최대 8개)
       // 표가 있으면 머리줄(첫 줄)은 할 일이 아니니 뺀다

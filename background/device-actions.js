@@ -41,6 +41,7 @@ export async function deviceAction(action) {
     const now = await getVolume(tab.id);
     const n = Number(raw) || 0;
     const want = kind === 'set' ? n
+      : kind === 'half' ? Math.round(now / 2)
       : kind === 'boost' ? Math.max(now, 100) + 100
       : kind === 'max' ? (now < 100 ? 100 : now + 100)
       : now + n;

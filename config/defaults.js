@@ -49,8 +49,8 @@ export const DEFAULT_SETTINGS = {
   patternLearn: true,    // 사용 패턴 기억하기 (내 컴퓨터에만 저장)
   patternTips: true,     // 패턴에 맞춰 가끔 먼저 제안하기
   triggers: null,        // null이면 아래 DEFAULT_TRIGGERS를 쓴다
-  // 크롬 알림 (윈도우 오른쪽 아래 앱 알림). on을 끄면 전부 꺼진다.
-  notify: { on: true, schedule: true, timer: true, pomodoro: true },
+  // OK87 창 알림 (패널/페이지 오른쪽 아래). on을 끄면 전부 꺼진다.
+  notify: { on: true, schedule: true, timer: true, pomodoro: true, rest: true, water: true },
   consent: {             // AI로 민감할 수 있는 정보를 보내는 데 동의했는지
     pageText: false,     // 현재 페이지 글 (페이지 요약)
     tabs: false,         // 탭 제목·주소 (탭 주제별 묶기)
@@ -256,6 +256,9 @@ export const BOOKMARK_UNDO_DAYS = 7;          // 북마크 정리 되돌리기 �
 export const ORPHAN_GRACE_HOURS = 24;         // 어디에도 안 붙은 그림: 처음 본 뒤 이만큼 지나도 그대로면 지운다
 
 // 가사로 노래 찾기 (background/song-find.js)
-export const SONG_FETCH_TIMEOUT_MS = 6000; // 가사·음악 검색 한 번의 시간 제한
+export const SONG_FETCH_TIMEOUT_MS = 3000; // 가사·음악 검색 한 번의 시간 제한
 export const SONG_CACHE_MINUTES = 1440;    // 같은 가사로 다시 물으면 검색·AI를 다시 하지 않는다
+export const SONG_EARLY_MATCH = 0.9;       // 가사가 이만큼 맞는 곡이 나오면 먼저 보여 주고, 나머지는 계속 찾아 갱신한다
+export const SONG_SKIP_SCORE = -0.4;       // 다른 언어 변환 점수가 이보다 높으면(네 낱말 이상) 영어 변환 검색은 생략
+export const SONG_MEMORY_MAX = 200;        // 기억해 두는 "검색한 말 → 곡" 개수
 export const SONG_DEBUG = true; // 노래 찾기 카드에 어디서 찾았는지(Genius·LRCLIB·AI) 표시. 시험 중에만 true → 배포 전에 false로

@@ -2,9 +2,10 @@
 // 여기서 못 알아들으면 null을 돌려주고, 그때만 Gemini를 부른다.
 // 답의 모양은 AI 응답과 같다: { intent, reply, todos, schedules, limits, actions }
 import { todayStr, addDays, formatKo, validTime, daysBetween, timeToMin } from '../modules/date-utils.js';
-import { schedulesOn } from '../modules/schedule/store.js';
+import { isDailySchedule, schedulesOn } from '../modules/schedule/store.js';
 import { describeWeather } from '../modules/weather/codes.js';
 import { normalizeSite } from '../modules/limiter/store.js';
+import { fixTypos, quickIntent } from './quick-intents.js';
 import { convert, CURRENCY_NAMES } from '../modules/exchange/service.js';
 import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addMemo } from '../modules/memo/store.js';
@@ -22,6 +23,8 @@ import { unitFromChat } from '../modules/units/convert.js';
 import { ddayLabel } from '../modules/dday/store.js';
 import { parseExpense, parseAmount, loadLedgerSettings } from '../modules/ledger/store.js';
 import { parseGate, kindsIn, YT_WORD, KIND_ORDER } from '../modules/limiter/yt-gate.js';
+import { slotAssist } from './slot-model/slot-model.js';
+import { labelOfAnswer, classifyIntent } from './intent-model/intent-model.js';
 
 // 아무것도 안 붙여도 되는 명령어
 // 내용 없이 써도 되는 명령어 (없으면 카드를 연다)
@@ -933,10 +936,83 @@ function answer(intent, reply, extra = {}) {
   return { intent, reply, todos: [], schedules: [], limits: [], actions: [], ...extra };
 }
 
+function longWritingTableIntent(text) {
+  let t = String(text || '').trim().replace(/^\/(?:긴\s*글|긴글)\s*/, '긴글 ');
+  if (!/긴\s*글/.test(t) || !/(?:제목|안에|본문|만들|작성|생성|표|테이블)/.test(t)) return null;
+  const size = /(\d{1,2})\s*(?:x|X|×|\*)\s*(\d{1,2})/.exec(t)
+    || /(\d{1,2})\s*행\s*(\d{1,2})\s*열/.exec(t)
+    || /(\d{1,2})\s*줄\s*(\d{1,2})\s*(?:칸|열)/.exec(t);
+  const titleMatch = /제목(?:은|이|을|를)?\s*[:：]?\s*(.+?)(?=\s*(?:(?:으로|로)\s*)?(?:안에|본문|내용|표|테이블)|[.!~]*$)/.exec(t);
+  const title = titleMatch?.[1]?.trim().replace(/(?:으로|로)$/, '').slice(0, 120) || '';
+  let rows = 0, cols = 0, orientation = '';
+  let values = [];
+  if (size) {
+    rows = Number(size[1]);
+    cols = Number(size[2]);
+    if (rows < 1 || cols < 1 || rows > 16 || cols > 16) return null;
+  } else {
+    const direction = /(?:이렇게\s*)?(가로|세로)(?:로)?/.exec(t);
+    if (!direction) return null;
+    const marker = /(?:표|테이블)(?:를|가|는|도)?\s*/.exec(t);
+    const inside = /(?:안에|본문에|내용에)\s*/.exec(t);
+    const start = marker ? marker.index + marker[0].length : inside ? inside.index + inside[0].length : -1;
+    if (start < 0 || direction.index < start) return null;
+    values = t.slice(start, direction.index)
+      .replace(/\s*이렇게\s*$/, '')
+      .split(/[\s,，、|]+/)
+      .filter((x) => x && !/^(?:표|테이블|이렇게|가로|세로|안에|본문|내용)$/.test(x))
+      .slice(0, 17);
+    if (values.length < 2 || values.length > 16) return null;
+    orientation = direction[1] === '가로' ? 'horizontal' : 'vertical';
+    rows = orientation === 'horizontal' ? 1 : values.length;
+    cols = orientation === 'horizontal' ? values.length : 1;
+  }
+  if (!size && !values.length) return null;
+  return answer('memo', '', {
+    actions: [`writing:table:${encodeURIComponent(JSON.stringify({ title, rows, cols, orientation, values }))}`]
+  });
+}
+
+function undoLastIntent(text, { lastDone, todos = [], schedules = [] } = {}) {
+  const t = String(text || '').trim();
+  if (!/^(?:나\s*)?(?:방금|아까|마지막으로)\s*(?:한|했던|추가한|넣은|만든)\s*(?:거|것|일|일정|스케줄|할\s*일)(?:을|를)?\s*(?:취소|취소해|지워|삭제|되돌려)/.test(t)
+    || !lastDone?.at || Date.now() - lastDone.at >= 10 * 60 * 1000) return null;
+  if (lastDone.kind === 'schedule') {
+    const choices = [{ label: '방금 일정만 취소', action: 'schedule:del:last', tone: 'danger' }];
+    if (schedules.length > 1) choices.push({ label: `고정 일정 ${schedules.length}개 모두 지우기`, action: 'schedule:del:all', tone: 'danger' });
+    choices.push({ label: '그대로 두기', action: 'todo:keep' });
+    const preview = schedules.length > 1 ? `\n현재 일정 ${schedules.length}개:\n${schedules.map((s) => `· ${s.title}`).join('\n')}` : '';
+    return answer('schedule', `방금 추가한 "${lastDone.title}" 일정입니다. 무엇을 취소할까요?${preview}`, { choices, sure: true });
+  }
+  if (lastDone.kind === 'todo') {
+    const hit = todos.find((x) => !x.done && String(x.text || '').includes(lastDone.title));
+    if (hit) return answer('todo', `"${hit.text}" 할 일을 지우시겠습니까?`, {
+      choices: [{ label: '지우기', action: `todo:del:${hit.id}`, tone: 'danger' }, { label: '그대로 두기', action: 'todo:keep' }],
+      sure: true
+    });
+  }
+  return null;
+}
+
+function dailyScheduleDeleteIntent(text, schedules = []) {
+  const t = String(text || '').trim();
+  if (!/(?:매일|맨날|날마다)\s*(?:하는\s*)?(?:고정\s*)?(?:일정|스케줄)/.test(t)
+    || !/(꺼|끄|취소|삭제|지워|없애)/.test(t)) return null;
+  const daily = schedules.filter(isDailySchedule);
+  if (!daily.length) return answer('schedule', '매일 반복 일정이 없습니다.', { sure: true });
+  return answer('schedule', `매일 반복 일정 ${daily.length}개를 지울까요?\n${daily.map((s) => `· ${s.title}`).join('\n')}`, {
+    choices: [{ label: `매일 일정 ${daily.length}개 지우기`, action: 'schedule:del:daily', tone: 'danger' }, { label: '그대로 두기', action: 'todo:keep' }],
+    sure: true
+  });
+}
+
 // "오후 4시", "4시 반", "16:30" → "HH:MM". 오전/오후가 없으면 1~7시는 오후로 본다.
 function findTime(text) {
   const m = /(오전|오후|아침|저녁|밤)?\s*(\d{1,2})\s*(?:시(?!간)\s*(?:(\d{1,2})\s*분|반)?|:(\d{2}))/.exec(text);
-  if (!m) return { time: '', rest: text };
+  if (!m) {
+    const defaultTime = /아침|오전/.test(text) ? '07:00' : /점심|낮/.test(text) ? '12:00' : /저녁/.test(text) ? '18:00' : /밤|새벽/.test(text) ? '20:00' : '';
+    return { time: defaultTime, rest: text };
+  }
   let h = Number(m[2]);
   const min = m[3] ? Number(m[3]) : m[4] ? Number(m[4]) : /반/.test(m[0]) ? 30 : 0;
   // "7시 기상", "6시 출근"처럼 아침에 하는 일이면 오전으로 본다 (전에는 19:00이 됐다)
@@ -975,6 +1051,7 @@ function findTimeRange(text) {
 
 function findDate(text) {
   // "금요일", "다음 주 화요일", "3일 뒤", "12월 20일" 같은 말은 date-parse.js 가 계산한다 (답에 날짜를 보여 줘서 틀리면 바로 보이게)
+  if (/내일/.test(text)) return { date: addDays(todayStr(), 1), rest: text.replace(/내일/, ' ') };
   if (!/(^|\s)낼(?=\s|$)/.test(text)) {
     const ex = findDateExprs(text);
     if (ex.length && !/^(오늘)$/.test(ex[0].text)) {
@@ -1128,7 +1205,26 @@ function themeIntent(t) {
 // ── 공부 도우미 ──
 const prettyExpr = (e) => e.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/(\d)([+-])/g, '$1 $2 ').replace(/\^/g, '^');
 function calcReply(c) {
-  return answer('calc', `${prettyExpr(c.expr)} = ${formatNumber(c.value)}`);
+  // calcValue: 서비스 워커가 'lastCalc' 로 적어 둔다 → 다음 말 "그거 회식비로"가 이 값을 가계부에 넣는다
+  return answer('calc', `${prettyExpr(c.expr)} = ${formatNumber(c.value)}`, { calcValue: c.value });
+}
+// "그거 회식비로", "방금 계산한 거 모임비로 넣어 줘", (계산 직후) "회식비로" → 바로 전에 계산한 값을 그 이름으로 가계부에 기록
+// 30분 안에 계산한 값만. "그거/방금 계산한 거"처럼 가리키는 말이 없으면 ~비·~값·~대 같은 지출 이름일 때만 (엉뚱한 "~로" 말에 반응하지 않게)
+const CALC_REF = /^(?:(?:아+|음+)[,\s]*)?(그거|그걸|이거|이걸|저거|그\s*금액|그\s*값|방금(?:\s*(?:그거|거|것|계산한?\s*(?:거|것|값|결과)?|값|금액))?|계산한?\s*(?:거|것|값|결과)|결과|답)\s*(?:를|을|은|는|도)?\s*/;
+const CALC_SPEND = /^(?:가계부에?\s*)?(.{1,14}?)\s*(?:으로|로)\s*(?:가계부에?\s*)?(?:넣어|넣자|넣을래|기록|적어|저장|입력|등록|처리)?\s*(?:해\s*줘|해줘|해|줘|주세요|봐|줄래)?\s*[.!~]*$/;
+const CALC_NOT_SPEND = /메모|할\s*일|일정|투두|todo|디데이|알림|타이머|단어장|마인드맵|긴\s*글|메일|링크|파일|텍스트|문자|숫자|소수|분수|영어|한글|퍼센트|계산|결과|그거|이거/i;
+const CALC_SPEND_NAME = /(비|값|대|료|세|금|회식|모임|용돈|선물|n빵|엔빵)$/i;
+function calcSpendIntent(t, lastCalc) {
+  if (!lastCalc || !Number.isFinite(lastCalc.v) || Date.now() - (lastCalc.at || 0) > 30 * 60000) return null;
+  const ref = CALC_REF.exec(t);
+  const m = CALC_SPEND.exec(ref ? t.slice(ref[0].length) : t);
+  if (!m) return null;
+  const label = m[1].trim().replace(/[을를은는]$/, '');
+  if (!label || CALC_NOT_SPEND.test(label)) return null;
+  if (!ref && !CALC_SPEND_NAME.test(label)) return null;
+  const amount = Math.round(lastCalc.v);
+  if (!(amount > 0 && amount <= 1e9)) return null;
+  return answer('ledger', '', { actions: [`ledger:add:${amount}|${label}`] });
 }
 function unitReply(u) {
   return answer('units', `${formatNumber(u.value)} ${u.from} = ${formatNumber(u.result)} ${u.to}`);
@@ -1259,9 +1355,19 @@ function pomodoroAnswer(text, fixedTask = null) {
   return answer('pomodoro', '집중 시작.', { actions });
 }
 
-async function localAnswerOne(text, { todos = [], schedules = [], limits = [], weather = null, activeModules = [], hasKey = false, focusing = false, pendingAsk = null }) {
+async function localAnswerOne(text, { todos = [], schedules = [], limits = [], weather = null, activeModules = [], hasKey = false, focusing = false, pendingAsk = null, lastDone = null }) {
   const t = text.trim();
   const has = (id) => activeModules.includes(id);
+  const undo = undoLastIntent(t, { lastDone, todos, schedules });
+  if (undo) return undo;
+  if (has('schedule')) {
+    const removeDaily = dailyScheduleDeleteIntent(t, schedules);
+    if (removeDaily) return removeDaily;
+  }
+  if (has('memo')) {
+    const writingTable = longWritingTableIntent(t);
+    if (writingTable) return writingTable;
+  }
 
   // 집중 예약 끄기: "집중 예약 꺼 줘", "막은 거 풀어 줘", "차단 해제"
   if (t.length <= 25 && /(집중\s*예약|차단|막은\s*(거|것|사이트)|덮는\s*(거|것))\s*(좀\s*)?(취소|꺼|끄|풀어|풀기|해제|그만|없애)\s*(줘|주라|줄래|주세요)?\s*[.!~]*$/.test(t)) return answer('chat', '', { actions: ['focusplan:off'] });
@@ -1328,6 +1434,8 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
   if (!t.startsWith('/')) {
     const dl = downloadIntent(t);
     if (dl) return dl;
+    const pageSearch = /^(지금\s*열려\s*있는\s*창에?|현재\s*열린\s*창에?|열려\s*있는\s*창에)\s*(.+?)\s*(?:쳐\s*줘|입력해\s*줘|검색해\s*줘|찾아\s*줘|쳐|입력|검색)[.!~ ]*$/.exec(t);
+    if (pageSearch?.[2]?.trim()) return answer('chat', '열린 창의 검색칸에 입력했습니다.', { actions: [`page:search:${pageSearch[2].trim().slice(0, 80)}`] });
     const site = siteIntent(t); // "네이버 켜 줘", "쿠팡에서 휴지 찾아 줘"
     if (site) return site;
   }
@@ -1443,9 +1551,18 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
     }
   }
 
-  // 영어 단어 뜻 ("serendipity 뜻", "apple이 뭐야")
+  // 영어 단어 뜻 ("serendipity 뜻", "hi가 뭔뜻이지?")
   if (has('dictionary')) {
-    const m = /^([a-zA-Z][a-zA-Z' -]{0,40}?)\s*(이|가)?\s*(뜻|무슨\s*뜻|뭐야|의미)/.exec(t);
+    // "사전에서 hello 찾아줘" → 카드만 열지 말고 바로 찾는다
+    const look = /^(?:영어\s*)?(?:단어\s*)?사전\s*(?:에서|에|으로)?\s*([a-zA-Z][a-zA-Z' -]{0,40}?)\s*(?:이라는\s*단어\s*|을|를)?\s*(?:좀\s*)?(?:찾아|검색|쳐|알려)\S*(?:\s*줘)?[.!~]*$/.exec(t)
+      || /^([a-zA-Z][a-zA-Z' -]{0,40}?)\s*(?:을|를)?\s*(?:영어\s*)?사전\s*(?:에서|에)\s*(?:좀\s*)?(?:찾아|검색|쳐|알려)\S*(?:\s*줘)?[.!~]*$/.exec(t);
+    if (look) {
+      const r = await lookupWord(look[1]);
+      if (!r.ok) return answer('dictionary', r.reason);
+      return answer('dictionary', `${r.word} ${r.phonetic}\n${r.meanings.map((x) => `· (${x.part}) ${x.def}`).join('\n')}${r.ko ? `\n→ ${r.ko}` : ''}`);
+    }
+    const m = /^([a-zA-Z][a-zA-Z' -]{0,40}?)\s*(?:(?:이|가|은|는)\s*)?(?:(?:무슨|뭔)\s*)?뜻(?:이|은|는)?(?:야|이지|인가요?|인지|이야|일까)?[?？.!~]*$/.exec(t)
+      || /^([a-zA-Z][a-zA-Z' -]{0,40}?)\s*(이|가)?\s*(뜻|무슨\s*뜻|뭐야|의미)/.exec(t);
     if (m) {
       const r = await lookupWord(m[1]);
       if (!r.ok) return answer('dictionary', r.reason);
@@ -1556,6 +1673,9 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
   }
 
   // 일정 묻기
+  if (has('schedule') && /(달력|캘린더)/.test(t) && /(보여|열어|띄워|확인|봐)/.test(t)) {
+    return answer('schedule', '고정 일정 카드를 열었습니다.', { sure: true });
+  }
   if (has('schedule') && /(일정|스케줄|약속)/.test(t) && /(뭐|알려|보여|있어|있나|있냐|있음|\?)/.test(t) && !/(고정|추가|넣어)/.test(t)) {
     const { date } = findDate(t);
     const list = schedulesOn(schedules, date);
@@ -1581,6 +1701,37 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
 
   // 메모 ("메모: 우유 사기", "비밀번호 힌트는 고양이 메모해 줘")
   if (has('memo')) {
+    // "메모 긴글 제목 강아지", "메모에서 긴글 제목 강아지로 열어 줘"
+    const writingTitle = /^메모(?:에|에서)?\s*(?:긴\s*글\s*)?제목\s*[:：]?\s*(.+?)\s*(?:로|으로)?\s*(?:열어|켜|만들어|생성)?\s*(?:줘|줄래|주세요)?[.!~ ]*$/.exec(t);
+    if (writingTitle?.[1]?.trim()) {
+      return answer('memo', '', { actions: [`writing:new:${writingTitle[1].trim().slice(0, 80)}`] });
+    }
+    // 표 생성 요청은 할 일이 아니라 메모로 보낸다. 기존 표 가져오기 기능도 그대로 연동한다.
+    if (/긴\s*글|메모|글/.test(t) && /표|테이블/.test(t)) {
+      const vertical = /세로\s*(?:로)?\s*(.+?)(?:\s+(?:이렇게|이름대로|제목대로)\s*)?(?:표\s*(?:만들|생성|넣|추가)|표(?:를|도)?\s*(?:만들|생성|넣|추가))/.exec(t);
+      if (vertical?.[1]) {
+        const headers = vertical[1]
+          .replace(/(?:만들어\s*줘|만들어줘|생성해\s*줘|넣어\s*줘|만들어|생성해|넣어)\s*$/, '')
+          .replace(/\s*(?:이렇게|이름대로|제목대로)\s*$/, '')
+          .split(/[\s,，、]+/)
+          .filter(Boolean);
+        if (headers.length) return answer('memo', `${headers.join(', ')} 항목을 세로로 만든 표입니다.`, { actions: [`table:vertical:${headers.join('|')}`] });
+      }
+      const horizontal = /가로\s*(?:로)?\s*(.+?)(?:\s+(?:이렇게|이름대로|제목대로)\s*)?(?:표\s*(?:만들|생성|넣|추가)|표(?:를|도)?\s*(?:만들|생성|넣|추가))/.exec(t);
+      if (horizontal?.[1]) {
+        const headers = horizontal[1]
+          .replace(/(?:만들어\s*줘|만들어줘|생성해\s*줘|넣어\s*줘|만들어|생성해|넣어)\s*$/, '')
+          .replace(/\s*(?:이렇게|이름대로|제목대로)\s*$/, '')
+          .split(/[\s,，、]+/)
+          .filter(Boolean);
+        if (headers.length) return answer('memo', `${headers.join(', ')} 열을 가로로 만든 표입니다.`, { actions: [`table:headers:${headers.join('|')}`] });
+      }
+      const size = /(\d{1,2})\s*(?:x|X|×|\*|~|\/|:|,|곱하기|대|by)\s*(\d{1,2})/.exec(t)
+        || /(\d{1,2})\s*행\s*(\d{1,2})\s*열/.exec(t)
+        || /(\d{1,2})\s*줄\s*(\d{1,2})\s*(?:칸|열)/.exec(t);
+      if (size) return answer('memo', '메모에 표를 만들었습니다.', { actions: [`table:create:${size[1]}x${size[2]}`] });
+      return answer('memo', '', { actions: ['table:pick'] });
+    }
     // "스크린샷 메모", "화면 캡처해 줘"
     if (/^(화면\s*)?(스크린\s*샷|캡[처쳐])(\s*메모)?\s*(해\s*줘|찍어\s*줘|해|좀|할래)?[.!~ ]*$/.test(t)) return answer('memo', '', { actions: ['memo:shot'] });
     if (/^메모\s*(좀\s*)?(보여|열어|목록|뭐|봐|볼래|확인|띄워|꺼내)/.test(t) || /^(내\s*)?메모\s*(뭐\s*)?있(어|나|냐)/.test(t)) return answer('memo', '메모 카드를 열었습니다.');
@@ -1616,6 +1767,12 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
   if (has('todo') && t.length <= 40 && !/[?？]|뭐|언제|어때|알려|있어|있나/.test(t) &&
       !/주마다|매주|마다|전날|까지|그리고|여행|준비/.test(t)) { // 요일·다음 주·N일 뒤는 date-parse.js 가 계산
     const d = findDate(t);
+    if (d.date !== todayStr() && d.rest.trim().length >= 2 && !findTime(d.rest).time && !/^(나|저|내가|제가)\s*고\s*$/.test(d.rest)) {
+      const body = toTodoText(d.rest.replace(/^(나|저|내가|제가)\s+/, '').replace(/(에|에는)\s*$/g, '').trim());
+      if (body && body.length >= 2) return answer('todo', `${formatKo(d.date)}에 "${body}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+        todos: [{ date: d.date, time: '', text: body }]
+      });
+    }
     // "3시랑 5시에 회의" → 같은 제목 두 개
     const two = new RegExp(`^\\s*(${T_ONE})\\s*(?:이랑|랑|하고|,|와|과|이나|나)\\s*(${T_ONE})\\s*(?:에는|에)?\\s+(.+)$`).exec(d.rest);
     if (two) {
@@ -1636,6 +1793,14 @@ async function localAnswerOne(text, { todos = [], schedules = [], limits = [], w
       if (body && body.length >= 2) {
         return answer('todo', `${dayLabel(d.date)} ${tm.time}에 "${body}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
           todos: [{ date: d.date, time: tm.time, text: body }]
+        });
+      }
+    }
+    if (!tm.time && /하려고|할\s*거야|할래|예정/.test(d.rest)) {
+      const body = toTodoText(d.rest.replace(/(에|에는)\s*/g, ' ').replace(/(하려고|할\s*거야|할래|예정).*$/, '').trim());
+      if (body && body.length >= 2) {
+        return answer('todo', `${dayLabel(d.date)}에 "${body}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+          todos: [{ date: d.date, time: '', text: body }]
         });
       }
     }
@@ -1918,6 +2083,29 @@ function mergeAnswers(parts) {
   };
 }
 
+async function scheduleMemoIntent(text, ctx) {
+  if (!(ctx.activeModules || []).includes('schedule') || !(ctx.activeModules || []).includes('memo')) return null;
+  const memo = /(?:메모|메모장)(?:에는|에)\s*(.+?)\s*(?:적어\s*(?:줘|둬|놔)|기록해\s*줘|써\s*줘)\s*[.!~]*$/.exec(text);
+  if (!memo) return null;
+  const before = text.slice(0, memo.index).replace(/[,\s.!~]+$/, '').replace(/(?:하고|그리고)\s*$/, '').trim();
+  if (!before || !findDateExprs(before).length) return null;
+  const plan = await localAnswerRules(before, { ...ctx, activeModules: [...new Set([...(ctx.activeModules || []), 'todo'])] });
+  let schedule;
+  if (plan?.schedules?.length) schedule = plan;
+  else {
+    const todo = plan?.todos?.[0];
+    if (!todo?.date) return null;
+    const title = String(todo.text || '').replace(/보려고$/, '보기').replace(/하려고$/, '하기').replace(/가려고$/, '가기').trim();
+    if (!title) return null;
+    schedule = answer('schedule', `${formatKo(todo.date)} "${title}" 일정에 넣었습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+      schedules: [{ type: 'date', title, date: todo.date, start: todo.time || '', end: '' }]
+    });
+  }
+  const body = memo[1].trim().replace(/\s*(?:이라고|라고)$/, '').slice(0, 2000);
+  if (!body) return null;
+  return mergeAnswers([schedule, answer('memo', '메모에 기록했습니다.', { actions: [`memo:add:${body}`] })]);
+}
+
 async function compound(t, ctx, { fp = null } = {}) {
   let clauses = splitClauses(t);
   if (fp) clauses = clauses.filter((c) => !FP_BLOCK.test(c) && !/말고|빼고|하루\s*종일|집중/.test(c) && !T_RANGE.test(c)); // 집중 예약 조각은 이미 fp 로
@@ -1956,14 +2144,93 @@ async function compound(t, ctx, { fp = null } = {}) {
   return parts.length === 1 ? parts[0] : mergeAnswers(parts);
 }
 
+// 규칙으로 먼저 읽고, 칸 뽑기 모델이 "규칙이 못 읽었거나 칸(기간·끝 시간·검색어 등)을 빠뜨렸다"고 볼 때만
+// 칸을 바로잡아 다시 써서 규칙에 한 번 더 넣는다 (background/slot-model/). 설정 > 작은 AI 모델을 끄면 규칙만.
+let slotDepth = 0;
 export async function localAnswer(text, ctx = {}) {
+  if (slotDepth) return localAnswerRules(text, ctx); // 규칙 안에서 다시 부를 때는 규칙만
+  slotDepth++;
+  try {
+    const first = await localAnswerRules(text, ctx);
+    if (ctx.pendingAsk || ctx.noSlotModel) return first;
+    const on = await chrome.storage.local.get('settings').then((x) => x?.settings?.intentModel !== false).catch(() => true);
+    if (!on) return first;
+    const fixed = await slotAssist({ text, first, run: (x) => localAnswerRules(x, ctx), labelOf: labelOfAnswer, classify: classifyIntent }).catch(() => null);
+    return fixed || first;
+  } finally {
+    slotDepth--;
+  }
+}
+
+async function localAnswerRules(text, ctx = {}) {
   let t = String(text || '').trim();
   if (t.startsWith('/') || (ctx.pendingAsk?.seconds && Date.now() - (ctx.pendingAsk.at || 0) < 3 * 60000)) return localAnswerOne(t, ctx);
+  t = t.replace(/내이/g, '내일');
   t = normalizeDialect(nativeNums(t));
+  const undo = undoLastIntent(t, ctx);
+  if (undo) return undo;
+  if ((ctx.activeModules || []).includes('schedule')) {
+    const removeDaily = dailyScheduleDeleteIntent(t, ctx.schedules || []);
+    if (removeDaily) return removeDaily;
+  }
+  const combined = await scheduleMemoIntent(t, ctx);
+  if (combined) return combined;
+  if ((ctx.activeModules || []).includes('memo')) {
+    const writingTable = longWritingTableIntent(t);
+    if (writingTable) return writingTable;
+  }
+  const reversedTomorrow = /내일$/.test(t) && /(?:아침|점심|저녁|밤|오전|오후|낮)/.test(t);
+  if (reversedTomorrow && (ctx.activeModules || []).includes('todo')) {
+    const time = /아침|오전/.test(t) ? '07:00' : /점심|낮/.test(t) ? '12:00' : /저녁/.test(t) ? '18:00' : /밤/.test(t) ? '20:00' : '';
+    const title = toTodoText(t
+      .replace(/^나\s+/, '')
+      .replace(/내일\s*$/, '')
+      .replace(/^(아침|점심|저녁|밤|오전|오후|낮)\s*(?:에|에는)?\s*/, '')
+      .replace(/(?:하려고|하려구|할래|할거야|할거임|하러|가려고|가려구)\s*[.!~]*$/, '')
+      .trim());
+    if (title && time) {
+      const date = addDays(todayStr(), 1);
+      return answer('todo', `내일 ${time}에 "${title}" 기록했습니다. 잘못 들어갔으면 ✕로 지우십시오.`, {
+        todos: [{ date, time, text: title }]
+      });
+    }
+  }
+  if ((ctx.activeModules || []).includes('memo') && /표|테이블|표로|표를/.test(t)) {
+    const vertical = /세로\s*(?:로)?\s*(.+?)(?:\s+(?:이렇게|이름대로|제목대로)\s*)?(?:표\s*(?:만들|생성|넣|추가)|표(?:를|도)?\s*(?:만들|생성|넣|추가))/ .exec(t);
+    if (vertical?.[1]) {
+      const headers = vertical[1]
+        .replace(/(?:만들어\s*줘|만들어줘|생성해\s*줘|넣어\s*줘|만들어|생성해|넣어)\s*$/, '')
+        .replace(/\s*(?:이렇게|이름대로|제목대로)\s*$/, '')
+        .split(/[\s,，、]+/)
+        .filter(Boolean);
+      if (headers.length) return answer('memo', `${headers.join(', ')} 항목을 세로로 만든 표입니다.`, { actions: [`table:vertical:${headers.join('|')}`] });
+    }
+    const horizontal = /가로\s*(?:로)?\s*(.+?)(?:\s+(?:이렇게|이름대로|제목대로)\s*)?(?:표\s*(?:만들|생성|넣|추가)|표(?:를|도)?\s*(?:만들|생성|넣|추가))/.exec(t);
+    if (horizontal?.[1]) {
+      const headers = horizontal[1]
+        .replace(/(?:만들어\s*줘|만들어줘|생성해\s*줘|넣어\s*줘|만들어|생성해|넣어)\s*$/, '')
+        .replace(/\s*(?:이렇게|이름대로|제목대로)\s*$/, '')
+        .split(/[\s,，、]+/)
+        .map((x) => x.replace(/^(?:아이디|이메일|나이)$/i, (v) => v))
+        .filter(Boolean);
+      if (headers.length) return answer('memo', `${headers.join(', ')} 열을 가로로 만든 표입니다.`, { actions: [`table:headers:${headers.join('|')}`] });
+    }
+    const size = /(\d{1,2})\s*(?:x|X|×|\*|~|\/|:|,|곱하기|대|by)\s*(\d{1,2})/.exec(t)
+      || /(\d{1,2})\s*행\s*(?:의\s*)?(\d{1,2})\s*열/.exec(t)
+      || /(\d{1,2})\s*줄\s*(\d{1,2})\s*(?:칸|열)/.exec(t);
+    if (size) return answer('memo', '메모에 표를 만들었습니다.', { actions: [`table:create:${size[1]}x${size[2]}`] });
+    return answer('memo', '', { actions: ['table:pick'] });
+  }
   // "3~4시", "3-4시" → "3시~4시" (앞 숫자에 '시'가 없으면 시간 범위로 못 읽었다)
   t = t.replace(/(?<![\d:.\/-])(\d{1,2})\s*(?:~|∼|-)\s*(\d{1,2})\s*시(?!간)/g, '$1시~$2시');
   if (Array.isArray(ctx.userSites)) USER_SITES = ctx.userSites;
+  t = fixTypos(t); // 오타·붙여 쓴 말, "1달러"
+  const quick = quickIntent(t, ctx); // 검색 열기·마인드맵·약 알림처럼 통째로 한 가지인 말
+  if (quick) return quick;
   // "아 방금 넣은 거 할 일에도 넣어 줘" → 바로 전에 한 일(집중 예약·일정·할 일)을 가리킨다. 글자 그대로 넣지 않는다
+  // "그거 회식비로" → 방금 계산한 값을 가계부에
+  const spendCalc = calcSpendIntent(t, ctx.lastCalc);
+  if (spendCalc) return spendCalc;
   const ref = refIntent(t, ctx.lastDone);
   if (ref) return ref;
   // "켜진 거 전부 꺼 줘", "아까 했던 것들 지워 줘" → 모아서 보여 주고 확인 뒤에 (background/active-off.js)
@@ -2157,15 +2424,16 @@ export function watchIntent(text) {
 //    "내일부터 금요일까지 매일 3시 운동" → 시작 날짜 ~ 끝 날짜 동안 매일 같은 시간 일정 하나 (type 'date' + endDate)
 // 예전에는 "일주일동안 운동"이 제목이 되고 첫날 하루만 들어갔다. 기간 말은 제목에서 뺀다.
 const PD_NUM = { 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5, 엿새: 6, 이레: 7, 열흘: 10, 보름: 15 };
-const PD_LEN = /(?<![가-힣\d])(?:한\s*)?(일주일|한\s*주|(\d{1,2})\s*주일?|(\d{1,2})\s*일|이틀|사흘|나흘|닷새|엿새|이레|열흘|보름|한\s*달|(\d)\s*개월|한\s*개월)\s*(?:간|동안|내내|연속|내리|연달아)(?:\s*(?:매일|날마다|맨날|계속|꾸준히))?/;
+const PD_LEN = /(?<![가-힣\d])(?:한\s*)?(일주일|한\s*주|(\d{1,2})\s*주일?|(\d{1,2})\s*일|이틀|사흘|나흘|닷새|엿새|이레|열흘|보름|한\s*달|(\d)\s*(?:개월|달)|한\s*개월)\s*(?:간|동안|내내|연속|내리|연달아)(?:\s*(?:매일|날마다|맨날|계속|꾸준히))?/;
 // "내일부터 일주일 3시 운동"처럼 '동안' 없이 쓴 기간 (앞에 "~부터"가 있을 때만)
-const PD_LEN_BARE = /(?<=부터\s*(?:\S+\s+)?)(?<![가-힣\d])(?:한\s*)?(일주일|한\s*주|(\d{1,2})\s*주일|(\d{1,2})\s*일|이틀|사흘|나흘|열흘|보름|한\s*달|(\d)\s*개월|한\s*개월)(?=\s|$)(?!\s*(?:뒤|후|전|에|날))/;
+const PD_LEN_BARE = /(?<=부터\s*(?:\S+\s+)?)(?<![가-힣\d])(?:한\s*)?(일주일|한\s*주|(\d{1,2})\s*주일|(\d{1,2})\s*일|이틀|사흘|나흘|열흘|보름|한\s*달|(\d)\s*(?:개월|달)|한\s*개월)(?=\s|$)(?!\s*(?:뒤|후|전|에|날))/;
 const PD_WEEK = /(?<![가-힣])(이번|요번|다음|담)?\s*(주말|주)\s*(?:내내|동안|간|매일|날마다)(?:\s*(?:매일|날마다|계속))?/;
 const PD_DAILY = /(?<![가-힣])(매일|날마다|맨날|매일매일)(?![가-힣])/;
 const PD_SKIP = /(\d\s*원|만\s*원|얼마|제한|차단|막아|집중|타이머|알람|마다|매주|격주|[일월화수목금토]{2,7}\s*(마다|에)|\d+\s*(시간|분)\s*(만|씩)|[?？]|뭐|있어|있나|있냐|언제|보여)/;
 export function periodIntent(text) {
   const t = String(text || '').trim();
   if (!t || t.length > 70 || PD_SKIP.test(t)) return null;
+  if (/(일주일|이\s*주|삼\s*주|\d+\s*주|\d+\s*달|한\s*달|두\s*달|세\s*달)\s*(뒤|후)/.test(t)) return null;
   let from = '', to = '', rest = t, label = '';
   const len = PD_LEN.exec(t) || (/부터/.test(t) ? PD_LEN_BARE.exec(t) : null);
   const wk = !len && PD_WEEK.exec(t);
@@ -2225,7 +2493,7 @@ export function periodIntent(text) {
   let title = rest
     .replace(/(고정\s*)?(일정|스케줄|달력|캘린더)\s*(으로|에|로)?\s*(추가|넣어|등록|잡아|적어)\S*(\s*줘)?/g, ' ')
     .replace(/(할\s*일에?\s*)?(추가해\s*줘?|넣어\s*줘?)|(잡아|넣어|적어|등록해|기록해)\s*(줘|주라|줄래|주세요|둬|놔)\s*[.!~]*$/g, ' ')
-    .replace(/(^|\s)(에는|에|엔|쯤|부터|까지|사이에?|동안|간|씩|그리고)(?=\s|$)/g, ' ')
+    .replace(/(^|\s)(에는|에|엔|쯤|부터|까지|사이에?|동안|간|씩|시작해서|시작하여|그리고)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ').trim();
   title = toTodoText(title)
     .replace(/\s*(하려고|할려고|하려구|할\s*거니까|할\s*거라서|할\s*건데|할\s*껀데|할건데|할껀데|할\s*거야|할\s*꺼야|할\s*거임|할\s*예정이야|할\s*예정|할\s*계획이야|할\s*계획|할\s*거|할게|할래|하기로\s*했어|해야\s*해|해야\s*돼)\s*[.!~]*$/, '')
@@ -2245,13 +2513,13 @@ const WD = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const WD_NAME = ['일', '월', '화', '수', '목', '금', '토'];
 export function recurringIntent(text) {
   const t = text.trim();
-  if (t.length > 50 || !/(매주|매일|맨날|날마다|평일|주말|격주|[일월화수목금토]요일\s*마다|[일월화수목금토]{1,7}\s*마다|[일월화수목금토]{2,7}\s+(아침|저녁|오전|오후|밤)?\s*\d)/.test(t)) return null;
+  if (t.length > 50 || !/(매주|매일|맨날|날마다|평일|주중|주말|격주|[일월화수목금토]요일\s*마다|[일월화수목금토]{1,7}\s*마다|[일월화수목금토]{2,7}\s+(아침|저녁|오전|오후|밤)?\s*\d)/.test(t)) return null;
   if (/(\d\s*원|만\s*원|\d+\s*(시간|분)\s*만|얼마|뭐|있나|있냐|\?|목록|보여)/.test(t)) return null; // 지출·사이트 제한·질문은 다른 데서
   let days = null;
   let rest = t;
   let interval = 1;
   if (/매일|맨날|날마다/.test(t)) { days = [0, 1, 2, 3, 4, 5, 6]; rest = rest.replace(/매일|맨날|날마다/, ' '); }
-  else if (/평일/.test(t)) { days = [1, 2, 3, 4, 5]; rest = rest.replace(/평일\s*(마다|에는|에|엔)?/, ' '); }
+  else if (/평일|주중/.test(t)) { days = [1, 2, 3, 4, 5]; rest = rest.replace(/(?:평일|주중)\s*(마다|에는|에|엔)?/, ' '); }
   else if (/주말/.test(t)) { days = [0, 6]; rest = rest.replace(/주말\s*(마다|에는|에|엔)?/, ' '); }
   else {
     if (/격주/.test(t)) interval = 2;
@@ -2358,7 +2626,12 @@ export function nativeNums(t) {
   return t
     .replace(/(?<![가-힣\d])((?:[일이삼사오육칠팔구]?\s*(?:만|천|백|십)\s*)+)원/g, (m0, w) => (/[일이삼사오육칠팔구백십]/.test(w) ? `${korMoney(w)}원` : m0))
     .replace(/(?<![가-힣])(열한|열두|다섯|여섯|일곱|여덟|아홉|한|두|세|석|네|넉|열)\s*(시간|시(?![작키])|번)/g, (_, n, u) => `${NATIVE[n]}${u}`)
-    .replace(/(?<![가-힣])([이삼사오]?)십\s*([일이삼사오육칠팔구]?)\s*(분|초)/g, (_, a, b, u) => `${(a ? SINO[a] : 1) * 10 + (b ? SINO[b] : 0)}${u}`);
+    .replace(/(?<![가-힣])([이삼사오]?)십\s*([일이삼사오육칠팔구]?)\s*(분|초)/g, (_, a, b, u) => `${(a ? SINO[a] : 1) * 10 + (b ? SINO[b] : 0)}${u}`)
+    .replace(/이\s*주\s*(뒤|후)/g, '2주 $1')
+    .replace(/삼\s*주\s*(뒤|후)/g, '3주 $1')
+    .replace(/한\s*달\s*(뒤|후)/g, '1달 $1')
+    .replace(/두\s*달\s*(뒤|후)/g, '2달 $1')
+    .replace(/세\s*달\s*(뒤|후)/g, '3달 $1');
 }
 
 // ── 조각 취소: "밥 사먹을 건데 아니다 이건 적지 마", "아니 그건 빼" → 그 조각은 버린다 ──
@@ -2544,7 +2817,7 @@ const DIALECT = [
   [/(꺼|끄)라(?=[\s.~]*$)/, '꺼 줘'],
   [/(해|돼|가)유(?=[\s.~]*$)/, '$1'], [/(해|켜)\s*주드래요(?=[\s.~]*$)/, '$1 줘'], [/드래요(?=[\s.~]*$)/, '요'],
   [/([가-힣])믄(?=\s)/g, '$1면'],
-  [/([가-힣])모(?=\s+[가-힣]*(알려|말해|불러|깨워|해|켜|꺼))/g, '$1면'],          // 경상: 비 오모 알려 줘
+  [/(?!메)([가-힣])모(?=\s+[가-힣]*(알려|말해|불러|깨워|해|켜|꺼))/g, '$1면'],          // 경상: 비 오모 알려 줘
   [/(?<=\d\s*시(?:\s*반)?)\s*(꺼정|까정|까장)(?=\s|$)/g, '까지'],                // 경상·전라: 3시꺼정
   [/(?<![가-힣])쫌(?=\s)/g, '좀'], [/(?<![가-힣])고마(?=\s)/g, ''],              // 쫌 = 좀, 고마 = 그만/그냥
   [/([었았였썼했갔샀])데이(?=[\s.~]*$)/, '$1다'], [/([었았였썼했갔샀])당께(?=[\s.~]*$)/, '$1다'],                                    // 오믄, 하믄

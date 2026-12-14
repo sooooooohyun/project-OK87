@@ -1,5 +1,5 @@
 // 가계부 카드: 이번 달 합계 · 예산 막대 · 카테고리별 · 날짜별 목록. 계산은 전부 코드로 (AI 안 씀)
-import { loadLedger, loadLedgerSettings, saveLedgerSettings, addEntry, deleteEntry, setEntryCat, monthSummary, thisMonth, parseAmount, CATS,
+import { LEDGER_MAX, loadLedger, loadLedgerSettings, saveLedgerSettings, addEntry, deleteEntry, setEntryCat, monthSummary, thisMonth, parseAmount, CATS,
   tripsFrom, tripSpent, setTripBudget, linkedSuggestions } from './store.js';
 import { formatKo } from '../date-utils.js';
 import { barHTML, toggleHTML, emptyHTML, esc } from '../ui.js';
@@ -12,6 +12,31 @@ let ym = thisMonth(); // 보고 있는 달
 let picking = ''; // 카테고리 고르는 중인 항목 id
 let editBudget = false;
 let editTrip = ''; // 예산 고치는 중인 여행 id
+let undo = null; // 방금 지운 기록 { e, at } — 5초 동안 되돌릴 수 있다
+let undoT = 0;
+const UNDO_MS = 5000;
+
+async function saveList(list) {
+  list.sort((x, y) => y.date.localeCompare(x.date));
+  await chrome.storage.local.set({ ledger: list.slice(0, LEDGER_MAX) });
+}
+// 지우기 (5초 안에 되돌리기)
+async function removeEntry(id) {
+  const e = (await loadLedger()).find((x) => x.id === id);
+  if (!e) return;
+  undo = { e, at: Date.now() };
+  clearTimeout(undoT);
+  undoT = setTimeout(() => { undo = null; render(); }, UNDO_MS);
+  await deleteEntry(id);
+}
+async function undoRemove() {
+  if (!undo) return;
+  const { e } = undo;
+  undo = null; clearTimeout(undoT);
+  const list = await loadLedger();
+  if (!list.some((x) => x.id === e.id)) list.push(e);
+  await saveList(list);
+}
 
 const num = (n) => Math.round(n).toLocaleString('ko-KR');
 // 카테고리 점 색: 남색 단계만
@@ -82,9 +107,10 @@ async function render() {
           <li data-id="${e.id}">
             <button type="button" class="lg-cat${picking === e.id ? ' on' : ''}" data-id="${e.id}" title="카테고리 바꾸기"><i style="background:${shade(e.cat)}"></i>${e.cat}</button>
             <span class="lg-txt">${esc(e.text)}</span><b>${num(e.amount)}</b>
-            <button class="row-del" data-id="${e.id}" title="삭제">✕</button>
+            <button class="row-del" data-id="${e.id}" title="삭제" aria-label="${esc(e.text)} 기록 지우기">✕</button>
           </li>${picking === e.id ? `<li class="lg-pick">${CATS.map((c) => `<button type="button" class="chip${c === e.cat ? ' on' : ''}" data-c="${c}">${c}</button>`).join('')}</li>` : ''}`).join('')}
         </ul>`).join('') : emptyHTML('', `${mon}월 기록이 없어요`, '채팅에 "점심 9000"처럼 쓰거나 위에서 바로 적으세요.')}
+      ${undo ? `<div class="lg-undo" role="status"><span>${esc(undo.e.text)} 기록을 지웠어요</span><button type="button" class="lg-undo-b">되돌리기</button><i style="animation-duration:${UNDO_MS}ms;animation-delay:-${Date.now() - undo.at}ms"></i></div>` : ''}
     </div>`;
 
   for (const b of box.querySelectorAll('.lg-tset')) b.onclick = () => { editTrip = editTrip === b.dataset.id ? '' : b.dataset.id; render().then(() => box.querySelector('.lg-tin')?.focus()); };
@@ -125,7 +151,9 @@ async function render() {
   };
   for (const b of box.querySelectorAll('.lg-cat')) b.onclick = () => { picking = picking === b.dataset.id ? '' : b.dataset.id; render(); };
   for (const b of box.querySelectorAll('.lg-pick .chip')) b.onclick = () => { const id = picking; picking = ''; setEntryCat(id, b.dataset.c); };
-  for (const b of box.querySelectorAll('.lg-list .row-del')) b.onclick = () => deleteEntry(b.dataset.id);
+  for (const b of box.querySelectorAll('.lg-list .row-del')) b.onclick = () => removeEntry(b.dataset.id);
+  const ub = box.querySelector('.lg-undo-b');
+  if (ub) ub.onclick = undoRemove;
 }
 
 export default {

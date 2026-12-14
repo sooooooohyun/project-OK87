@@ -7,7 +7,7 @@ import { reviseWriting, bareunCheck } from './writing-ai.js';
 import { writingIdFromUrl, createWriting, openWriting } from '../modules/writing/store.js';
 import { startPomodoro, stopPomodoro } from '../modules/pomodoro/service.js';
 import { startTimer, stopTimer } from '../modules/timer/service.js';
-import { activeTab } from '../modules/ui.js';
+import { activeTab, esc } from '../modules/ui.js';
 
 const ASK = /(보완|고쳐|고치|다듬|수정|첨삭|교정|퇴고|매끄럽|자연스럽|어색|맞춤법|띄어쓰기|오타|문법|줄여|늘려|간결|격식|바꿔|바꾸|피드백|검토|봐\s*줘|살펴|개선|polish|revise|proofread)/i;
 const SPELL = /(맞춤법|띄어쓰기|오타|문법\s*(만|검사)|proofread)/i;
@@ -48,6 +48,35 @@ export async function writerLocal(local) {
   const act = local.actions.find((a) => a.startsWith('writing:'));
   if (!act) return;
   if (act === 'writing:list') { await chrome.storage.local.set({ memoTab: 'long' }); return; }
+  if (act.startsWith('writing:table:')) {
+    let data;
+    try { data = JSON.parse(decodeURIComponent(act.slice('writing:table:'.length))); }
+    catch (err) {
+      console.warn('[Ok87] 긴 글 표 요청을 읽지 못했습니다:', err);
+      local.reply = '표를 넣은 긴 글을 만들지 못했습니다.';
+      return;
+    }
+    const rows = Number(data?.rows), cols = Number(data?.cols);
+    const values = Array.isArray(data?.values) ? data.values : [];
+    if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || cols < 1 || rows > 16 || cols > 16
+      || values.length > 16 || values.some((x) => typeof x !== 'string' || x.length > 80)) {
+      console.warn('[Ok87] 긴 글 표 요청의 크기나 셀 값이 범위를 벗어났습니다.');
+      local.reply = '표 크기나 내용이 너무 큽니다. 1~16칸씩 말씀해 주세요.';
+      return;
+    }
+    const html = `<table><tbody>${Array.from({ length: rows }, (_, r) => `<tr>${Array.from({ length: cols }, (_, c) => {
+      const value = values[r * cols + c] || '';
+      const heading = data.orientation === 'vertical' ? c === 0 : r === 0;
+      const tag = heading ? 'th' : 'td';
+      return `<${tag}>${value ? esc(value) : '<br>'}</${tag}>`;
+    }).join('')}</tr>`).join('')}</tbody></table><p><br></p>`;
+    const doc = await createWriting(String(data.title || '').slice(0, 120), html);
+    if (doc) {
+      await openWriting(doc.id);
+      local.reply = `표를 넣은 긴 글 "${doc.title || '제목 없음'}"을 새 탭에 열었습니다.`;
+    } else local.reply = '긴 글을 더 만들 수 없습니다. 안 쓰는 글을 지워 주세요.';
+    return;
+  }
   if (act.startsWith('writing:new:')) {
     const d = await createWriting(act.slice(12));
     if (d) { await openWriting(d.id); local.reply = `"${d.title || '새 글'}"을(를) 새 탭에 열었어요.`; } else local.reply = '긴 글을 더 만들 수 없어요. 안 쓰는 글을 지워 주세요.';

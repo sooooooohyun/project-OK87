@@ -5,7 +5,19 @@ import { holidayName } from '../holidays/holidays.js';
 import { nextOccurrence, nameOf } from '../../background/named-dates.js';
 
 // month: 그 달 1일 "YYYY-MM-01"
-export function renderCalendar(container, { month, selectedDate, todos, schedules, namedDates = [], onPick, onMonth }) {
+// 음력 (한국 음력): "m.d" 대신 날은 숫자만, 1일(또는 달 첫날)은 "m.d"로 짧게
+const dangi = (() => { try { return new Intl.DateTimeFormat('ko-KR-u-ca-dangi', { month: 'numeric', day: 'numeric' }); } catch { return null; } })();
+function lunarText(y, m, d, showMonth) {
+  if (!dangi) return '';
+  const parts = dangi.formatToParts(new Date(y, m, d, 12));
+  const mo = parts.find((p) => p.type === 'month')?.value || '';
+  const day = parts.find((p) => p.type === 'day')?.value || '';
+  const leap = /\D/.test(mo);
+  const num = Number.parseInt(mo, 10);
+  return showMonth || day === '1' ? `${leap ? '윤' : ''}${num}.${day}` : day;
+}
+
+export function renderCalendar(container, { month, selectedDate, todos, schedules, namedDates = [], lunar = true, onLunar, onPick, onMonth }) {
   const first = parseDateStr(month);
   const year = first.getFullYear();
   const m = first.getMonth();
@@ -23,7 +35,9 @@ export function renderCalendar(container, { month, selectedDate, todos, schedule
       <b>${year}년 ${m + 1}월</b>
       <button class="cal-next" type="button" title="다음 달" aria-label="다음 달"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
+    <div class="cal-sub"><button class="cal-lunar-btn${lunar ? ' on' : ''}" type="button" aria-pressed="${lunar}" title="음력 ${lunar ? '끄기' : '켜기'}"><i></i>음력 ${lunar ? '켬' : '끔'}</button></div>
     <div class="cal-grid"></div>`;
+  container.querySelector('.cal-lunar-btn').onclick = () => onLunar?.(!lunar);
   container.querySelector('.cal-prev').onclick = () => onMonth(toDateStr(new Date(year, m - 1, 1)));
   container.querySelector('.cal-next').onclick = () => onMonth(toDateStr(new Date(year, m + 1, 1)));
 
@@ -53,6 +67,10 @@ export function renderCalendar(container, { month, selectedDate, todos, schedule
     const daySchedules = schedulesOn(schedules, date);
     const left = todos.filter((t) => t.date === date && !t.done).length;
     cell.innerHTML = `<span class="cal-day">${day}</span>`;
+    if (lunar) {
+      const lt = lunarText(year, m, day, day === 1);
+      if (lt) { const l = document.createElement('span'); l.className = 'cal-lunar'; l.textContent = lt; cell.appendChild(l); }
+    }
     if (holi) {
       const h = document.createElement('span');
       h.className = 'cal-holi';

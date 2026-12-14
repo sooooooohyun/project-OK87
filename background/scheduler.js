@@ -23,6 +23,7 @@ import { studyAction } from './study-actions.js';
 import { deviceAction } from './device-actions.js';
 import { dueWords } from '../modules/vocab/store.js';
 import { daysBetween, addDays } from '../modules/date-utils.js';
+import { checkDdays } from './dday-alert.js';
 
 const ALARM = 'trigger-tick';
 // 1분마다 바뀌는 숫자(휴식·물 알림 카운터)는 세션 저장소에 둔다.
@@ -66,9 +67,10 @@ export async function checkTriggers() {
   const { triggers: t } = await getSettings();
   const now = nowMin();
   const today = todayStr();
+  checkDdays().catch(() => {}); // D-day 당일·D+ 반복 알림, 지난 D- 정리
   // 오늘 처음 자리에 있으면: 접속 기록 (호감도는 조용히 오른다)
   if (state === 'active') dailyVisit().catch(() => {});
-  // 자리를 비웠어도 일정 시작 전 알림은 크롬 알림으로만 보낸다 (돌아오면 윈도우 알림 센터에 남아 있음)
+  // 자리를 비웠어도 일정 시작 전 알림은 OK87 창 알림으로 보낸다
   if (state !== 'active') {
     const item = t.scheduleBefore.on && await nextSoon(t, now, today);
     if (item) await notifyBefore(item, now);
@@ -366,7 +368,8 @@ async function tickRest() {
   const minutes = restStreak.minutes + 1;
   if (t.rest.on && minutes >= t.rest.minutes) {
     await TICK_AREA.set({ restStreak: { minutes: 0, lastAt: now } });
-    await speak(TRIGGER_LINES.rest(minutes), [{ label: '했어요', action: 'rest:done' }]);
+    const n = NOTIFY_LINES.rest(minutes);
+    await notify('rest', n.title, n.message, { label: '했어요', action: 'rest:done' }).catch(() => {});
     return true;
   }
   await TICK_AREA.set({ restStreak: { minutes, lastAt: now } });
@@ -386,7 +389,7 @@ async function tickWater() {
   const focusing = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
   if (minutes >= t.water.minutes && !focusing) {
     await TICK_AREA.set({ waterMinutes: 0 });
-    await speak(TRIGGER_LINES.water, [{ label: '마셨어요', action: 'water:done' }]);
+    await notify('water', NOTIFY_LINES.water.title, NOTIFY_LINES.water.message, { label: '마셨어요', action: 'water:done' }).catch(() => {});
     return;
   }
   await TICK_AREA.set({ waterMinutes: minutes });

@@ -3,10 +3,12 @@
 // 저장: 'colors' = [{ hex, at }] (최근 것이 앞, 12개)
 import { emptyHTML } from '../ui.js';
 import { icon } from '../../ui/icons.js';
-import { addColor, hexToRgb, rgbToHsl } from './store.js';
+import { addColor, removeColor, restoreColor, hexToRgb, rgbToHsl } from './store.js';
 
 let box = null;
 let listening = false;
+let undo = null;  // 방금 지운 색 { item, idx } (잠깐 되돌리기 줄을 보여 줌)
+let undoTimer = 0;
 let flash = ''; // 방금 복사한 값 (잠깐 "복사됨" 표시)
 
 export async function copyText(text) {
@@ -35,6 +37,31 @@ export async function pickColor() {
   }
 }
 
+const HOLD_MS = 550;
+// 꾹 누르면 그 색 삭제 (짧게 누르면 기존처럼 복사)
+function holdToDelete(el, hex) {
+  let timer = 0; let fired = false;
+  const cancel = () => { clearTimeout(timer); el.classList.remove('pressing'); };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    fired = false;
+    el.classList.add('pressing');
+    timer = setTimeout(async () => {
+      fired = true; el.classList.remove('pressing');
+      const gone = await removeColor(hex);
+      if (!gone) return;
+      undo = gone;
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(() => { undo = null; render(); }, 5000);
+      render();
+    }, HOLD_MS);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, cancel);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  // 꾹 누른 뒤 손을 떼면 click이 따라오니 막는다
+  el.addEventListener('click', (e) => { if (fired) { e.stopImmediatePropagation(); e.preventDefault(); fired = false; } }, true);
+}
+
 const formats = (hex) => {
   const [r, g, b] = hexToRgb(hex);
   const [h, s, l] = rgbToHsl(r, g, b);
@@ -58,9 +85,16 @@ async function render() {
         </div>
       </div>
       ${colors.length > 1 ? `<div class="cp-recent">${colors.slice(1).map((c) => `
-        <button class="cp-sw" style="--c:${c.hex}" data-copy="${c.hex}" title="${c.hex} 복사"></button>`).join('')}</div>` : ''}`
+        <button class="cp-sw" style="--c:${c.hex}" data-copy="${c.hex}" data-hold="${c.hex}" title="${c.hex} · 누르면 복사, 꾹 누르면 삭제"></button>`).join('')}</div>` : ''}
+      <p class="cp-hint">색을 꾹 누르면 지워져요</p>`
       : emptyHTML('', '찍은 색이 없어요', '스포이드로 화면의 아무 색이나 찍어 보세요.')}
+      ${undo ? `<div class="cp-undo"><span>${undo.item.hex} 삭제됨</span><button type="button" class="cp-undo-btn">되돌리기</button></div>` : ''}
     </div>`;
+  const big = box.querySelector('.cp-big');
+  if (big) { big.dataset.hold = cur; big.title = '꾹 누르면 삭제'; }
+  box.querySelectorAll('[data-hold]').forEach((el) => holdToDelete(el, el.dataset.hold));
+  const ub = box.querySelector('.cp-undo-btn');
+  if (ub) ub.onclick = async () => { const u = undo; undo = null; clearTimeout(undoTimer); if (u) await restoreColor(u.item, u.idx); render(); };
   box.querySelector('.cp-pick').onclick = () => pickColor();
   box.querySelectorAll('[data-copy]').forEach((b) => {
     b.onclick = async () => {

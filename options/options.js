@@ -31,8 +31,8 @@ if (params.has('embed')) {
   if (open) document.getElementById(open)?.scrollIntoView();
 }
 
-// 크롬 알림 종류 (설정 notify의 키)
-const NOTIFY_KINDS = ['schedule', 'timer', 'pomodoro'];
+// OK87 창 알림 종류 (설정 notify의 키)
+const NOTIFY_KINDS = ['schedule', 'timer', 'pomodoro', 'rest', 'water'];
 
 // 트리거 입력칸 ↔ 설정값
 const TRIGGER_FIELDS = [
@@ -286,7 +286,7 @@ $('btn-shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'ch
 // ---- 말 걸기 테스트 (패널을 닫고 웹페이지를 보면서 누르면 말풍선과 ! 가 보인다) ----
 $('btn-test-speech').addEventListener('click', () => chrome.runtime.sendMessage({ type: 'TEST_SPEECH' }));
 
-// ---- 크롬 알림 ----
+// ---- OK87 창 알림 ----
 for (const id of ['notify-on', ...NOTIFY_KINDS.map((k) => `notify-${k}`)]) {
   $(id).addEventListener('change', async () => {
     const s = await getSettings();
@@ -300,8 +300,7 @@ $('btn-test-notify').addEventListener('click', async () => {
   box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
   const res = await chrome.runtime.sendMessage({ type: 'TEST_NOTIFY' }).catch(() => null);
   $('notify-status').textContent = !res ? '알림을 보내지 못했어요. 확장 프로그램을 새로고침해 주세요.'
-    : res.level === 'denied' ? '크롬이 알림을 막고 있어요. 크롬 설정 › 개인정보 › 사이트 설정 › 알림을 확인해 주세요.'
-    : '보냈어요. 화면 오른쪽 아래를 확인해 주세요.';
+    : '보냈어요. 패널이나 페이지 오른쪽 아래를 확인해 주세요.';
 });
 
 // ---- AI 전송 동의 (철회도 여기서) ----

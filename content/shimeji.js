@@ -98,6 +98,55 @@
       @keyframes ok87-land { 30% { transform: scale(1.25, .8); } 60% { transform: translateY(-6px); } }
     </style>`;
   document.documentElement.appendChild(snackHost);
+  // 오른쪽 아래 창 알림 (크롬 시스템 알림 대신 OK87 알림창으로 보인다)
+  const noticeHost = document.createElement('div');
+  noticeHost.id = 'ok87-notice-host';
+  noticeHost.style.cssText = 'all:initial; position:fixed; right:18px; bottom:18px; width:276px; max-width:calc(100vw - 36px); z-index:2147483646;';
+  const noticeRoot = noticeHost.attachShadow({ mode: 'closed' });
+  noticeRoot.innerHTML = `
+    <style>
+      .notice { display:flex; align-items:center; gap:10px; padding:10px 10px 10px 12px;
+                border:1px solid #d6deec; border-radius:12px; background:#ffffff; color:#172238;
+                box-shadow:0 10px 28px rgba(23,34,56,.18);
+                font:12.5px/1.45 "Pretendard Variable", Pretendard, -apple-system, system-ui, "Malgun Gothic", sans-serif;
+                animation:ok87-notice-in .14s ease-out; }
+      .notice[hidden]{display:none}
+      .copy{min-width:0;flex:1}
+      b,span{display:block}
+      b{font-size:12.5px;font-weight:650}
+      span{margin-top:2px;color:#5a73a6;font-size:12px}
+      button{flex:none;border:0;border-radius:6px;padding:6px 8px;background:#3b5287;color:#ffffff;font-size:12px;font-weight:600;cursor:pointer}
+      button[hidden]{display:none}
+      @keyframes ok87-notice-in{from{opacity:0;transform:translateY(8px)}}
+    </style>
+    <div class="notice" hidden>
+      <div class="copy"><b></b><span></span></div>
+      <button type="button" hidden></button>
+    </div>`;
+  document.documentElement.appendChild(noticeHost);
+  const notice = noticeRoot.querySelector('.notice');
+  let noticeTimer = 0;
+  async function updateNotice() {
+    const { ok87Toast, panelOpen } = await chrome.storage.local.get(['ok87Toast', 'panelOpen']);
+    if (panelOpen || !ok87Toast) { notice.hidden = true; return; }
+    notice.querySelector('b').textContent = ok87Toast.title || '[알림]';
+    notice.querySelector('span').textContent = ok87Toast.message || '';
+    const button = notice.querySelector('button');
+    if (ok87Toast.button) {
+      button.hidden = false;
+      button.textContent = ok87Toast.button.label;
+      button.onclick = async () => {
+        await chrome.runtime.sendMessage({ type: 'CHOICE', action: ok87Toast.button.action }).catch(() => {});
+        notice.hidden = true;
+      };
+    } else {
+      button.hidden = true;
+      button.onclick = null;
+    }
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 7000);
+  }
   // 확장을 새로고침하거나 끄면 이 페이지의 시메지·밥은 연결이 끊긴다 → 화면에서 바로 치운다
   const orphanCheck = setInterval(() => {
     if (chrome.runtime?.id) return;
@@ -578,6 +627,7 @@
   }
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.settings || changes.panelOpen) updateVisibility();
+    if (changes.ok87Toast || changes.panelOpen) updateNotice().catch(() => {});
     if (changes.pendingMessage) updateBubble();
     if (changes.pet) updateFood().catch(() => {});
     if (changes.snackDrops) updateDrops().catch(() => {});
@@ -585,6 +635,7 @@
     if (changes.shimejiCmd) updateCmd().catch(() => {});
   });
   updateVisibility();
+  updateNotice().catch(() => {});
   updateBubble();
   updateDrops().catch(() => {});
   updateCmd().catch(() => {});
