@@ -47,7 +47,9 @@ async function drawPortrait() {
   const showDefault = () => showImage($('layer-body'), PORTRAIT.body.default, () => {
     $('portrait-fallback').hidden = false;
   });
-  if (outfit?.body) showImage($('layer-body'), outfit.body, showDefault);
+  upOutfitBody = outfit?.body || null;
+  if (pose !== 'up') showImage($('layer-body'), PORTRAIT.poses[pose].body, showDefault);
+  else if (outfit?.body) showImage($('layer-body'), outfit.body, showDefault);
   else showDefault();
   showImage($('layer-prop'), outfit?.prop, () => {
     // 소품 그림이 없으면 이모지 배지
@@ -59,13 +61,55 @@ async function drawPortrait() {
     $('portrait-badge').hidden = false;
   }
   showImage($('layer-pin'), PORTRAIT.pin);
+  paintPoseLayers();
   setFace('normal');
 }
+
+// ---- 팔 포즈: 평소엔 손을 볼에 댄 기본(up). 포모도로 집중 중에는 팔을 내리고 공부하는 팔을 얹는다 ----
+// 포즈마다 몸·목걸이·팔·땋은 머리를 한 벌로 바꾸고, 팔이 없는 포즈는 눈 그림도 팔 없는 것으로 바꾼다(eyeFile).
+let pose = 'up'; let upOutfitBody = null; let poseTimer = 0;
+function paintPoseLayers() {
+  const P = PORTRAIT.poses[pose];
+  showImage($('layer-necklace'), P.necklace);
+  showImage($('layer-arms'), P.arms);
+  paintBraid();
+  paintBlush();
+  if (pose !== 'up') showImage($('layer-body'), P.body);
+}
+// 땋은 머리: 평소 / 팔 내리는 중 왼쪽 / 쓰다듬기·말하기처럼 움직임 있을 때 오른쪽
+let braidMove = false;
+function paintBraid() {
+  const B = PORTRAIT.braid;
+  showImage($('layer-braid'), braidMove && !REDUCED.matches ? B.right : (PORTRAIT.poses[pose].braid || B.default));
+}
+// 홍조: 호감도가 일정 이상이거나 쓰다듬는 중일 때
+let petting = false;
+function paintBlush() { showImage($('layer-blush'), levelIndex >= 2 || petting ? PORTRAIT.fx.blush : null); }
+function setPose(name) {
+  if (name === pose || !PORTRAIT.poses[name]) return;
+  clearTimeout(poseTimer);
+  const from = pose; pose = name;
+  const swap = () => { if (from === 'up' || name === 'up') showImage($('layer-body'), name === 'up' ? (upOutfitBody || PORTRAIT.body.default) : PORTRAIT.poses[name].body); paintPoseLayers(); lifeGen++; paintLife();
+    if (petting) showImage($('layer-face'), PORTRAIT.poses[pose].noArms ? PORTRAIT.pettedNoArms : PORTRAIT.petted); };
+  // 기본 ↔ 공부 사이는 팔 내리는 중 그림을 잠깐 거친다
+  if (REDUCED.matches || from === 'lowering' || name === 'lowering') { swap(); return; }
+  pose = 'lowering'; swap();
+  poseTimer = setTimeout(() => { pose = name; swap(); }, 260);
+}
+async function updatePose() {
+  const { pomodoro } = await chrome.storage.local.get('pomodoro');
+  const on = pomodoro?.phase === 'work' && pomodoro.endsAt > Date.now();
+  setPose(on ? 'study' : 'up');
+  clearTimeout(updatePose.t);
+  if (on) updatePose.t = setTimeout(updatePose, pomodoro.endsAt - Date.now() + 300);
+}
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.pomodoro) updatePose(); });
 
 // 평소 표정: 친한 친구 단계부터는 웃는 얼굴 (그림이 없으면 보통 얼굴)
 let levelIndex = 0;
 function setFace(name) {
   lifeOn = false;
+  paintBlush();
   if (name === 'normal' && levelIndex >= 2) {
     showImage($('layer-face'), PORTRAIT.face.happy, () => lifeStart());
     return;
@@ -83,8 +127,8 @@ let lifeGen = 0; const preloaded = [];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function eyeFile() {
-  const E = PORTRAIT.eyes; const left = gazeLeft;
-  if (lidState === 'closed') return E.closed;
+  const E = PORTRAIT.poses[pose]?.noArms ? PORTRAIT.eyesNoArms : PORTRAIT.eyes; const left = gazeLeft;
+  if (lidState === 'closed') return left && E.closedLeft ? E.closedLeft : E.closed;
   if (lidState === 'half') return left ? E.halfLeft : E.half;
   return left ? E.openLeft : E.open;
 }
@@ -105,7 +149,7 @@ function lifeStart() {
   lifeGen++; // 진행 중이던 깜빡임은 버린다
   // 눈·입 그림은 한 번만 미리 읽어 붙잡아 둔다 (오래 두면 캐시에서 빠져 첫 프레임이 튄다)
   if (!preloaded.length) {
-    for (const f of Object.values(PORTRAIT.eyes).concat(Object.values(PORTRAIT.mouth))) {
+    for (const f of Object.values(PORTRAIT.eyes).concat(Object.values(PORTRAIT.eyesNoArms), Object.values(PORTRAIT.mouth))) {
       const im = new Image(); im.src = chrome.runtime.getURL(`assets/${f}`);
       im.decode?.().catch(() => {});
       preloaded.push(im);
@@ -161,6 +205,7 @@ function talkMouth(text) {
   mouthTimers.forEach(clearTimeout); mouthTimers = [];
   mouthOpen = false; paintLife();
   if (REDUCED.matches || !text) return;
+  braidMove = true; paintBraid();
   const chars = [...String(text)].slice(0, 90);
   let t = 0;
   const at = (ms, open) => mouthTimers.push(setTimeout(() => { mouthOpen = open && lifeOn; paintLife(); }, ms));
@@ -172,6 +217,7 @@ function talkMouth(text) {
     at(t, false); t += rnd(55, 115);
   }
   at(t + 40, false);
+  mouthTimers.push(setTimeout(() => { braidMove = false; paintBraid(); }, t + 400));
 }
 
 // ---- 호감도는 숫자로 보여 주지 않고, 표정으로만 드러난다 ----
@@ -185,7 +231,6 @@ async function renderPetStatus() {
 
 
 // ---- 초상화·프로필 그림 끌어내기 막기 (누르기·쓰다듬기는 그대로) ----
-// TODO: 볼 잡아당기기 애니메이션(프레임 3개) - 그림 도착 후 구현
 document.addEventListener('dragstart', (e) => {
   const el = e.target instanceof Element ? e.target : e.target?.parentElement;
   if (el?.closest('#portrait, .dm-av, .pf-av')) e.preventDefault();
@@ -225,7 +270,11 @@ async function pet() {
   const lines = PET_LINES[Math.min(index, PET_LINES.length - 1)];
   const line = lines[Math.floor(Math.random() * lines.length)];
   say(res?.levelUp ? `${line}\n${FEED_LINES.levelUp(res.levelUp)}` : line, { talking: false });
-  showImage($('layer-face'), PORTRAIT.face.happy, () => setFace('normal'));
+  // 쓰다듬는 표정 (팔 포즈에 맞는 그림) + 홍조 + 땋은 머리가 살짝 움직임
+  lifeOn = false; petting = true; braidMove = true;
+  showImage($('layer-face'), PORTRAIT.poses[pose].noArms ? PORTRAIT.pettedNoArms : PORTRAIT.petted, () => setFace('normal'));
+  paintBlush(); paintBraid();
+  setTimeout(() => { petting = false; braidMove = false; paintBlush(); paintBraid(); }, 2000);
   const heart = $('portrait-heart');
   if (heart) { heart.hidden = false; setTimeout(() => { heart.hidden = true; }, 1500); }
   setTimeout(() => setFace('normal'), 2000);
@@ -252,6 +301,9 @@ function setThinking(on, word = '음..') {
   if (box.classList.contains('thinking') === on) return;
   box.classList.toggle('thinking', on);
   if (logOpen) showTyping(on);
+  // 생각 말풍선이 꺼지지 않고 남는 일이 없게: 켜진 지 80초가 지나면 스스로 끈다 (서비스 워커가 꺼짐 신호를 못 보냈을 때)
+  clearTimeout(setThinking.guard);
+  if (on) setThinking.guard = setTimeout(() => { if (box.classList.contains('thinking')) { setThinking(false); say('응답이 오지 않았습니다. 잠시 후 다시 시도해 주십시오.', { talking: false }); } }, 80000);
   if (on) {
     $('speech').innerHTML = '<span class="think-dots"><i></i><i></i><i></i></span><span class="think-text">' + word + '</span>';
     $('speech-choices').innerHTML = '';
@@ -1262,7 +1314,11 @@ $('input-area').addEventListener('submit', async (e) => {
   pendingLocalThink = true;
   const thinkTimer = setTimeout(() => { if (pendingLocalThink) setThinking(true, '흐음..'); }, 300);
   try {
-    res = await chrome.runtime.sendMessage({ type: talk ? 'TALK' : 'CHAT', text: send });
+    // 서비스 워커가 멈추거나 답이 안 와도 "음.."에서 영원히 기다리지 않게 75초(Gemini 제한 30초 × 2 + 여유)에서 끊는다
+    res = await Promise.race([
+      chrome.runtime.sendMessage({ type: talk ? 'TALK' : 'CHAT', text: send }),
+      new Promise((resolve) => setTimeout(() => resolve({ ok: false, reason: '응답이 너무 오래 걸려서 멈췄어요.' }), 75000))
+    ]);
   } catch (err) {
     res = { ok: false, reason: `확장 프로그램 내부 오류 (${err.message})` };
   }
@@ -1296,6 +1352,7 @@ $('input-area').addEventListener('submit', async (e) => {
     for (const mod of MODULES) mod.handlers.onAIResponse?.(res.data);
   } else {
     const line = res?.reply || FALLBACK_LINES.error;
+    flusteredSweat();
     say(line, { reason: res?.reason });
     await addLog('bot', line);
   }
@@ -1305,6 +1362,7 @@ $('input-area').addEventListener('submit', async (e) => {
 async function init() {
   const settings = await getSettings();
   await renderPetStatus();
+  await updatePose();
   drawPortrait();
   $('onboarding').hidden = Boolean(settings.apiKey || settings.keySkipped);
   say(settings.apiKey ? FALLBACK_LINES.greeting : FALLBACK_LINES.noKey, { talking: false });
@@ -1617,3 +1675,48 @@ function decorateHeads() {
 }
 new MutationObserver(decorateHeads).observe($('modules'), { childList: true, subtree: true });
 decorateHeads();
+
+
+// ---- 볼 잡아당기기: 볼을 누르고 있으면 살짝 → (0.35초 뒤) 세게, 놓으면 돌아오는 중 → 원래대로 ----
+function setupCheekPull() {
+  const box = $('portrait'); const layer = $('layer-cheek');
+  if (layer) layer.style.transformOrigin = '61% 51%'; // 볼 중심 (그림 좌표 약 53~69% × 44~58%)
+  if (!box || !layer) return;
+  let timer = 0; let gen = 0;
+  const set = (key) => showImage(layer, PORTRAIT.cheek[gazeLeft ? 'left' : 'default'][key]);
+  const inCheek = (e) => { // 그림 칸 기준 볼 자리 (오른쪽 볼, 그림 좌표 약 53~69% × 44~58%)
+    const r = box.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
+    return x > 0.5 && x < 0.72 && y > 0.42 && y < 0.6;
+  };
+  const release = () => {
+    if (!timer && layer.hidden) return;
+    clearTimeout(timer); timer = 0;
+    const g = ++gen;
+    if (layer.hidden) return;
+    set('returning');
+    if (REDUCED.matches) { layer.hidden = true; return; }
+    // 놓으면 탱글하게: 빠르게 돌아가며 볼이 반대로 살짝 튕겼다 멈춘다 (0.24초). 끝나면 원래 볼로
+    layer.animate([
+      { transform: 'scale(1.12, 0.9)', offset: 0 },
+      { transform: 'scale(0.93, 1.08)', offset: 0.35 },
+      { transform: 'scale(1.04, 0.97)', offset: 0.65 },
+      { transform: 'scale(1)', offset: 1 }
+    ], { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1)' });
+    setTimeout(() => { if (g === gen) layer.hidden = true; }, 240);
+  };
+  box.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !inCheek(e)) return;
+    gen++; set('light');
+    timer = setTimeout(() => { timer = 0; set('strong'); }, 350);
+  });
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+  box.addEventListener('mouseleave', release);
+}
+setupCheekPull();
+// 당황할 때(AI 호출 실패 등) 땀 한 방울을 잠깐 보여 준다
+function flusteredSweat() {
+  const el = $('layer-sweat');
+  showImage(el, PORTRAIT.fx.sweat);
+  setTimeout(() => { el.hidden = true; }, 2600);
+}

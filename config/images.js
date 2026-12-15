@@ -16,7 +16,34 @@ export const PORTRAIT = {
     closed: 'face_closed.webp'
   },
   // 입은 표정과 따로 겹쳐 그린다 (말할 때만 여닫는다)
-  mouth: { closed: 'mouth_closed.webp', open: 'mouth_open.webp' }
+  mouth: { closed: 'mouth_closed.webp', open: 'mouth_open.webp' },
+  // 팔 포즈: 몸 + 목걸이(+ 팔) 한 벌. up은 기본(손을 볼에 댐)이라 위의 body·eyes를 그대로 쓴다.
+  // 팔 없는 포즈(lowering·down·study)는 팔 없는 표정(_noarms)으로 눈을 바꿔야 손이 겹치지 않는다.
+  // 완전히 감은 눈(face_closed)에는 손이 없어서 팔 있는 포즈·없는 포즈가 같이 쓴다.
+  poses: {
+    up: { necklace: 'prop_necklace_arms_up.webp' },
+    lowering: { body: 'body_arms_lowering.webp', necklace: 'prop_necklace_arms_lowering.webp', braid: 'prop_braid_left.webp', noArms: true },
+    down: { body: 'body_arms_down.webp', necklace: 'prop_necklace_arms_down.webp', noArms: true },
+    // 포모도로 집중 중: 팔을 내리고 공부하는 팔을 얹는다
+    study: { body: 'body_arms_down.webp', necklace: 'prop_necklace_study.webp', arms: 'prop_study_arms.webp', noArms: true }
+  },
+  eyesNoArms: {
+    open: 'face_normal_noarms.webp', openLeft: 'face_normal_left_noarms.webp',
+    half: 'face_blink_noarms.webp', halfLeft: 'face_blink_left_noarms.webp',
+    closed: 'face_closed.webp', closedLeft: 'face_closed.webp'
+  },
+  // 쓰다듬는 중 표정 (팔 있음 / 없음)
+  petted: 'face_petted.webp', pettedNoArms: 'face_petted_noarms.webp',
+  // 땋은 머리: 평소 / 움직임 있을 때(쓰다듬기·말하기 등) 오른쪽 / 팔 내리는 중 왼쪽
+  braid: { default: 'prop_braid.webp', right: 'prop_braid_right.webp', left: 'prop_braid_left.webp' },
+  // 호감도 일정 이상일 때 홍조, 당황할 때 땀
+  fx: { blush: 'prop_blush.webp', sweat: 'prop_sweat.webp' },
+  // 볼 잡아당기기 (볼을 누르고 있는 동안): 살짝 → 세게 → 놓아서 돌아오는 중. 시선 방향별
+  cheek: {
+    default: { light: 'face_cheek_pull_default_light.webp', strong: 'face_cheek_pull_default_strong.webp', returning: 'face_cheek_pull_default_returning.webp' },
+    left: { light: 'face_cheek_pull_left_light.webp', strong: 'face_cheek_pull_left_strong.webp', returning: 'face_cheek_pull_left_returning.webp' },
+    right: { light: 'face_cheek_pull_right_light.webp', strong: 'face_cheek_pull_right_strong.webp', returning: 'face_cheek_pull_right_returning.webp' }
+  }
 };
 
 // 시메지 상태별 프레임. 그림은 512x512 (화면에는 설정 크기 96~192px로 줄여 보여 줘서 선명하다).
@@ -34,7 +61,11 @@ export const SHIMEJI = {
   // 걷는 동안 발이 붕 뜨거나 위아래로 튀어 보인다 → 그 그림을 크기의 몇 %만큼 아래로 내려 발바닥을 맞춘다
   footY: {
     'walk.1.webp': 11 / 512, 'walk.2.webp': 11 / 512,
-    'walkmid.1.webp': 16 / 512, 'walkmid.2.webp': 16 / 512
+    'walkmid.1.webp': 16 / 512, 'walkmid.2.webp': 16 / 512,
+    // 새 걷기(다리가 뒤로 가는 동작). 발바닥을 기존 걷기와 같은 높이(509px)에 맞춘다
+    'walk_center_open.webp': 16 / 512, 'walk_center_closed.webp': 16 / 512,
+    'walk_back_mid_open.webp': 3 / 512, 'walk_back_mid_closed.webp': 3 / 512,
+    'walk_back_last_open.webp': 16 / 512, 'walk_back_last_closed.webp': 16 / 512
   },
   // sinkY: 그 상태일 때 그림을 크기의 몇 %만큼 아래로 내릴지 (앉은 그림이 떠 보이지 않게. 0.08 = 8%)
   states: {
@@ -45,13 +76,17 @@ export const SHIMEJI = {
         ['idle.2.webp', 150]
       ]
     },
-    // 걷기: 한 발 내딛음(walk) ↔ 중간 동작(walkmid)을 번갈아 보여 준다. 옆모습 두 장이라 번갈아 보이면 양발이 교대로 나가는 것처럼 보인다.
-    // (정면 그림 idle을 끼우면 다리가 정면↔옆으로 튀어서 뺐다.) 마지막 한 바퀴는 눈 감은 그림(.2)이라 걷다가 가끔 눈을 깜빡인다.
+    // 걷기: 새 걷기(center·back_mid·back_last)와 예전 걷기(walkmid·walk.1)를 번갈아 이은 사이클.
+    // 새 걷기는 발을 벌렸다가 같은 길로 되돌아오고(차렷 → 작게 → 크게 → 작게 → 차렷), 예전 걷기도 마찬가지(발 모음 → 큰 걸음 → 발 모음)라서
+    // 어느 쪽에서도 크게 벌린 채 갑자기 모이는 끊김이 없다. 두 걷기는 발을 모은 차렷 자세(center ↔ walkmid)에서 이어진다.
+    // 벌림 쪽은 길게(130·140ms), 지나가는 쪽은 짧게(90~100ms) 보여 걸음에 박자가 생긴다. 한 사이클 약 1.45초 = 두 걸음, 이동 속도(35px/초)와 맞춘다.
+    // 마지막 한 사이클은 눈 감은 그림이라 걷다가 가끔 눈을 깜빡인다.
     walk: {
       frames: [
-        ['walk.1.webp', 220], ['walkmid.1.webp', 220], ['walk.1.webp', 220], ['walkmid.1.webp', 220],
-        ['walk.1.webp', 220], ['walkmid.1.webp', 220], ['walk.1.webp', 220], ['walkmid.1.webp', 220],
-        ['walk.2.webp', 220], ['walkmid.2.webp', 220]
+        ['walk_center_open.webp', 170], ['walk_back_mid_open.webp', 150], ['walk_back_last_open.webp', 220], ['walk_back_mid_open.webp', 150], ['walk_center_open.webp', 170], ['walkmid.1.webp', 170], ['walk.1.webp', 240], ['walkmid.1.webp', 170],
+        ['walk_center_open.webp', 170], ['walk_back_mid_open.webp', 150], ['walk_back_last_open.webp', 220], ['walk_back_mid_open.webp', 150], ['walk_center_open.webp', 170], ['walkmid.1.webp', 170], ['walk.1.webp', 240], ['walkmid.1.webp', 170],
+        ['walk_center_open.webp', 170], ['walk_back_mid_open.webp', 150], ['walk_back_last_open.webp', 220], ['walk_back_mid_open.webp', 150], ['walk_center_open.webp', 170], ['walkmid.1.webp', 170], ['walk.1.webp', 240], ['walkmid.1.webp', 170],
+        ['walk_center_closed.webp', 170], ['walk_back_mid_closed.webp', 150], ['walk_back_last_closed.webp', 220], ['walk_back_mid_closed.webp', 150], ['walk_center_closed.webp', 170], ['walkmid.2.webp', 170], ['walk.2.webp', 240], ['walkmid.2.webp', 170]
       ]
     },
     // 마우스로 잡혀 들렸을 때: 매달린 채 눈 뜨고 3초 → 눈 감고 0.15초 (drag.1 눈뜸, drag.2 눈감음)

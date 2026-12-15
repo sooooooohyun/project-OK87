@@ -16,7 +16,7 @@
   // 크기: 설정값(96~192px). 그림은 512px라 크게 해도 선명하다
   const { settings: startSettings } = await chrome.storage.local.get('settings');
   const SIZE = [96, 128, 160, 192].includes(startSettings?.shimejiSize) ? startSettings.shimejiSize : SHIMEJI.size;
-  const SPEED = 60;       // 걷는 속도 (px/초)
+  const SPEED = 35;       // 걷는 속도 (px/초). 걷기 그림 한 사이클(약 1.45초)에 두 걸음 = 약 50px에 맞춤 (config/images.js)
   const GRAVITY = 2000;   // 떨어지는 가속도 (px/초²)
   const DRAG_START = 5;   // 이만큼(px) 움직여야 '들기'로 본다. 그보다 적으면 클릭.
 
@@ -621,10 +621,11 @@
     const enabled = settings?.shimejiEnabled !== false;
     const resting = cmd.hiddenUntil > Date.now(); // "잠깐 숨기기" 중
     const shown = enabled && !panelOpen && !resting;
-    host.style.display = shown ? '' : 'none';
+    host.style.display = shown && !document.fullscreenElement ? '' : 'none';
     snackHost.style.display = shown ? '' : 'none'; // 시메지를 끄거나 숨기면 화면에 놓인 밥도 같이 숨긴다
     startLoop(); // 다시 보이면 움직임 다시 시작
   }
+  document.addEventListener('fullscreenchange', () => updateVisibility());
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.settings || changes.panelOpen) updateVisibility();
     if (changes.ok87Toast || changes.panelOpen) updateNotice().catch(() => {});
