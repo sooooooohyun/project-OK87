@@ -1,4 +1,4 @@
-// OK87 고정 대사 (AI 없이 나오는 말). 말투 규칙은 PERSONA.md를 따른다.
+// OK87 고정 대사 (AI 없이 나오는 말). 말투 규칙은 docs/PERSONA.md를 따른다.
 // - 딱딱한 존댓말, 짧고 건조하게, 이모지·ㅋ·^^ 금지, 웃음 없음
 // - stage: 호감도 단계 0~3 (0=처음 만난 사이, 1=친해지는 중, 2=친한 친구, 3=단짝)
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
