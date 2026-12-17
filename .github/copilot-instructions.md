@@ -1,7 +1,7 @@
 # Copilot 지침
 
-이 저장소의 공통 에이전트 지침은 최상위의 [AGENTS.md](../AGENTS.md)에 있고, 기획 원본은 [prd.md](../docs/prd.md)다.
-작업 전에 두 파일을 읽고 따른다. 내용이 다르면 docs/prd.md가 우선한다. 이 파일은 그중 가장 중요한 규칙만 요약한다.
+이 저장소의 공통 에이전트 지침은 최상위의 [AGENTS.md](../AGENTS.md)에 있고, 기획 원본은 [prd.md](../../docs/prd.md)다.
+작업 전에 두 파일을 읽고 따른다. 내용이 다르면 ../../docs/prd.md가 우선한다. 이 파일은 그중 가장 중요한 규칙만 요약한다.
 
 ## 핵심 규칙
 
@@ -17,4 +17,4 @@
 - 외부 API 실패나 키가 없을 때도 죽지 않고 캐시, 기본값, 고정 대사로 동작한다.
 - PRD에 없는 기능, 파일, 의존성은 추가하지 않는다. 모호하면 먼저 묻는다.
 - 주석과 UI 문구는 한국어, 식별자는 영어로 쓴다.
-- 그림을 넣어 달라고 하면 [skills.md](../docs/skills.md)의 connect-images 순서를 따른다: 원본 PNG(`../프로젝트ok87들어갈이미지원본/`)를 `../ok87-extras/webp/convert.mjs`로 WebP로 바꿔 `assets/`에 영어 이름(`sit.1.webp` 등)으로 넣고 `config/images.js`에 연결한다. 아이콘과 알림 그림만 PNG.
+- 그림을 넣어 달라고 하면 [skills.md](../../docs/skills.md)의 connect-images 순서를 따른다: 원본 PNG(`../프로젝트ok87들어갈이미지원본/`)를 `../ok87-extras/webp/convert.mjs`로 WebP로 바꿔 `assets/`에 영어 이름(`sit.1.webp` 등)으로 넣고 `config/images.js`에 연결한다. 아이콘과 알림 그림만 PNG.
