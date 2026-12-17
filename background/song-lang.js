@@ -1,6 +1,6 @@
 // 가사가 어느 나라 말인지 알아보고(detectLang), 한글로 소리 나는 대로 적은 외국어를 원래 철자로 바꾼다(foreignVariants)
 // 전부 작은 규칙과 표. 영어 표는 song-translit.js에 있다.
-import { splitWith, splitHangul, isKoreanWord } from './song-translit.js';
+import { splitWith, splitHangul, isKoreanWord, isKoreanTok } from './song-translit.js';
 
 // ── 로마자 글: 언어별 아주 흔한 낱말 (악센트 뺀 모양) ──
 const STOP = {
@@ -63,7 +63,8 @@ const HANGUL_WORDS = {
     'ima:이마,itsumo:이츠모,zutto:즛토 즈토,mou:모우,nai:나이,na:나,desu:데스,shite:시테,iru:이루,itai:이타이,aitai:아이타이,shiteru:시테루,aishiteru:아이시테루,' +
     'zankoku:잔코쿠,tenshi:텐시,shounen:쇼넨,shinwa:신와,unmei:운메이,kiseki:키세키,tsuki:츠키,hoshi:호시,umi:우미,ame:아메,haru:하루,natsu:나츠,aki:아키,fuyu:후유,' +
     'tsuyoku:츠요쿠,nareru:나레루,riyuu:리유,shitta:싯타,yumenaraba:유메나라바,dore:도레,hodo:호도,yokatta:요캇타,deshou:데쇼,' +
-    'omoide:오모이데,kioku:키오쿠,jikan:지칸,kimochi:키모치,ikiru:이키루,shinjiru:신지루,wasurenai:와스레나이'
+    'omoide:오모이데,kioku:키오쿠,jikan:지칸,kimochi:키모치,ikiru:이키루,shinjiru:신지루,wasurenai:와스레나이,' +
+    'aishiteru:아이시떼루,daisuki:다이스키 다이스끼,gomen:고멘,onegai:오네가이,kirei:키레이,matane:마타네,genki:겐키,hajimemashite:하지메마시테,tadaima:타다이마,okaeri:오카에리'
 };
 const TABLES = {};
 for (const [lang, packed] of Object.entries(HANGUL_WORDS)) {
@@ -153,4 +154,40 @@ export function foreignVariants(text) {
   if (!best || best.lang === 'en') return [];
   const near = all.filter((r) => r.lang !== 'en' && r.cover === best.cover && r.cost - best.cost < 0.01);
   return [...new Set(near.map((r) => r.line))].slice(0, 2);
+}
+
+// ── 한국어 + 한글로 적은 영어·일본어가 섞인 줄 ──
+// 아주 흔한 일본어 말만 가나·한자로 (Genius·LRCLIB 가사 글과 맞춰 보려고). 표는 작게 둔다
+const KANA = { aishiteru: '愛してる', daisuki: '大好き', suki: '好き', arigatou: 'ありがとう', sayonara: 'さよなら', kimi: '君', boku: '僕', gomen: 'ごめん', onegai: 'お願い', itsumo: 'いつも', kirei: '綺麗', koi: '恋', yume: '夢', sora: '空', hana: '花', kokoro: '心', matane: 'またね', genki: '元気' };
+// 한글 한 덩어리 → { en: 'i love you' } | { ja: 'aishiteru' } | null (한국어 낱말이면 null)
+function convertToken(t) {
+  if (!HANGUL.test(t) || isKoreanTok(t)) return null;
+  const ok = (w) => w && w.length && (w.length === 1 || t.length / w.length >= 1.25) ? w : null;
+  const ja = TABLES.ja.table.get(t); // 통째로 일본어 표에 있으면 그것
+  if (ja) return { ja };
+  const en = ok(splitHangul(t));
+  if (en && (t.length >= 2 || en.length === 1)) return { en: en.join(' ') };
+  const jw = ok(splitWith(t, TABLES.ja.table, TABLES.ja.max));
+  if (jw && jw.length >= 1 && t.length >= 3) return { ja: jw.join(' ') };
+  return null;
+}
+// 섞인 줄이면 { mixed: 영어만 제자리 변환(일본어·한국어는 그대로), ja: 일본어는 가나로, romaji: 일본어는 로마자로, english: 영어로 바뀐 부분만, heads: 앞 토막(제목일 수 있는) } 아니면 null
+// 한국어 낱말이 하나라도 남고, 영어·일본어로 바뀐 덩어리도 하나 이상 있을 때만
+export function mixedVariants(text) {
+  const toks = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (toks.length < 2) return null;
+  const conv = toks.map((t) => convertToken(t));
+  const kept = toks.filter((t, i) => !conv[i] && /[가-힣]/.test(t)).length;
+  const changed = conv.filter(Boolean).length;
+  if (!kept || !changed) return null;
+  const build = (f) => toks.map((t, i) => (conv[i] ? f(conv[i], t) : t));
+  const mixed = build((c, t) => (c.en ? c.en : t)).join(' ');
+  const romaji = build((c, t) => (c.en || c.ja)).join(' ');
+  const kanaOf = (c) => (c.ja ? KANA[c.ja] || '' : '');
+  const hasKana = conv.some((c) => c && kanaOf(c));
+  const ja = hasKana ? build((c, t) => (c.en ? c.en : kanaOf(c) || c.ja)).join(' ') : '';
+  const english = conv.filter((c) => c?.en).map((c) => c.en).join(' ');
+  const heads = [];
+  for (const n of [2, 3, 4]) if (toks.length > n - 1) { const h = build((c) => (c.en || c.ja)).slice(0, n); if (h.some((x, i) => !conv[i]) && h.some((x, i) => conv[i]) && h.join(' ').length >= 5) heads.push(h.join(' ')); }
+  return { mixed, ja, romaji, english, heads: [...new Set(heads)].slice(0, 2), jaTokens: conv.filter((c) => c?.ja).length };
 }

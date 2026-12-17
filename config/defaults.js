@@ -34,6 +34,7 @@ export const TALK_HISTORY_CHARS = 400;
 // chrome.storage.local에 처음 저장되는 설정
 export const DEFAULT_SETTINGS = {
   apiKey: '',            // Gemini 키 (사용자가 입력)
+  songAI: false,         // 노래 찾기: 무료 검색이 아무것도 못 찾았을 때만 Gemini로 한 번 더 (꺼 두면 카드의 "AI로 더 찾기" 버튼을 눌렀을 때만)
   geniusKey: '',         // Genius API 키 (설정 → 노래 찾기. 비우면 키 없는 Genius 가사 검색 + LRCLIB만)
   kmaKey: '',            // 기상청 단기예보 서비스키 (설정 → 위치에서 입력. 비우면 config/keys.local.json → 그것도 없으면 Open-Meteo)
   keySkipped: false,     // "키 없이 시작"을 눌렀는지

@@ -59,6 +59,8 @@ export function isKoreanLyric(lyric) {
 // 조각 수가 적을수록, 한 글자 조각이 적을수록 좋다 (DP)
 export const splitHangul = (chunk) => splitWith(chunk, TABLE, MAX_LEN);
 export const isKoreanWord = (w) => KOREAN_WORDS.test(w);
+// 한국어 낱말·토씨로 보이는 덩어리 (섞인 줄에서 이런 말은 그대로 둔다)
+export const isKoreanTok = (w) => KOREAN_WORDS.test(w) || KOREAN_STEM.test(w) || /(는|은|을|를|이야|에서|하고|했어|해요|니까|지만|어요|아요|네요|군요|거야|잖아|습니다|해라|하자|한다|할래)$/.test(w);
 // 다른 언어 표(song-lang.js)도 같은 방법으로 쪼갠다
 export function splitWith(chunk, table, maxLen) {
   const s = String(chunk || '');

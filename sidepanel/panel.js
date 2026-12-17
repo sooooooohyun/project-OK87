@@ -346,19 +346,21 @@ chrome.storage.onChanged.addListener((c, area) => {
 
 // 노래 찾기: 먼저 나온 곡만 말하고 "더 확인하고 있습니다"로 끝났던 말을 다 찾은 뒤의 최종 문구로 바꾼다 (말풍선 + 대화 기록의 그 줄. 줄이 아직 없으면 false)
 const SONG_PENDING = /더 확인하고 있습니다/;
+const SONG_ANY = /노래를 찾지 못했습니다|일 수도 있습니다\. 가사가|입니다\. 카드에|먼저 나왔습니다/; // "AI로 더 찾기" 뒤에 바꿔 쓸 이전 노래 답
 let songFinalReply = ''; // 대화 기록에 줄이 쓰이기 전에 최종 결과가 먼저 온 경우
-async function applySongFinal(reply) {
-  if (SONG_PENDING.test($('speech').textContent)) say(reply);
+async function applySongFinal(reply, replace = false) {
+  const was = replace ? SONG_ANY : SONG_PENDING;
+  if (replace || SONG_PENDING.test($('speech').textContent)) say(reply);
   const { chatLog = [] } = await chrome.storage.local.get('chatLog');
   let i = -1;
-  chatLog.forEach((m, k) => { if (m.who !== 'user' && SONG_PENDING.test(m.text)) i = k; });
+  chatLog.forEach((m, k) => { if (m.who !== 'user' && was.test(m.text)) i = k; });
   if (i < 0) return false;
   chatLog[i] = { ...chatLog[i], text: reply };
   await chrome.storage.local.set({ chatLog });
   if (logOpen) renderLog();
   return true;
 }
-onSongFinal(async (reply) => { if (!(await applySongFinal(reply))) songFinalReply = reply; });
+onSongFinal(async (reply, _song, replace) => { if (!(await applySongFinal(reply, replace)) && !replace) songFinalReply = reply; });
 
 // ---- 대화 기록 (chrome.storage.local 'chatLog') ----
 async function addLog(who, text) {

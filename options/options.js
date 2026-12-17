@@ -97,6 +97,7 @@ async function render() {
   chromeUserName().then((n) => { $('user-name').placeholder = n ? `비워 두면: ${n}` : '비워 두면: 사용자님'; });
   $('focus-block').checked = s.focusBlock !== false;
   $('intent-model').checked = s.intentModel !== false;
+  $('song-ai').checked = s.songAI === true;
   $('notify-on').checked = s.notify.on;
   for (const k of NOTIFY_KINDS) $(`notify-${k}`).checked = s.notify[k] !== false;
   $('notify-kinds').classList.toggle('off', !s.notify.on);
@@ -156,6 +157,7 @@ $('user-name').addEventListener('change', (e) => saveSettings({ userName: e.targ
 $('focus-block').addEventListener('change', (e) => saveSettings({ focusBlock: e.target.checked }));
 $('fab-enabled').addEventListener('change', (e) => saveSettings({ fabEnabled: e.target.checked }));
 $('intent-model').addEventListener('change', (e) => saveSettings({ intentModel: e.target.checked }));
+$('song-ai').addEventListener('change', (e) => saveSettings({ songAI: e.target.checked }));
 
 // ---- 사용 패턴 (끄기·지우기) ----
 async function renderPatterns(s) {

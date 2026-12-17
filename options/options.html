@@ -278,8 +278,9 @@
 
   <section id="song">
     <h2>노래 찾기</h2>
-    <p class="note">가사로 노래를 찾을 때 키 없이도 Genius 가사 검색과 LRCLIB을 써요. 못 찾으면 그때만 Gemini에게 물어요.
+    <p class="note">가사로 노래를 찾을 때 키 없이도 Genius 가사 검색과 LRCLIB을 써요. Gemini는 기본으로 쓰지 않고, 카드의 "AI로 더 찾기"를 누를 때만 물어요.
       Genius 키를 넣으면 공식 검색도 같이 써요. <a href="https://genius.com/api-clients" target="_blank">genius.com/api-clients</a>에서 앱을 만들고 "Generate Access Token"으로 받은 값을 붙여 넣으세요.</p>
+    <label><input id="song-ai" type="checkbox"> 못 찾을 때만 AI(Gemini)로 찾기</label>
     <p id="genius-status" class="note"></p>
     <input id="genius-key" type="password" placeholder="Access Token 붙여 넣기" autocomplete="off">
     <button id="btn-save-genius">저장 및 테스트</button>

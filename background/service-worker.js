@@ -22,7 +22,7 @@ import { runAITask } from './ai-tasks.js';
 import { readAloud, ttsMessage } from './read-aloud.js';
 import { tarotAI } from './tarot-ai.js';
 import { geminiCalls } from './providers/gemini.js';
-import { songAskIntent, songChat, enrichSong, testGeniusKey, rememberSong } from './song-find.js';
+import { songAskIntent, songChat, enrichSong, testGeniusKey, rememberSong, findSong, songReply } from './song-find.js';
 import { convert } from '../modules/exchange/service.js';
 import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addReadLater } from '../modules/readlater/store.js';
@@ -671,6 +671,12 @@ async function handleMessage(msg, sender) {
     case 'SONG_ENRICH':
       // 노래 찾기 카드에서 다른 후보를 눌렀을 때 앨범 그림·미리듣기 붙이기
       return { ok: true, song: await enrichSong(msg.song || {}) };
+    case 'SONG_AI': { // 카드의 "AI로 더 찾기" 버튼: 누른 것이 허락이므로 Gemini를 한 번 부른다
+      const lyric = String(msg.lyric || '').slice(0, 300);
+      if (!lyric) return { ok: false };
+      const r = await findSong(lyric, { forceAI: true });
+      return { ok: true, song: r, reply: songReply(r) };
+    }
     case 'TEST_GENIUS_KEY':
       return testGeniusKey(String(msg.key || ''));
     case 'TEST_NOTIFY': {

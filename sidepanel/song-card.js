@@ -15,9 +15,8 @@ let live = null; // 지금 그려진 카드 (뒤늦게 온 결과로 갱신할 �
 function markLine(line, query) {
   const words = [...new Set(String(query || '').toLowerCase().split(/[^\p{L}\p{N}']+/u).filter((w) => w.length >= 2))]
     .sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const safe = esc(line);
-  if (!words.length) return safe;
-  return safe.replace(new RegExp(`(${words.join('|')})`, 'giu'), '<mark>$1</mark>');
+  if (!words.length) return esc(line);
+  return String(line).split(new RegExp(`(${words.join('|')})`, 'giu')).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
 }
 const ytUrl = (s) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${s.title} ${s.artist || ''}`.trim())}`;
 const lyricUrl = (s) => s.url || `https://genius.com/search?q=${encodeURIComponent(`${s.title} ${s.artist || ''}`.trim())}`;
@@ -25,6 +24,10 @@ const lyricUrl = (s) => s.url || `https://genius.com/search?q=${encodeURICompone
 function stopAudio() {
   if (audio) { audio.pause(); audio = null; }
 }
+
+// "AI로 더 찾기": 키가 있고, 아직 AI를 안 썼고, 못 찾았거나 후보로 끝났을 때만 (누르는 것이 Gemini를 부르는 허락)
+const aiRow = (st) => st.canAI && !st.usedAI && !st.partial && !st.loading && (!st.found || !st.sure)
+  ? `<div class="sg-ai-row"><button class="ok-ghost sg-act sg-ai" type="button">${icon('sparkle', 13, 2)}AI로 더 찾기</button></div>` : '';
 
 export function renderSongCard(card, st, { onClose } = {}) {
   stopAudio();
@@ -42,7 +45,7 @@ export function renderSongCard(card, st, { onClose } = {}) {
     card.innerHTML = head() + `<div class="sg-main"><div class="sg-art sg-skel"></div><div class="sg-meta"><i class="sg-bar"></i><i class="sg-bar short"></i></div></div>
       <p class="sg-note">"${esc(st.lyric)}" 찾는 중…</p>`;
   } else if (!st.found) {
-    card.innerHTML = head(SONG_DEBUG && st.usedAI ? '<span class="sg-by ai">AI</span>' : '') + `<div class="sg-empty"><b>찾지 못했어요</b><span>"${esc(st.lyric)}"</span><span class="sg-hint">기억나는 부분을 한 줄 더 적어 보세요</span></div>`;
+    card.innerHTML = head(SONG_DEBUG && st.usedAI ? '<span class="sg-by ai">AI</span>' : '') + `<div class="sg-empty"><b>찾지 못했어요</b><span>"${esc(st.lyric)}"</span><span class="sg-hint">기억나는 부분을 한 줄 더 적어 보세요</span></div>${aiRow(st)}`;
   } else {
     const s = st.best;
     const meta = [s.album, s.year].filter(Boolean).join(' · ');
@@ -70,12 +73,24 @@ export function renderSongCard(card, st, { onClose } = {}) {
         <a class="ok-ghost sg-act" href="${esc(lyricUrl(s))}" target="_blank" rel="noopener">${icon('external', 13, 2)}가사</a>
         <button class="ok-ghost sg-act sg-memo" type="button">${icon('memo', 13, 2)}메모</button>
       </div>
+      ${aiRow(st)}
       ${st.others?.length ? `<div class="sg-others"><span class="sg-oh">다른 후보</span>${st.others.map((o, i) => `
         <button class="sg-other" type="button" data-i="${i}"><b>${esc(o.title)}</b><span>${esc(o.artist || '가수 정보 없음')}</span>${icon('right', 13, 2.2)}</button>`).join('')}</div>` : ''}
       ${st.partial ? '<p class="sg-more" role="status">더 찾는 중…</p>' : ''}
       ${note ? `<p class="sg-src">${esc(note)}</p>` : ''}`;
   }
   card.querySelector('.sg-x').onclick = () => { stopAudio(); area.remove('songFind'); renderSongCard(card, null); onClose?.(); };
+  const aiBtn = card.querySelector('.sg-ai');
+  if (aiBtn) aiBtn.onclick = async () => {
+    aiBtn.disabled = true; aiBtn.classList.add('busy'); aiBtn.innerHTML = `${icon('sparkle', 13, 2)}AI로 찾는 중…`;
+    const res = await chrome.runtime.sendMessage({ type: 'SONG_AI', lyric: st.lyric }).catch(() => null);
+    if (live?.st !== st) return; // 그사이 닫았거나 다른 노래를 찾았으면 그대로 둔다
+    if (!res?.ok || !res.song) { renderSongCard(card, st, { onClose }); return; }
+    const next = { ...res.song, id: st.id };
+    await area.set({ songFind: next }).catch(() => {});
+    renderSongCard(card, next, { onClose });
+    if (res.reply) { try { await finalHandler?.(res.reply, next, true); } catch { /* 말풍선 갱신 실패는 카드에 영향 없음 */ } }
+  };
   if (!st.found || st.loading) return;
   const s = st.best;
   const img = card.querySelector('.sg-art img');

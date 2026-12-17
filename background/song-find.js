@@ -8,7 +8,7 @@ import { callGemini } from './providers/gemini.js';
 import { getSettings } from '../config/settings.js';
 import { cacheGet, cacheSet, hashText } from './ai-cache.js';
 import { englishVariants, englishPlan, looksTransliterated, isKoreanWord, isKoreanLyric } from './song-translit.js';
-import { detectLangSmart, foreignVariants } from './song-lang.js';
+import { detectLangSmart, foreignVariants, mixedVariants } from './song-lang.js';
 import { translitVariants, foreignVariant } from './translit/translit-model.js';
 import { SONG_FETCH_TIMEOUT_MS, SONG_HARD_MS, SONG_EARLY_MIN_WORDS, SONG_EARLY_MATCH, SONG_SKIP_SCORE, SONG_MEMORY_MAX, SONG_CACHE_MINUTES, AI_MAX_OUTPUT } from '../config/defaults.js';
 
@@ -153,6 +153,10 @@ const titleKeys = (t) => [baseTitle(t), ...[...String(t || '').matchAll(/\(([^)]
 const sameTitle = (a, b) => { const k = titleKeys(b); return titleKeys(a).some((x) => k.includes(x)); };
 // 제목이 적은 말 안에 들어 있나
 const titleInQuery = (title, q) => titleKeys(title).some((k) => k.length >= 3 && squash(q).includes(k));
+// 짧고 흔한 영어 말("i love you", "baby", "love me"): 한국어가 섞인 긴 줄에서 이 말만 맞았다고 그 곡이라고 믿지 않는다
+const GENERIC_WORDS = new Set('i you me my your we us he she it love baby babe oh yeah yes no na la the a an is am are to be do dont im ill so up down all and or for of in on at hey ya girl boy like want need know'.split(' '));
+const genericTitle = (t) => { const w = uniqueWords(baseTitle(t)); return w.length > 0 && w.length <= 3 && w.every((x) => GENERIC_WORDS.has(x)); };
+const genericWeak = (c, q) => /[가-힣]/.test(q || '') && genericTitle(c.title) && !(c.lm >= 0.7) && !c.tt;
 // Genius 조회수 → 0~4점 (원곡일수록 크다)
 const popularity = (pv) => (pv > 0 ? Math.min(4, Math.max(0, Math.log10(pv) - 3)) : 0);
 
@@ -274,6 +278,7 @@ function merge(cands) {
     if (c.lm > o.lm) { o.lm = c.lm; o.used = c.used; }
     o.weak = o.weak && c.weak;
     o.pl = (o.pl || 0) + (c.pl || 0);
+    o.tt = Math.max(o.tt || 0, c.tt || 0);
     for (const s of c.srcs || [c.src]) if (!o.srcs.includes(s)) o.srcs.push(s);
     for (const f of ['url', 'art', 'album', 'artist']) if (!o[f] && c[f]) o[f] = c[f];
     if ((!o.snippet || c.src === 'lrclib') && c.snippet) o.snippet = c.snippet;
@@ -282,12 +287,12 @@ function merge(cands) {
 }
 // 순위: ① 적은 가사와 몇 % 맞나(10% 단위) ② 같으면 조회수(많이 알려진 원곡) → 제목이 적은 말에 있나 → 검색 순서
 // 리믹스·커버는 맨 뒤. 뒤쪽 점수를 다 더해도 10이 안 돼서 일치율 한 칸을 넘지 못한다
-const matchOf = (c) => Math.max(c.lm || 0, c.m || 0, c.th ? 0.65 : 0);
+const matchOf = (c) => Math.max(c.lm || 0, c.m || 0, c.th ? 0.65 : 0, c.tt || 0);
 const longTitle = (t) => titleKeys(t).filter((k) => (/[가-힣]/.test(k) ? k.length >= 3 : k.length >= 8));
 function rankOf(c, q) {
   const m = matchOf(c); // 90% 넘으면 줄 나눔 차이일 뿐이라 같은 칸
   return (m >= 0.9 ? 10 : Math.round(m * 10)) * 10 + popularity(c.pv) * 1.2 + (titleInQuery(c.title, q) ? 1 : 0)
-    + Math.min(c.score, 4) * 0.35 + (c.apple1 ? 1.5 : 0) - (NOT_ORIGINAL.test(`${c.title} ${c.artist || ''}`) ? 200 : notOriginal(c) ? 3 : 0) - (c.weak ? 3 : 0);
+    + Math.min(c.score, 4) * 0.35 + (c.apple1 ? 1.5 : 0) - (NOT_ORIGINAL.test(`${c.title} ${c.artist || ''}`) ? 200 : notOriginal(c) ? 3 : 0) - (c.weak ? 3 : 0) - (genericWeak(c, q) ? 25 : 0);
 }
 const ranked = (list, q) => list.sort((a, b) => rankOf(b, q) - rankOf(a, q));
 const settled = (c) => Boolean(c) && c.lm >= 0.85 && c.pv >= 200000 && !notOriginal(c);
@@ -338,6 +343,25 @@ async function titleWordHits(q, korean, token) {
   return found.flat();
 }
 
+// 제목처럼 앞 두세 토막을 이어서 찾는다 ("오늘만 아이러브유" → "오늘만 i love you"): 케이팝 제목은 한글과 영어가 섞인 게 많다
+// 제목이 그 토막을 통째로 덮을 때만 받는다 (흔한 영어 제목이 토막 일부만 맞는 건 안 받는다). LRCLIB 가사에 찾는 줄이 있으면 일치로 올린다
+async function headHits(heads, lines, token) {
+  const out = [];
+  await Promise.all(heads.map(async (h) => {
+    const sq = squash(h);
+    const titled = (t) => titleKeys(t).map((k) => (k === sq || k.includes(sq) ? 1 : sq.includes(k) && k.length >= 3 && !genericTitle(t) ? 0.5 : 0)).reduce((a, b) => Math.max(a, b), 0);
+    const [g, lr] = await Promise.all([token ? geniusApiSearch(h, token).catch(() => []) : [], lrclibSearch({ q: h }).catch(() => [])]);
+    for (const c of g.slice(0, 5)) { const t = titled(c.title); if (t) out.push({ ...c, srcs: ['genius'], score: 0.9, lm: 0, m: 0, tt: t === 1 ? 0.7 : 0.5, used: h, weak: false }); }
+    for (const c of lr.slice(0, 5)) {
+      const t = titled(c.title);
+      if (!t) continue;
+      const b = lines.reduce((best, l) => { const x = bestLine(c.lyrics, l); return x.score > best.score ? x : best; }, { line: '', score: 0 });
+      const ok = b.score >= 0.6 ? b.score : 0;
+      out.push({ title: c.title, artist: c.artist, album: c.album, snippet: ok ? b.line : '', src: 'lrclib', srcs: ['lrclib'], score: 1.5, lm: ok, m: ok, tt: t === 1 ? 0.7 : 0.5, used: h, weak: false });
+    }
+  }));
+  return out;
+}
 async function tailHits(guessLines, token) {
   const out = [];
   for (const line of token ? guessLines.filter((x) => x.split(' ').length >= 6).slice(0, 2) : []) {
@@ -397,7 +421,7 @@ async function itunesSongs(term) {
 
 // 무료 검색 전체. 후보 목록 (순위순)
 async function searchLines(lines, { token, deadline = Date.now() + 9000, extra = Promise.resolve([]), peek, seen, planLines = [] }, weakLines = [], q = lines[0], guessLines = []) {
-  const markTitles = (l) => { for (const c of l) c.th = longTitle(c.title).some((k) => lines.some((x) => !guessLines.includes(x) && squash(x).includes(k))); };
+  const markTitles = (l) => { for (const c of l) { c.th = longTitle(c.title).some((k) => lines.some((x) => !guessLines.includes(x) && squash(x).includes(k))); if (c.th && genericWeak(c, q)) c.th = false; } };
   let list = [];
   const checked = (c) => { if (c.lm >= 0.85) peek?.(list.filter((x) => !x.weak)); };
   const late = () => Date.now() > deadline; // 늦어지면 더 뒤지지 않고 지금 후보로 답한다
@@ -477,7 +501,7 @@ async function searchLines(lines, { token, deadline = Date.now() + 9000, extra =
 }
 // "가사 일치"는 원곡이라고 믿을 만할 때만: 흔하지 않은 줄 + 원곡 표시 + 그 곡 가사에 그 줄 + Genius에서 같은 제목 중 가장 많이 본 곡
 function isSure(c, list, q) {
-  if (!c || c.weak || !informative(c.used || q) || notOriginal(c) || !(c.lm >= 0.85)) return false;
+  if (!c || c.weak || genericWeak(c, q) || !informative(c.used || q) || notOriginal(c) || !(c.lm >= 0.85)) return false;
   if (!c.srcs.includes('genius') || !(c.pv >= 15000)) return false;
   return !list.some((o) => o !== c && !notOriginal(o) && (o.pv || 0) > c.pv && (sameTitle(o.title, c.title) || o.lm >= 0.85));
 }
@@ -563,7 +587,7 @@ export async function rememberSong(lyric, song, picked = false) {
   await chrome.storage.local.set({ songMemory: next.slice(-SONG_MEMORY_MAX) }).catch(() => {});
 }
 
-async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
+async function findSongCore(lyric, { onEarly, forceAI = false } = {}, ctl = {}) {
   let q = cleanLyric(lyric);
   if (!q) return { found: false, lyric: q };
   // "아이유 노래였는데 ~", "~ 빅뱅 노래" → 가수 이름은 떼어 후보를 거를 때 쓴다
@@ -578,11 +602,12 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
   const known = await recallSong(hashText(q));
   // 전에 직접 고른 곡이 있으면 그것을 맨 앞에
   const pickedFirst = (list) => { if (known?.picked) { const k = songKey(known); const i = list.findIndex((c) => songKey(c) === k); if (i > 0) list.unshift(...list.splice(i, 1)); } return list; };
-  const cached = await cacheGet(cacheKey);
+  const canAI = Boolean(settings.apiKey);
+  const cached = forceAI ? null : await cacheGet(cacheKey); // "AI로 더 찾기"는 저장된 결과를 쓰지 않고 새로 찾는다
   if (cached) {
-    if (!known?.picked || !cached.found) return cached;
+    if (!known?.picked || !cached.found) return { ...cached, canAI };
     const [best, ...others] = pickedFirst([cached.best, ...cached.others]);
-    return { ...cached, best, others };
+    return { ...cached, best, others, canAI };
   }
   const myRun = ++runId;
   halted = false;
@@ -635,7 +660,9 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
   const { base: lang } = await detectLangSmart(q); // 'es', 'ja' … (한글로 적은 외국어면 그 외국어)
   const korean = isKoreanLyric(q); // 진짜 한국어 가사면 영어로 바꾸지 않는다
   // 영어가 아닌 말(일본어·스페인어·이탈리아어·포르투갈어·프랑스어) 모델
-  const other = !korean && looksTransliterated(q) ? await foreignVariant(q) : null;
+  // 한국어 낱말에 한글로 적은 영어·일본어가 섞인 줄: 한국어 원문을 버리지 않고, 바꿀 수 있는 덩어리만 제자리에서 바꾼 줄들을 더한다
+  const mv = mixedVariants(q);
+  const other = !korean && !mv && looksTransliterated(q) ? await foreignVariant(q) : null;
   // 그 말이 아주 확실하면 영어로 바꿔 찾는 건 생략 (애매하면 전부 보낸다)
   const surelyOther = Boolean(other) && other.score >= SONG_SKIP_SCORE && other.text.split(' ').length >= 4;
   // 한글로 적은 긴 영어 줄: 규칙 변환기가 60% 넘게 바꾸면 그 줄로 찾는다 (80% 넘으면 강한 줄)
@@ -643,12 +670,14 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
   const variants = korean || surelyOther ? [] : plan ? plan.variants : englishVariants(q);
   const foreign = korean ? [] : foreignVariants(q);
   // 한글로 적은 외국어면 내장 변환 모델이 바꾼 줄도 함께 찾는다 (키 없이, 확장 안에서)
-  const model = !korean && !surelyOther && looksTransliterated(q) ? await translitVariants(q, 2, { keep: isKoreanWord }) : [];
+  const model = !korean && !surelyOther && !mv && looksTransliterated(q) ? await translitVariants(q, 2, { keep: isKoreanWord }) : [];
   const squeezed = q.replace(/([가-힣])(?:\s*\1){2,}\s*/g, '$1');
   if (other) model.push(other.text);
   const usable = (plan ? [...variants, ...foreign] : [...foreign, ...variants]).filter((x) => !meaningless(x));
   // 영어로 거의 다 바뀐 줄(80%↑)은 한글 원문으로 찾아 봐야 소용없으니 바꾼 줄들로만 찾는다 (요청도 줄어든다)
-  const table = plan?.strong ? [...new Set(usable)].slice(0, 4) : [...new Set([q, ...(squeezed !== q ? [squeezed] : []), ...usable])].slice(0, 4);
+  // 섞인 줄 순서: 원문 → (일본어는 가나로) 제자리 변환 → 영어만 긴 줄 → 일본어 로마자
+  const mixLines = mv && !plan?.strong ? [...new Set([mv.ja, mv.mixed, mv.english.split(' ').length >= 4 ? mv.english : '', mv.romaji].filter((x) => x && x !== q))] : [];
+  const table = plan?.strong ? [...new Set(usable)].slice(0, 4) : [...new Set([q, ...(squeezed !== q ? [squeezed] : []), ...mixLines, ...usable])].slice(0, 4);
   const guessLines = model.filter((x) => !meaningless(x) && !table.some((y) => y.toLowerCase() === x.toLowerCase()));
   // 한국어 가사: 붙여 쓰거나 잘못 띄운 말을 고친 줄과, 앞 토막·뒤 토막으로도 찾는다
   const koLines = [];
@@ -664,11 +693,11 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
   const HANGUL = /[가-힣]/;
   const weakLines = !plan && HANGUL.test(q) && variants[0] && HANGUL.test(variants[0])
     ? variants.filter((v) => v !== variants[0] && !HANGUL.test(v)) : [];
-  const searching = searchLines(lines, { token, deadline: Date.now() + 10000, peek, seen: (c) => { if (!halted && myRun === runId) ctl.cands = [...(ctl.cands || []).slice(-150), ...c]; }, planLines: plan ? plan.variants : [], extra: Promise.all([titleWordHits(q, korean, token), tailHits(guessLines, token)]).then((x) => x.flat()) }, weakLines, q, guessLines);
+  const searching = searchLines(lines, { token, deadline: Date.now() + 10000, peek, seen: (c) => { if (!halted && myRun === runId) ctl.cands = [...(ctl.cands || []).slice(-150), ...c]; }, planLines: plan ? plan.variants : [], extra: Promise.all([titleWordHits(q, korean || Boolean(mv), token), tailHits(guessLines, token), mv && !plan?.strong ? headHits(mv.heads, table.filter((x) => /[가-힣]/.test(x)), token) : []]).then((x) => x.flat()) }, weakLines, q, guessLines);
   searching.catch(() => {}); // 중간에 끝내면 남은 검색의 오류는 버린다
   const first = await Promise.race([searching.then((l) => ({ l })), settledEarly.then((l) => ({ l, early: true }))]);
   let list = first.l;
-  if (first.early) return finish(list, 'search', true, false);
+  if (first.early && !forceAI) return finish(list, 'search', true, false);
   // 맞는 근거가 하나도 없는 곡(검색 엔진이 아무거나 준 것)은 버린다
   const backed = (c) => matchOf(c) >= (korean ? 0.5 : 0.35) || titleInQuery(c.title, q);
   list = list.filter(backed);
@@ -682,9 +711,10 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
   let via = 'search';
   let sure = isSure(list[0], list, q);
   let usedAI = false; // 결과에 안 쓰였어도 Gemini를 불렀으면 true
-  // 무료 검색이 약하면(없거나 가사가 안 맞음) Gemini에게 한 번
+  // Gemini는 일부러 부를 때만: ① 사용자가 카드의 "AI로 더 찾기"를 눌렀을 때(forceAI) ② 무료 검색이 하나도 못 찾았고 설정 "못 찾을 때만 AI로 찾기"(songAI)가 켜져 있을 때.
+  // 무료 검색이 후보를 하나라도 냈으면(일치든 후보든) 자동으로는 부르지 않는다.
   const weakHit = !informative(q) || (/[가-힣]/.test(q) && looksTransliterated(q));
-  if (!sure && !ctl.cancelled && (!(list[0]?.lm >= 0.85) || weakHit) && settings.apiKey) {
+  if (!ctl.cancelled && canAI && (forceAI || (!list.length && settings.songAI === true))) {
     const ai = await askGemini(settings.apiKey, q, () => { usedAI = true; }, lang);
     const eng = ai?.english && squash(ai.english) !== squash(q) && !lines.some((x) => squash(x) === squash(ai.english)) ? ai.english : '';
     if (eng) {
@@ -707,7 +737,7 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
   // 결과 만들기: 앨범 그림·미리듣기, 캐시, 기억 (끝까지 찾았을 때도, 먼저 나온 곡을 바로 확정했을 때도 같은 길)
   async function finish(list, via, sure, usedAI) {
     if (!list.length) {
-      const out = { found: false, lyric: q, lang, noKey: !settings.apiKey, usedAI, at: Date.now() };
+      const out = { found: false, lyric: q, lang, noKey: !canAI, canAI, usedAI, at: Date.now() };
       return out; // 못 찾은 건 저장하지 않는다 (나중엔 될 수도 있음)
     }
     const top = list.slice(0, 4);
@@ -719,7 +749,7 @@ async function findSongCore(lyric, { onEarly } = {}, ctl = {}) {
     const clean = (c) => ({ title: c.title, artist: c.artist || '', album: c.album || '', art: c.art || '', preview: c.preview || '', apple: c.apple || '',
       url: c.url || '', year: c.year || '', lang, snippet: c.snippet || '', srcs: c.srcs || [c.src] });
     console.info(`[Ok87] 노래 찾기: ${lang} · ${via} · ${sure ? '일치' : '후보'} · AI ${usedAI ? '사용' : '안 씀'} · ${(top[0].srcs || []).join('+')} · "${q}" → ${top[0].title}`);
-    const out = { found: true, lyric: q, lang, used: top[0].used || q, via, usedAI, sure, best: clean(best), others: top.slice(1).map(clean), at: Date.now() };
+    const out = { found: true, lyric: q, lang, used: top[0].used || q, via, usedAI, sure, canAI, best: clean(best), others: top.slice(1).map(clean), at: Date.now() };
     await cacheSet(cacheKey, out, SONG_CACHE_MINUTES);
     if (sure || (matchOf(top[0]) >= SONG_EARLY_MATCH && earlyOk(q))) await rememberSong(q, top[0]);
     return out;
@@ -733,7 +763,7 @@ export async function findSong(lyric, opts = {}) {
   work.catch(() => {});
   const HARD = Symbol('hard');
   let timer;
-  const r = await Promise.race([work, new Promise((res) => { timer = setTimeout(() => res(HARD), SONG_HARD_MS); })]);
+  const r = await Promise.race([work, new Promise((res) => { timer = setTimeout(() => res(HARD), SONG_HARD_MS + (opts.forceAI ? 10000 : 0)); })]);
   clearTimeout(timer);
   if (r !== HARD) return r;
   ctl.cancelled = true;
@@ -757,7 +787,7 @@ export function songReply(r) {
   if (!r?.found) {
     return r?.noKey
       ? '그 가사로는 노래를 찾지 못했습니다. 기억나는 부분을 조금 더 적어 주십시오. Gemini 키를 넣으면 AI로도 찾아봅니다.'
-      : '그 가사로는 노래를 찾지 못했습니다. 기억나는 부분을 조금 더 적어 주십시오.';
+      : `그 가사로는 노래를 찾지 못했습니다. 기억나는 부분을 조금 더 적어 주십시오.${r?.canAI && !r?.usedAI ? ' AI로 더 찾기를 누르면 Gemini로 찾아봅니다.' : ''}`;
   }
   const name = `${r.best.title}${r.best.artist ? ` - ${r.best.artist}` : ''}`;
   if (r.partial) return `${name}이(가) 먼저 나왔습니다. 더 확인하고 있습니다.`;
