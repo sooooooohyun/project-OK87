@@ -115,11 +115,15 @@ export function renderSongCard(card, st, { onClose } = {}) {
 }
 
 // 먼저 띄운 카드를 다 찾은 결과로 바꾼다 (그사이 닫았거나 다른 노래를 찾았으면 그대로 둔다)
+let finalHandler = null;
+// 패널이 등록: 다 찾았을 때 캐릭터 말풍선·대화 기록의 "더 확인하고 있습니다"를 최종 문구로 바꾼다 (reply는 서비스 워커가 만든 최종 한마디)
+export const onSongFinal = (fn) => { finalHandler = fn; };
 async function applyUpdate(u) {
   if (!u?.song || !live?.st.partial || live.st.id !== u.id) return;
   const { card, onClose } = live;
   await area.set({ songFind: u.song }).catch(() => {});
   renderSongCard(card, u.song, { onClose });
+  if (u.reply) { try { await finalHandler?.(u.reply, u.song); } catch { /* 말풍선 갱신 실패는 카드에 영향 없음 */ } }
 }
 chrome.storage.onChanged?.addListener((changes) => { if (changes.songUpdate) applyUpdate(changes.songUpdate.newValue); });
 const catchUp = async () => applyUpdate((await area.get('songUpdate').catch(() => ({}))).songUpdate); // 카드를 그리기 전에 이미 끝난 경우

@@ -13,7 +13,7 @@ import { SLASH_COMMANDS } from '../config/slash-commands.js';
 import { BOARD_GROUPS } from '../config/features.js';
 import '../ui/theme.js'; // 밝은/어두운 테마
 import { undoMemory } from '../background/user-memory.js';
-import { showSong, restoreSong } from './song-card.js';
+import { showSong, restoreSong, onSongFinal } from './song-card.js';
 import './drop-anywhere.js'; // 그림·엑셀 파일을 패널 아무 데나 놓으면 바로 저장
 
 const $ = (id) => document.getElementById(id);
@@ -343,6 +343,22 @@ chrome.storage.onChanged.addListener((c, area) => {
   if (c.aiThinking.newValue) setThinking(true, '음..'); // Gemini를 실제로 부르는 순간부터
   else if (!pendingLocalThink) setThinking(false);
 });
+
+// 노래 찾기: 먼저 나온 곡만 말하고 "더 확인하고 있습니다"로 끝났던 말을 다 찾은 뒤의 최종 문구로 바꾼다 (말풍선 + 대화 기록의 그 줄. 줄이 아직 없으면 false)
+const SONG_PENDING = /더 확인하고 있습니다/;
+let songFinalReply = ''; // 대화 기록에 줄이 쓰이기 전에 최종 결과가 먼저 온 경우
+async function applySongFinal(reply) {
+  if (SONG_PENDING.test($('speech').textContent)) say(reply);
+  const { chatLog = [] } = await chrome.storage.local.get('chatLog');
+  let i = -1;
+  chatLog.forEach((m, k) => { if (m.who !== 'user' && SONG_PENDING.test(m.text)) i = k; });
+  if (i < 0) return false;
+  chatLog[i] = { ...chatLog[i], text: reply };
+  await chrome.storage.local.set({ chatLog });
+  if (logOpen) renderLog();
+  return true;
+}
+onSongFinal(async (reply) => { if (!(await applySongFinal(reply))) songFinalReply = reply; });
 
 // ---- 대화 기록 (chrome.storage.local 'chatLog') ----
 async function addLog(who, text) {
@@ -1335,6 +1351,7 @@ $('input-area').addEventListener('submit', async (e) => {
     if (res.data.song) { await showSong($('song-card'), res.data.song); $('content').scrollTo({ top: 0, behavior: 'smooth' }); } // 가사로 노래 찾기 → 위쪽 카드
     if (Array.isArray(res.data.choices) && res.data.choices.length) showChoices(res.data.choices); // 예: 준비물 만들까요?
     await addLog('bot', res.data.reply);
+    if (songFinalReply) { const r = songFinalReply; songFinalReply = ''; await applySongFinal(r); } // 로그를 쓰는 사이 최종 결과가 먼저 도착한 경우
     // 대화 모드의 긴 답은 말풍선(4줄)에 다 안 들어가니 메신저 창을 펼쳐 전부 보여 준다
     if (res.data.talk && (res.data.reply.length > 110 || res.data.reply.split('\n').length > 4)) setLogOpen(true);
     // 대화에서 쓴 기능의 카드를 대화 아래에 붙인다 (고정된 카드는 이미 보임)

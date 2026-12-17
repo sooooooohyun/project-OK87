@@ -26,7 +26,8 @@ who whom whose what which where why these those myself yourself himself herself 
 two three four five six seven eight nine ten hundred thousand million first third zero twenty
 please thank thanks honey sugar darling sweetheart mama papa yo uh huh whoa woah la na da boom bang
 tonight store fuck damn shit hell bitch ya y'all beat rhythm fever burning flame flames fame famous glory gravity paradise fantasy magic miracle secret secrets silence silent loud noise scream crash crush drunk drugs high lights city lonely loneliest lovely madness mistake mistakes promise promises prayer reason season summer winter spring autumn sunshine sunset sunrise midnight daylight moonlight starlight thunder lightning wave waves tide rocket space planet universe galaxy
-bad boys bored boring brave breath breathe bridge burn cage chain chains circle color colors crown cut dawn deal desire destiny devil drop dust echo edge escape fade fake fantasy feather feeling fever final forever freedom ghost gift glass grace ground guilty gun guitar hang happen heal heaven hero history hollow honest horse hunger hungry hunt idea island jealous joy jungle kingdom ladder land laugh lead leader legend letter liar lightning lock lonely lover lucky machine mad mask master mercy mirror mouth nation naughty nerves news number ocean paper paradise pardon peace picture pill pity poison power pride prison proud queen question quiet radio rain rainbow reach red remind rescue ring rock roll rule rush sacred safe sail scar school search seed shame shape shot shout sight sign silver sin sister skin slave smoke sorrow spirit step stranger street stupid suddenly summer sure surrender sweat swear sword talk tattoo teach tell temptation thirst throw thunder tight tongue top torn town trap trouble turn twice twist unknown valley village violet vision war warm wave wear weather wedding weight welcome whisper wicked wife wing wings wire wise witch wonder wonderful wood worry wound write wrong young youth zone`
+bad boys bored boring brave breath breathe bridge burn cage chain chains circle color colors crown cut dawn deal desire destiny devil drop dust echo edge escape fade fake fantasy feather feeling fever final forever freedom ghost gift glass grace ground guilty gun guitar hang happen heal heaven hero history hollow honest horse hunger hungry hunt idea island jealous joy jungle kingdom ladder land laugh lead leader legend letter liar lightning lock lonely lover lucky machine mad mask master mercy mirror mouth nation naughty nerves news number ocean paper paradise pardon peace picture pill pity poison power pride prison proud queen question quiet radio rain rainbow reach red remind rescue ring rock roll rule rush sacred safe sail scar school search seed shame shape shot shout sight sign silver sin sister skin slave smoke sorrow spirit step stranger street stupid suddenly summer sure surrender sweat swear sword talk tattoo teach tell temptation thirst throw thunder tight tongue top torn town trap trouble turn twice twist unknown valley village violet vision war warm wave wear weather wedding weight welcome whisper wicked wife wing wings wire wise witch wonder wonderful wood worry wound write wrong young youth zone
+  begging begin beginning putting sitting cutting stopping shopping dropping hitting letting setting betting slipping tripping flipping dipping chilling killing thrilling cheating hating missing kissing waking aching shaking breaking faking dreaming screaming bleeding feeding needing leading reading speeding praying staying playing saying paying laying swaying`
   .split(/\s+/).filter((w, i, a) => w && a.indexOf(w) === i);
 
 // ── 손으로 적은 한글 표기 (규칙으로 안 되는 말) ──
@@ -90,7 +91,8 @@ function norm(j, tier) { // tier 1: 으 붙은 글자(드·스·트)는 그대�
   let o = [];
   for (let i = 0; i < a.length; i++) {
     const c = a[i];
-    o.push(tier >= 2 && !VOW.has(c) && !VOW.has(a[i + 1]) ? (CODA[c] || c) : c);
+    const m = tier >= 2 && !VOW.has(c) && !VOW.has(a[i + 1]) ? (CODA[c] || c) : c;
+    if (!(tier >= 2 && m === o[o.length - 1] && !VOW.has(m))) o.push(m); // 받침과 뒤 자음이 같아지면 하나로 (겟틴 = 겟+틴 → gettin)
   }
   if (tier >= 3) {
     o = o.map((c) => T2[c] || c);
@@ -144,6 +146,11 @@ function g2p(word) {
   return [...out].slice(0, 24);
 }
 
+// -in' 꼴: -ing로 끝나는 낱말(진행형)에서 g를 뗀 말. thing·king·ring 같이 -ing가 그냥 낱말인 것은 뺀다 (nothing·something은 들어간다)
+const NOT_PARTICIPLE = /^(thing|king|ring|sing|bring|wing|spring|string|sting|swing|ceiling|being|during|bling|cling|fling|sling|ping|zing)s?$/;
+const inForm = (w) => (/^[a-z]+ing$/.test(w) && w.length > 4 && !NOT_PARTICIPLE.test(w) ? w.slice(0, -1) : '');
+const INSET = new Set(); // 만들어 둔 -in' 꼴 낱말 (build() 뒤에 채워진다)
+
 // ── 표 만들기 (처음 쓸 때 한 번) ──
 let MAPS = null;
 let MAXLEN = 1;
@@ -158,9 +165,24 @@ function build() {
       if (!e.some((x) => x.w === word)) e.push({ w: word, r: rank + (over ? 0 : 300) });
     }
   };
-  [...WORDS, ...Object.keys(OV).filter((w) => !WORDS.includes(w))].forEach((word, rank) => {
+  const all = [...WORDS, ...Object.keys(OV).filter((w) => !WORDS.includes(w))];
+  const have = new Set(all);
+  const jamosOf = (word) => [...(OV[word] || '').split(/\s+/).filter(Boolean).map(toJamo), ...g2p(word)];
+  all.forEach((word, rank) => {
     for (const ko of (OV[word] || '').split(/\s+/)) if (ko) add(toJamo(ko), word, rank, true);
     for (const j of g2p(word)) add(j, word, rank, false);
+  });
+  // g를 떼고 부르는 -in' 꼴 (begging → beggin, running → runnin, nothing → nothin): 한글 표기는 …인/…닌/…빈 (으·이 흡수는 소리 기호에서 같아진다)
+  all.forEach((word, rank) => {
+    const inf = inForm(word);
+    if (!inf) return;
+    INSET.add(inf);
+    const r = rank + 0.5;
+    for (const j of jamosOf(word)) if (/ㅣㅇ$/.test(j)) add(j.slice(0, -1) + 'ㄴ', inf, r, false); // 러닝 → 러닌 (받침 ㅇ → ㄴ)
+    // 밑동 + 인: cry+in → 크라이인, love+in → 러빈, run+in → 러닌
+    const stem = word.slice(0, -3);
+    const bases = new Set([stem, stem + 'e', /([bcdfghjklmnpqrstvwxz])\1$/.test(stem) ? stem.slice(0, -1) : '']);
+    for (const b of bases) if (b && b.length >= 2 && (have.has(b) || OV[b])) for (const j of jamosOf(b)) add(j + 'ㅣㄴ', inf, r + 0.2, false);
   });
   for (let t = 1; t <= 4; t++) for (const e of MAPS[t].values()) e.sort((a, b) => a.r - b.r);
 }
@@ -305,7 +327,9 @@ function ctPickAlt(ct, prev, next) {
 export function convertEnglish(lyric, isKorean = () => false, legacy = () => null) {
   const toks = String(lyric || '').split(/\s+/).map((t) => t.replace(/^[^가-힣A-Za-z]+|[^가-힣A-Za-z'’]+$/g, '')).filter(Boolean);
   const total = toks.length;
-  const ctStrong = hasStrongCt(toks);
+  // -in' 꼴(베긴·러닌·크라이인)이 또렷하게 들어 있으면 줄임말처럼 짧은 줄도 바꾼다
+  const inStrong = toks.some((t) => HANGUL.test(t) && !CONTR.has(t) && !isKorean(t) && lookup(t).some((c) => INSET.has(c.w) && c.tier <= 2));
+  const ctStrong = hasStrongCt(toks) || inStrong;
   if (total < 1 || (total < (ctStrong ? 2 : 3) && !toks.some((t) => HANGUL.test(t) && t.length >= 6)) || !toks.some((t) => HANGUL.test(t))) return null;
   // 1차: 한국어 같지 않은 말만 (2음절 이상 또는 표에 확실히 있는 말)
   const info = toks.map((t) => {
@@ -374,7 +398,8 @@ export function convertEnglish(lyric, isKorean = () => false, legacy = () => nul
     sub = keep.sort((a, b) => a.i - b.i).map((x) => x.w).join(' ');
   }
   const ctN = ctSlot.filter(Boolean).length;
-  return { lines, sub, coverage, converted, total: words, hangulWords: converted, ctN };
+  const inN = best.filter((w) => INSET.has(w)).length;
+  return { lines, sub, coverage, converted, total: words, hangulWords: converted, ctN, inN };
 }
 
 export const _test = { g2p, norm, toJamo, lookup, WORDS };
