@@ -1,2 +1,8 @@
 # 내 PC 전용 키 (깃허브에 올리지 않음)
 config/keys.local.json
+
+# AI 지침 문서 (로컬 전용, 깃허브 제외)
+CLAUDE.md
+AGENTS.md
+.github/copilot-instructions.md
+_ai/
