@@ -1,6 +1,8 @@
 // 한글로 소리 나는 대로 적은 영어 가사 → 영어 ("다시 런런런" → "다시 run run run", "아워너비유어슬레이브" → "i wanna be your slave")
 // 노래 가사에 자주 나오는 영어 단어만 작은 표로 둔다. 띄어 쓰지 않은 말은 표의 단어로 쪼개 본다(전부 쪼개질 때만 바꾼다).
 // 표로 안 되는 말은 song-find.js가 Gemini에게 한 번 바꿔 달라고 한다 (키가 있을 때만).
+// 긴 영어 줄(20단어 안팎)은 song-translit-en.js(규칙 기반 변환기)가 먼저 바꾼다.
+import { convertEnglish } from './song-translit-en.js';
 
 // 영어 → 한글 적기 (여러 가지로 적는 말은 다 넣는다). 같은 한글이 두 번 나오면 앞의 것을 쓴다.
 const WORDS = {
@@ -80,6 +82,23 @@ export function splitWith(chunk, table, maxLen) {
 // mixed: 한국어 낱말은 그대로 두고 바꿀 수 있는 덩어리만 영어로 ("다시 run run run")
 // english: 영어로 바뀐 부분만 이어 붙인 줄 ("run run run")
 // joined: 띄어쓰기를 다 빼고 통째로 쪼갠 줄 ("아워너비 유어 슬레이브" → "i wanna be your slave")
+// 긴 영어 줄 계획: 한글로 적은 영어가 충분히 바뀌면 { variants, strong, coverage, converted } , 아니면 null
+export function englishPlan(lyric) {
+  const r = convertEnglish(lyric, (t) => KOREAN_WORDS.test(t) || KOREAN_STEM.test(t), (t) => splitHangul(t));
+  // 짧은 줄(7낱말 미만)은 옛 방식(표 + 약한 줄 규칙)이 이미 잘 맞아서 그대로 둔다
+  if (!r || r.coverage < 0.6 || r.converted < 4 || r.total < 7) return null;
+  const strong = r.coverage >= 0.8;
+  const variants = [...r.lines];
+  // 짧게 줄인 줄(긴 낱말 6~10개)은 검색 엔진이 더 잘 찾는다: 줄이 길거나 덜 바뀌었을 때 두 번째로
+  if (r.sub && (r.coverage < 1 || r.total >= 12) && !variants.includes(r.sub)) variants.splice(1, 0, r.sub);
+  const old = englishVariants(lyric);
+  // 짧은 줄은 옛 표가 확실히 다 바꿨으면 그 줄을 맨 앞에 (조심스럽고 정확)
+  if (r.total < 8 && old[0] && !/[가-힣]/.test(old[0])) variants.unshift(old[0]);
+  for (const v of old) if (!variants.some((x) => x.toLowerCase() === v.toLowerCase())) variants.push(v);
+  const uniq = variants.filter((v, i) => variants.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i);
+  return { variants: uniq.slice(0, 3), strong, coverage: r.coverage, converted: r.converted, total: r.total };
+}
+
 export function englishVariants(lyric) {
   const toks = String(lyric || '').trim().split(/\s+/).filter(Boolean);
   if (!toks.length) return [];

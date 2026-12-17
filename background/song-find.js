@@ -7,7 +7,7 @@
 import { callGemini } from './providers/gemini.js';
 import { getSettings } from '../config/settings.js';
 import { cacheGet, cacheSet, hashText } from './ai-cache.js';
-import { englishVariants, looksTransliterated, isKoreanWord, isKoreanLyric } from './song-translit.js';
+import { englishVariants, englishPlan, looksTransliterated, isKoreanWord, isKoreanLyric } from './song-translit.js';
 import { detectLangSmart, foreignVariants } from './song-lang.js';
 import { translitVariants, foreignVariant } from './translit/translit-model.js';
 import { SONG_FETCH_TIMEOUT_MS, SONG_EARLY_MATCH, SONG_SKIP_SCORE, SONG_MEMORY_MAX, SONG_CACHE_MINUTES, AI_MAX_OUTPUT } from '../config/defaults.js';
@@ -100,14 +100,21 @@ function bestLine(lyrics, query) {
 }
 
 // ── 외부 호출 ──
-async function getJSON(url, headers = {}) {
+// 먼저 나온 곡이 이미 확실해서 검색을 끝냈으면(halted), 남은 검색은 더 이상 요청을 보내지 않는다 (free: 끝낸 뒤 결과 마무리용 요청은 보낸다)
+let halted = false;
+let runId = 0; // 지난 검색의 남은 일이 새 검색을 멈추지 못하게
+const liveCtrls = new Set();
+const haltSearch = () => { halted = true; for (const c of [...liveCtrls]) c.abort(); liveCtrls.clear(); };
+async function getJSON(url, headers = {}, free = false) {
+  if (halted && !free) throw new Error('search halted');
   const ctrl = new AbortController();
+  if (!free) liveCtrls.add(ctrl);
   const timer = setTimeout(() => ctrl.abort(), SONG_FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, { headers: { Accept: 'application/json', ...headers }, signal: ctrl.signal });
     if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
     return await res.json();
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); liveCtrls.delete(ctrl); }
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // LRCLIB 429 방지용 줄 세우기: 한 번에 하나씩, 사이에 잠깐 쉬고, 429면 한 번만 다시
@@ -116,7 +123,8 @@ const lrcQueue = [];
 const lrcMemo = new Map();
 async function lrclibGet(url) {
   if (lrcMemo.has(url)) return lrcMemo.get(url);
-  while (lrcBusy >= 2) await new Promise((r) => lrcQueue.push(r));
+  while (lrcBusy >= 2) { await new Promise((r) => lrcQueue.push(r)); if (halted) { lrcQueue.shift()?.(); throw new Error('search halted'); } }
+  if (halted) throw new Error('search halted');
   lrcBusy++;
   try {
     let j;
@@ -139,7 +147,7 @@ const meaningless = (q) => uniqueWords(q).every((w) => FILLER_WORD.test(w));
 // 너무 흔하거나 짧은 줄은 확신하지 않기: 다른 낱말 4개 이상, 또는 되풀이를 빼고도 16자 이상
 const informative = (q) => { const w = uniqueWords(q); return w.length >= 4 || w.join('').length >= (CJK.test(q) ? 10 : 16); };
 // 제목에서 괄호·꼬리말을 뺀 것, 가수에서 괄호를 뺀 것
-const baseTitle = (t) => String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*(?:version|ver\.?|remaster(?:ed)?|mix|edit)\s*$/i, '').trim();
+const baseTitle = (t) => String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*(?:version|ver\.?|remaster(?:ed)?|mix|edit|sessions?)\s*$/i, '').trim();
 const songKey = (c) => `${squash(baseTitle(c.title))}|${squash((c.artist || '').replace(/\s*\([^)]*\)/g, '')).slice(0, 6)}`;
 const titleKeys = (t) => [baseTitle(t), ...[...String(t || '').matchAll(/\(([^)]+)\)/g)].map((m) => m[1])].map(squash).filter(Boolean);
 const sameTitle = (a, b) => { const k = titleKeys(b); return titleKeys(a).some((x) => k.includes(x)); };
@@ -177,8 +185,8 @@ async function geniusLyricSearch(q) {
   return hits.filter((h) => h?.result?.title).map((h) => fromGenius(h.result, (h.highlights || []).map((x) => x?.value).filter(Boolean).join(' '), 'genius'));
 }
 // Genius 공식 API (설정에 키를 넣었을 때만)
-async function geniusApiSearch(q, token) {
-  const j = await getJSON(`https://api.genius.com/search?q=${encodeURIComponent(q)}`, { Authorization: `Bearer ${token}` });
+async function geniusApiSearch(q, token, free = false) {
+  const j = await getJSON(`https://api.genius.com/search?q=${encodeURIComponent(q)}`, { Authorization: `Bearer ${token}` }, free);
   return (j?.response?.hits || []).filter((h) => h?.type === 'song' && h.result?.title).slice(0, 10).map((h) => fromGenius(h.result, '', 'genius'));
 }
 // LRCLIB (키 불필요). 가사 전문(plainLyrics)이 와서 정말 그 줄이 있는지 확인할 수 있다
@@ -191,13 +199,13 @@ async function lrclibSearch(params) {
 }
 // iTunes 검색 (키 불필요): 앨범 그림·30초 미리듣기·애플 뮤직 주소
 const STORES = { es: ['ES', 'US'], it: ['IT', 'US'], fr: ['FR', 'US'], pt: ['BR', 'US'], de: ['DE', 'US'], ja: ['JP', 'US'], zh: ['TW', 'US'], ko: ['KR', 'US'] };
-async function itunesFind(title, artist, lang) {
+async function itunesFind(title, artist, lang) { // 검색이 끝난 뒤 마무리에서만 부른다 (halted여도 보낸다)
   const short = (a) => (/\(([^)]+)\)/.exec(a)?.[1] || a).trim(); // "방탄소년단 (BTS)" → "BTS"
   const terms = [`${title} ${short(artist)}`, `${title} ${artist.replace(/\s*\([^)]*\)/, '')}`, title];
   for (const term of [...new Set(terms.map((x) => x.trim()))].filter(Boolean)) {
     for (const country of STORES[lang] || ['US', 'KR']) {
       try {
-        const j = await getJSON(`https://itunes.apple.com/search?entity=song&limit=8&country=${country}&term=${encodeURIComponent(term)}`);
+        const j = await getJSON(`https://itunes.apple.com/search?entity=song&limit=8&country=${country}&term=${encodeURIComponent(term)}`, {}, true);
         const list = Array.isArray(j?.results) ? j.results : [];
         const st = squash(title.replace(/\s*\([^)]*\)/g, ''));
         const sa = [squash(artist), squash(short(artist)), squash(artist.replace(/\s*\([^)]*\)/, ''))].filter(Boolean);
@@ -217,7 +225,7 @@ async function itunesFind(title, artist, lang) {
 
 // 한 줄(가사)로 검색: Genius(가사) + Genius 공식(키 있으면) + LRCLIB 를 한꺼번에
 // guess: 내장 변환 모델이 바꾼 줄. 엉뚱하게 바뀌었을 수 있으니 가사 조각이 실제로 겹치는 곡만 받는다
-async function searchLine(q, { token, weak = false, guess = false, deep = true, peek } = {}) {
+async function searchLine(q, { token, weak = false, guess = false, deep = true, peek, plan = false } = {}) {
   const tasks = [
     geniusLyricSearch(q).catch(() => []),
     token ? geniusApiSearch(q, token).catch(() => []) : Promise.resolve([]),
@@ -234,7 +242,7 @@ async function searchLine(q, { token, weak = false, guess = false, deep = true, 
     cands.push({ ...c, score: 2.2 + ov * 2 - i * 0.25, lm: 0, m: weak ? 0 : ov });
   });
   const longGuess = guess && q.split(' ').length >= 5;
-  ga.forEach((c, i) => { if (!guess || (longGuess && i < 2) || titleInQuery(c.title, q) || overlap(q, c.title) >= 0.5) cands.push({ ...c, score: Math.max(0, 1.6 - i * 0.15), lm: 0 }); });
+  ga.forEach((c, i) => { if (!guess || (longGuess && i < 2) || titleInQuery(c.title, q) || overlap(q, c.title) >= 0.5) cands.push({ ...c, score: Math.max(0, 1.6 - i * 0.15), lm: 0, pl: plan ? Math.max(0, 3 - i) : 0 }); });
   for (const c of lr) {
     const b = bestLine(c.lyrics, q);
     if (b.score < 0.6) continue; // LRCLIB 검색은 제목·가수로 찾는 거라, 가사에 정말 그 줄이 있을 때만 쓴다
@@ -257,6 +265,7 @@ function merge(cands) {
     o.m = Math.max(o.m || 0, c.m || 0);
     if (c.lm > o.lm) { o.lm = c.lm; o.used = c.used; }
     o.weak = o.weak && c.weak;
+    o.pl = (o.pl || 0) + (c.pl || 0);
     for (const s of c.srcs || [c.src]) if (!o.srcs.includes(s)) o.srcs.push(s);
     for (const f of ['url', 'art', 'album', 'artist']) if (!o[f] && c[f]) o[f] = c[f];
     if ((!o.snippet || c.src === 'lrclib') && c.snippet) o.snippet = c.snippet;
@@ -338,7 +347,7 @@ async function titleHits(title, token) {
   return hits.filter((h) => sameTitle(h.title, title)).map((h) => ({ ...h, score: 0.6, lm: 0, used: '', weak: false }));
 }
 // LRCLIB에서 그 제목·가수의 가사를 받아 찾는 줄이 있는지 본다
-async function checkLyrics(c, lines) {
+async function checkLyrics(c, lines, onChecked) {
   if (c.lm >= 0.85 || c.checked) return;
   c.checked = true;
   const titles = [baseTitle(c.title), /\(([A-Za-z][^)]*)\)/.exec(c.title)?.[1]].filter(Boolean);
@@ -348,12 +357,14 @@ async function checkLyrics(c, lines) {
     c.m = Math.max(c.m || 0, ok.score);
     if (ok.score > c.lm) { c.lm = ok.score; c.snippet = ok.snippet; c.album = c.album || ok.album; c.used = ok.q; c.weak = false; }
     if (!c.srcs.includes('lrclib')) c.srcs.push('lrclib');
+    onChecked?.(c); // 가사가 확인되는 대로 알린다 (확실하면 나머지 검색을 멈출 수 있게)
     return;
   }
 }
-async function checkTop(list, lines, q, limit) {
-  const todo = ranked([...list], q).filter((c) => !(c.lm >= 0.85) && !c.checked && !notOriginal(c)).slice(0, limit);
-  await Promise.all(todo.map((c) => checkLyrics(c, lines)));
+async function checkTop(list, lines, q, limit, onChecked) {
+  // 한글로 적은 영어를 바꾼 줄에서 Genius 위쪽에 나온 곡은 먼저 가사를 맞춰 본다
+  const todo = ranked([...list], q).filter((c) => !(c.lm >= 0.85) && !c.checked && !notOriginal(c)).sort((a, b) => (b.pl || 0) - (a.pl || 0)).slice(0, limit);
+  await Promise.all(todo.map((c) => checkLyrics(c, lines, onChecked)));
 }
 // 적은 줄에 제목이 섞여 있으면("bohemian rhapsody mama just killed a man") 제목을 뺀 나머지도 가사에서 찾는다
 function withoutTitles(lines, list) {
@@ -377,12 +388,14 @@ async function itunesSongs(term) {
 }
 
 // 무료 검색 전체. 후보 목록 (순위순)
-async function searchLines(lines, { token, deadline = Date.now() + 9000, extra = Promise.resolve([]), peek }, weakLines = [], q = lines[0], guessLines = []) {
+async function searchLines(lines, { token, deadline = Date.now() + 9000, extra = Promise.resolve([]), peek, planLines = [] }, weakLines = [], q = lines[0], guessLines = []) {
   const markTitles = (l) => { for (const c of l) c.th = longTitle(c.title).some((k) => lines.some((x) => !guessLines.includes(x) && squash(x).includes(k))); };
+  let list = [];
+  const checked = (c) => { if (c.lm >= 0.85) peek?.(list.filter((x) => !x.weak)); };
   const late = () => Date.now() > deadline; // 늦어지면 더 뒤지지 않고 지금 후보로 답한다
-  const all = await Promise.all(lines.map((l, i) => searchLine(l, { token, peek, deep: i < 3 || guessLines.includes(l), weak: weakLines.includes(l), guess: guessLines.includes(l) })));
+  const all = await Promise.all(lines.map((l, i) => searchLine(l, { token, peek, deep: i < 3 || guessLines.includes(l), weak: weakLines.includes(l), guess: guessLines.includes(l), plan: planLines.includes(l) })));
   peek?.(all.flat().filter((c) => !c.weak));
-  let list = merge([...all.flat(), ...(await extra)]);
+  list = merge([...all.flat(), ...(await extra)]);
   const strong = lines.filter((x) => !weakLines.includes(x));
   for (const c of list) if (c.snippet && !c.weak) c.m = Math.max(c.m || 0, ...strong.map((l) => overlap(l, c.snippet)));
   peek?.(list.filter((c) => !c.weak));
@@ -393,7 +406,8 @@ async function searchLines(lines, { token, deadline = Date.now() + 9000, extra =
     // 1) 위에 있는 후보들의 제목으로 원곡 찾기
     if (token) {
       const titles = [];
-      for (const c of ranked([...list], q)) {
+      // 한글로 적은 영어를 바꾼 줄에서 Genius 위쪽에 나온 곡(라이브 판이어도)의 제목을 먼저 — 원곡을 찾아 합친다
+      for (const c of [...ranked([...list], q)].sort((a, b) => (b.pl || 0) - (a.pl || 0))) {
         const t = baseTitle(c.title);
         if (t && !titles.some((x) => squash(x) === squash(t))) titles.push(t);
         if (titles.length >= 3) break;
@@ -401,9 +415,9 @@ async function searchLines(lines, { token, deadline = Date.now() + 9000, extra =
       list = merge([...list, ...(await Promise.all(titles.map((t) => titleHits(t, token)))).flat()]);
     }
     markTitles(list);
-    await checkTop(list, [...strong, ...withoutTitles(strong, list)], q, 6);
+    await checkTop(list, [...strong, ...withoutTitles(strong, list)], q, 6, checked);
   }
-  if (!late()) await Promise.all([...list].filter((x) => x.pv >= 100000 && !notOriginal(x)).sort((a, b) => b.pv - a.pv).slice(0, 4).map((c) => checkLyrics(c, strong)));
+  if (!late()) await Promise.all([...list].filter((x) => x.pv >= 100000 && !notOriginal(x)).sort((a, b) => b.pv - a.pv).slice(0, 4).map((c) => checkLyrics(c, strong, checked)));
   peek?.(list.filter((c) => !c.weak));
   // 2) 아직 가사가 확인된 잘 알려진 곡이 없으면, 적은 말의 앞부분이 제목인지 본다 (Genius → 그래도 없으면 iTunes)
   const known = () => list.some((c) => c.lm >= 0.85 && c.pv >= 15000 && !notOriginal(c));
@@ -413,7 +427,7 @@ async function searchLines(lines, { token, deadline = Date.now() + 9000, extra =
   const addAndCheck = async (found) => {
     const fresh = new Set(found.filter((f) => !list.some((c) => songKey(c) === songKey(f))).map(songKey));
     list = merge([...list, ...found]);
-    await checkTop(list.filter((c) => fresh.has(songKey(c))), strong, q, 3);
+    await checkTop(list.filter((c) => fresh.has(songKey(c))), strong, q, 3, checked);
   };
   if (!known() && token && !late()) {
     const w = uniqueWords(q);
@@ -447,7 +461,7 @@ async function searchLines(lines, { token, deadline = Date.now() + 9000, extra =
     if (rivals.length > 1) {
       const first = (await itunesSongs(baseTitle(best.title))).find((s) => sameTitle(s.title, best.title) && !notOriginal(s));
       const hit = first && rivals.find((c) => songKey({ title: c.title, artist: first.artist }) === songKey(c));
-      if (hit) { hit.apple1 = true; await checkLyrics(hit, strong); }
+      if (hit) { hit.apple1 = true; await checkLyrics(hit, strong, checked); }
     }
   }
   markTitles(list);
@@ -560,6 +574,8 @@ export async function findSong(lyric, { onEarly } = {}) {
     const [best, ...others] = pickedFirst([cached.best, ...cached.others]);
     return { ...cached, best, others };
   }
+  const myRun = ++runId;
+  halted = false;
   let shown = false;
   const early = (best) => {
     if (shown || !onEarly) return;
@@ -568,21 +584,56 @@ export async function findSong(lyric, { onEarly } = {}) {
       best: { title: best.title, artist: best.artist || '', album: best.album || '', snippet: best.snippet || '', url: best.url || '', art: best.art || '', srcs: best.srcs || [best.src || 'search'] }, others: [], at: Date.now() });
   };
   if (known) early({ ...known, srcs: [] });
-  const peek = onEarly ? (cands) => { const c = !shown && earlyPick(cands, q); if (c) early(c); } : undefined;
+  // 먼저 나온 곡이 마지막 판정(isSure)도 통과하면 더 찾지 않고 바로 확정한다 (Gemini도 안 부른다)
+  let settleNow;
+  const settledEarly = new Promise((res) => { settleNow = res; });
+  const finalSure = (cands) => {
+    if (halted || singer || known?.picked || !informative(q)) return null;
+    const list = ranked(merge(cands.filter((c) => c.title && !c.weak).map((c) => ({ ...c, srcs: c.srcs || [c.src], score: c.score || 1 }))), q);
+    const backedOk = list.filter((c) => matchOf(c) >= (isKoreanLyric(q) ? 0.5 : 0.35) || titleInQuery(c.title, q));
+    return backedOk.length && isSure(backedOk[0], backedOk, q) && matchOf(backedOk[0]) >= SONG_EARLY_MATCH ? backedOk : null;
+  };
+  // 같은 제목의 다른 가수 곡(더 많이 알려진 원곡)이 없는지 Genius에서 한 번 더 보고, 조회수가 충분히 큰 곡만 바로 확정한다
+  const tried = new Set();
+  const confirmEarly = async (sureList) => {
+    const top = sureList[0];
+    const key = songKey(top);
+    if (CJK.test(q) || lang === 'ja' || lang === 'zh') return; // 일본어·중국어는 제목이 여러 표기라 같은 제목 확인이 안 맞는다 → 끝까지 찾는다
+    if (!token || tried.has(key) || !(top.pv >= 100000)) return; // Genius 키가 없으면 원곡 확인을 못 하니 끝까지 찾는다
+    tried.add(key);
+    try {
+      const rivals = (await titleHits(baseTitle(top.title), token)).map((c) => ({ ...c, srcs: c.srcs || [c.src] }));
+      if (halted || myRun !== runId) return;
+      const list2 = ranked(merge([...sureList, ...rivals]), q);
+      if (songKey(list2[0]) !== key || !isSure(list2[0], list2, q)) return;
+      haltSearch();
+      settleNow(list2);
+    } catch { /* 확인에 실패하면 끝까지 찾는다 */ }
+  };
+  const peek = (cands) => {
+    if (halted || myRun !== runId) return;
+    const sureList = finalSure(cands);
+    if (sureList) { confirmEarly(sureList); return; }
+    const c = onEarly && !shown && earlyPick(cands, q);
+    if (c) early(c);
+  };
   const { base: lang } = await detectLangSmart(q); // 'es', 'ja' … (한글로 적은 외국어면 그 외국어)
   const korean = isKoreanLyric(q); // 진짜 한국어 가사면 영어로 바꾸지 않는다
   // 영어가 아닌 말(일본어·스페인어·이탈리아어·포르투갈어·프랑스어) 모델
   const other = !korean && looksTransliterated(q) ? await foreignVariant(q) : null;
   // 그 말이 아주 확실하면 영어로 바꿔 찾는 건 생략 (애매하면 전부 보낸다)
   const surelyOther = Boolean(other) && other.score >= SONG_SKIP_SCORE && other.text.split(' ').length >= 4;
-  const variants = korean || surelyOther ? [] : englishVariants(q);
+  // 한글로 적은 긴 영어 줄: 규칙 변환기가 60% 넘게 바꾸면 그 줄로 찾는다 (80% 넘으면 강한 줄)
+  const plan = korean || surelyOther ? null : englishPlan(q);
+  const variants = korean || surelyOther ? [] : plan ? plan.variants : englishVariants(q);
   const foreign = korean ? [] : foreignVariants(q);
   // 한글로 적은 외국어면 내장 변환 모델이 바꾼 줄도 함께 찾는다 (키 없이, 확장 안에서)
   const model = !korean && !surelyOther && looksTransliterated(q) ? await translitVariants(q, 2, { keep: isKoreanWord }) : [];
   const squeezed = q.replace(/([가-힣])(?:\s*\1){2,}\s*/g, '$1');
   if (other) model.push(other.text);
-  const usable = [...foreign, ...variants].filter((x) => !meaningless(x));
-  const table = [...new Set([q, ...(squeezed !== q ? [squeezed] : []), ...usable])].slice(0, 4);
+  const usable = (plan ? [...variants, ...foreign] : [...foreign, ...variants]).filter((x) => !meaningless(x));
+  // 영어로 거의 다 바뀐 줄(80%↑)은 한글 원문으로 찾아 봐야 소용없으니 바꾼 줄들로만 찾는다 (요청도 줄어든다)
+  const table = plan?.strong ? [...new Set(usable)].slice(0, 4) : [...new Set([q, ...(squeezed !== q ? [squeezed] : []), ...usable])].slice(0, 4);
   const guessLines = model.filter((x) => !meaningless(x) && !table.some((y) => y.toLowerCase() === x.toLowerCase()));
   // 한국어 가사: 붙여 쓰거나 잘못 띄운 말을 고친 줄과, 앞 토막·뒤 토막으로도 찾는다
   const koLines = [];
@@ -596,9 +647,13 @@ export async function findSong(lyric, { onEarly } = {}) {
   const lines = [...new Set([...table, ...koLines, ...guessLines])];
   // 한국어가 섞인 줄에서 영어만 남긴 짧은 줄("다시 런런런" → "run run run")은 약한 줄로 본다
   const HANGUL = /[가-힣]/;
-  const weakLines = HANGUL.test(q) && variants[0] && HANGUL.test(variants[0])
+  const weakLines = !plan && HANGUL.test(q) && variants[0] && HANGUL.test(variants[0])
     ? variants.filter((v) => v !== variants[0] && !HANGUL.test(v)) : [];
-  let list = await searchLines(lines, { token, deadline: Date.now() + 10000, peek, extra: Promise.all([titleWordHits(q, korean, token), tailHits(guessLines, token)]).then((x) => x.flat()) }, weakLines, q, guessLines);
+  const searching = searchLines(lines, { token, deadline: Date.now() + 10000, peek, planLines: plan ? plan.variants : [], extra: Promise.all([titleWordHits(q, korean, token), tailHits(guessLines, token)]).then((x) => x.flat()) }, weakLines, q, guessLines);
+  searching.catch(() => {}); // 중간에 끝내면 남은 검색의 오류는 버린다
+  const first = await Promise.race([searching.then((l) => ({ l })), settledEarly.then((l) => ({ l, early: true }))]);
+  let list = first.l;
+  if (first.early) return finish(list, 'search', true, false);
   // 맞는 근거가 하나도 없는 곡(검색 엔진이 아무거나 준 것)은 버린다
   const backed = (c) => matchOf(c) >= (korean ? 0.5 : 0.35) || titleInQuery(c.title, q);
   list = list.filter(backed);
@@ -632,22 +687,27 @@ export async function findSong(lyric, { onEarly } = {}) {
       }
     }
   }
-  if (!list.length) {
-    const out = { found: false, lyric: q, lang, noKey: !settings.apiKey, usedAI, at: Date.now() };
-    return out; // 못 찾은 건 저장하지 않는다 (나중엔 될 수도 있음)
+  return finish(list, via, sure, usedAI);
+
+  // 결과 만들기: 앨범 그림·미리듣기, 캐시, 기억 (끝까지 찾았을 때도, 먼저 나온 곡을 바로 확정했을 때도 같은 길)
+  async function finish(list, via, sure, usedAI) {
+    if (!list.length) {
+      const out = { found: false, lyric: q, lang, noKey: !settings.apiKey, usedAI, at: Date.now() };
+      return out; // 못 찾은 건 저장하지 않는다 (나중엔 될 수도 있음)
+    }
+    const top = list.slice(0, 4);
+    // 맨 위 노래에 앨범 그림·미리듣기 붙이기 (다른 후보는 누를 때 패널이 SONG_ENRICH로 부탁)
+    const best = { ...top[0], ...(await itunesFind(top[0].title, top[0].artist || '', lang).catch(() => null) || {}) };
+    if (!best.art && top[0].art) best.art = top[0].art;
+    if (best.itunesArtist && !best.artist) best.artist = best.itunesArtist;
+    const clean = (c) => ({ title: c.title, artist: c.artist || '', album: c.album || '', art: c.art || '', preview: c.preview || '', apple: c.apple || '',
+      url: c.url || '', year: c.year || '', lang, snippet: c.snippet || '', srcs: c.srcs || [c.src] });
+    console.info(`[Ok87] 노래 찾기: ${lang} · ${via} · ${sure ? '일치' : '후보'} · AI ${usedAI ? '사용' : '안 씀'} · ${(top[0].srcs || []).join('+')} · "${q}" → ${top[0].title}`);
+    const out = { found: true, lyric: q, lang, used: top[0].used || q, via, usedAI, sure, best: clean(best), others: top.slice(1).map(clean), at: Date.now() };
+    await cacheSet(cacheKey, out, SONG_CACHE_MINUTES);
+    if (sure || matchOf(top[0]) >= SONG_EARLY_MATCH) await rememberSong(q, top[0]);
+    return out;
   }
-  const top = list.slice(0, 4);
-  // 맨 위 노래에 앨범 그림·미리듣기 붙이기 (다른 후보는 누를 때 패널이 SONG_ENRICH로 부탁)
-  const best = { ...top[0], ...(await itunesFind(top[0].title, top[0].artist || '', lang).catch(() => null) || {}) };
-  if (!best.art && top[0].art) best.art = top[0].art;
-  if (best.itunesArtist && !best.artist) best.artist = best.itunesArtist;
-  const clean = (c) => ({ title: c.title, artist: c.artist || '', album: c.album || '', art: c.art || '', preview: c.preview || '', apple: c.apple || '',
-    url: c.url || '', year: c.year || '', lang, snippet: c.snippet || '', srcs: c.srcs || [c.src] });
-  console.info(`[Ok87] 노래 찾기: ${lang} · ${via} · ${sure ? '일치' : '후보'} · AI ${usedAI ? '사용' : '안 씀'} · ${(top[0].srcs || []).join('+')} · "${q}" → ${top[0].title}`);
-  const out = { found: true, lyric: q, lang, used: top[0].used || q, via, usedAI, sure, best: clean(best), others: top.slice(1).map(clean), at: Date.now() };
-  await cacheSet(cacheKey, out, SONG_CACHE_MINUTES);
-  if (sure || matchOf(top[0]) >= SONG_EARLY_MATCH) await rememberSong(q, top[0]);
-  return out;
 }
 
 // 다른 후보를 눌렀을 때 그림·미리듣기 붙이기
@@ -664,10 +724,11 @@ export function songReply(r) {
       : '그 가사로는 노래를 찾지 못했습니다. 기억나는 부분을 조금 더 적어 주십시오.';
   }
   const name = `${r.best.title}${r.best.artist ? ` - ${r.best.artist}` : ''}`;
-  if (r.partial) return `${name}이 먼저 나왔습니다. 더 찾아보고 카드를 갱신하겠습니다.`;
+  if (r.partial) return `${name}이(가) 먼저 나왔습니다. 더 확인하고 있습니다.`;
   return r.sure ? `${name}입니다. 카드에 정리했습니다.` : `${name}일 수도 있습니다. 가사가 맞는지는 확인하지 못했습니다. 후보를 카드에 정리했습니다.`;
 }
 
+const SONG_EARLY_GRACE_MS = 2000;
 // 채팅에서 부르는 곳 (service-worker.js CHAT). 노래 찾기 말이 아니면 null
 export async function songChat(text) {
   const ask = songAskIntent(text);
@@ -678,14 +739,18 @@ export async function songChat(text) {
   const early = new Promise((res) => { first = res; });
   const full = findSong(ask.lyric, { onEarly: first });
   let r = await Promise.race([full, early]);
+  // 먼저 나온 곡이 곧 확실해지면(바로 확정) "먼저 나왔습니다" 없이 최종 결과로 답하도록 잠깐 기다린다
+  if (r.partial) r = await Promise.race([full.catch(() => r), new Promise((res) => setTimeout(() => res(r), SONG_EARLY_GRACE_MS))]);
   if (r.partial) {
     // 먼저 나온 곡을 카드에 띄우고, 다 찾으면 'songUpdate'로 알려 준다 (패널의 song-card.js 가 갱신)
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const area = chrome.storage.session || chrome.storage.local;
     const partial = { ...r, id };
-    full.then((done) => (done.found ? done : { ...partial, partial: false }))
+    // 끝나면 (찾았든, 못 찾았든, 오류가 났든) 반드시 한 번 알려서 카드의 "더 찾는 중…"이 남지 않게 한다
+    full.then((done) => (done?.found ? done : { ...partial, partial: false }))
       .catch((err) => { console.warn('[Ok87] 노래 더 찾기 실패:', err); return { ...partial, partial: false }; })
-      .then((done) => area.set({ songUpdate: { id, song: { ...done, id, partial: false } } }));
+      .then((done) => area.set({ songUpdate: { id, song: { ...done, id, partial: false } } }))
+      .catch((err) => console.warn('[Ok87] 노래 카드 갱신 실패:', err));
     r = partial;
   }
   return { ok: true, local: !r.usedAI, data: { ...base, reply: songReply(r), song: r } };
@@ -694,7 +759,7 @@ export async function songChat(text) {
 // 설정 화면: Genius 키 확인
 export async function testGeniusKey(token) {
   try {
-    await geniusApiSearch('test', String(token || '').trim());
+    await geniusApiSearch('test', String(token || '').trim(), true);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: /401|403/.test(err.message) ? '키가 맞지 않습니다.' : `연결 실패 (${err.message})` };
