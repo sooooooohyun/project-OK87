@@ -86,7 +86,9 @@ export function splitWith(chunk, table, maxLen) {
 export function englishPlan(lyric) {
   const r = convertEnglish(lyric, (t) => KOREAN_WORDS.test(t) || KOREAN_STEM.test(t), (t) => splitHangul(t));
   // 짧은 줄(7낱말 미만)은 옛 방식(표 + 약한 줄 규칙)이 이미 잘 맞아서 그대로 둔다
-  if (!r || r.coverage < 0.6 || r.converted < 4 || r.total < 7) return null;
+  // 줄임말(아임·돈트 …)이 들어 있으면 짧은 줄도 규칙 변환기로 (줄임말은 옛 표에 없다) — 단, 거의 다 바뀌어야 한다
+  const ctShort = r && r.ctN > 0 && r.converted >= 2 && r.coverage >= (r.total < 4 ? 1 : 0.75);
+  if (!r || (!ctShort && (r.coverage < 0.6 || r.converted < 4 || r.total < 7))) return null;
   const strong = r.coverage >= 0.8;
   const variants = [...r.lines];
   // 짧게 줄인 줄(긴 낱말 6~10개)은 검색 엔진이 더 잘 찾는다: 줄이 길거나 덜 바뀌었을 때 두 번째로

@@ -200,7 +200,7 @@ function splitChunk(s, maxParts = 9) {
 }
 
 // ── 같은 소리 낱말 가리기: 자주 같이 나오는 짝에 점수 ──
-const PAIRS = new Set(`it up|light it|light up|make it|take it|give it|get it|in it|is it|of it|let it|do it|love it|take it|turn it|on it|hey jude|to the|in the|on the|of the|for the|all the|at the|with the|i want|i know|i love|i need|i feel|i think|i just|i can't|i don't|i wanna|i gotta|i got|i have|i am|i'm|i will|i said|i see|i get|i was|i could|i never|i still|i miss|i hate|i like|you know|you are|you're|you can|you want|you got|you and|and i|and you|and the|want to|going to|have to|need to|trying to|like a|like you|like the|love you|love me|tell me|let me|give me|take me|show me|hold me|call me|make me|help me|kiss me|save me|leave me|me too|you too|me and|me now|not me|don't care|don't know|don't wanna|don't you|don't want|don't need|don't let|can't stop|can't help|can't get|can't be|can't live|never gonna|gonna be|gonna get|gonna make|gonna know|wanna be|wanna know|wanna go|wanna see|wanna spend|wanna dance|about the|about you|about me|about it|care about|think about|talk about|know about|only one|the only|the one|no one|one more|one thing|every time|every day|every night|all night|all day|all my|all your|all i|right now|right here|right there|here we|here i|here with|there is|there was|there are|over there|in there|out there|is that|that i|that you|that is|that was|is it|is the|it is|it was|what i|what you|what is|when i|when you|if you|if i|so much|too much|too late|too long|too far|too many|my heart|my love|my life|my mind|my eyes|my own|your love|your heart|your eyes|your name|our love|their own|the time|the night|the day|the way|the world|the same|the end|the sky|the sun|the moon|the dark|the light|the rain|the fire|the best|the last|the first|a little|a lot|a long|a new|a day|a man|a girl|a boy|an eye|the eye|my eye|your eye|one by one|two of|the two|for two|got to|got the|got you|got me|got a|gotta get|left behind|left here|left me|has left|have left|time to|time i|time you|spend it|spend the|spend my|spend your|spend time|even if|even though|even when|even now|even the|even know|and now|now i|now you|now that|now we|know that|know what|know how|know why|know it|know you|know me|know i|know the|know there|thing i|thing is|thing about|only thing|one thing|that i|that is`.split('|'));
+const PAIRS = new Set(`i'm so|you're so|it's so|he's so|she's so|that's so|we're so|they're so|i'm not|you're not|it's not|don't you|i've been|you've been|we've been|i'd say|it's time|that's why|let's go|let's dance|it up|light it|light up|make it|take it|give it|get it|in it|is it|of it|let it|do it|love it|take it|turn it|on it|hey jude|to the|in the|on the|of the|for the|all the|at the|with the|i want|i know|i love|i need|i feel|i think|i just|i can't|i don't|i wanna|i gotta|i got|i have|i am|i'm|i will|i said|i see|i get|i was|i could|i never|i still|i miss|i hate|i like|you know|you are|you're|you can|you want|you got|you and|and i|and you|and the|want to|going to|have to|need to|trying to|like a|like you|like the|love you|love me|tell me|let me|give me|take me|show me|hold me|call me|make me|help me|kiss me|save me|leave me|me too|you too|me and|me now|not me|don't care|don't know|don't wanna|don't you|don't want|don't need|don't let|can't stop|can't help|can't get|can't be|can't live|never gonna|gonna be|gonna get|gonna make|gonna know|wanna be|wanna know|wanna go|wanna see|wanna spend|wanna dance|about the|about you|about me|about it|care about|think about|talk about|know about|only one|the only|the one|no one|one more|one thing|every time|every day|every night|all night|all day|all my|all your|all i|right now|right here|right there|here we|here i|here with|there is|there was|there are|over there|in there|out there|is that|that i|that you|that is|that was|is it|is the|it is|it was|what i|what you|what is|when i|when you|if you|if i|so much|too much|too late|too long|too far|too many|my heart|my love|my life|my mind|my eyes|my own|your love|your heart|your eyes|your name|our love|their own|the time|the night|the day|the way|the world|the same|the end|the sky|the sun|the moon|the dark|the light|the rain|the fire|the best|the last|the first|a little|a lot|a long|a new|a day|a man|a girl|a boy|an eye|the eye|my eye|your eye|one by one|two of|the two|for two|got to|got the|got you|got me|got a|gotta get|left behind|left here|left me|has left|have left|time to|time i|time you|spend it|spend the|spend my|spend your|spend time|even if|even though|even when|even now|even the|even know|and now|now i|now you|now that|now we|know that|know what|know how|know why|know it|know you|know me|know i|know the|know there|thing i|thing is|thing about|only thing|one thing|that i|that is`.split('|'));
 
 // 소리 → 영어 줄 (가장 좋은 길 + 한 곳만 바꾼 길)
 function chooseWords(slots) {
@@ -243,15 +243,75 @@ const KO_PART = /(?:[가은는을를의에도만]|으로|에서|에게|처럼|�
 const KO_END = /(하[는든길게고며면지]|하$|[았었했][어다던고]|[는은]데|니까|[을를]$|[요죠다]$)/;
 const SHORT_OK = new Set(['더', '아', '투', '유', '미', '노', '위', '히', '쉬', '이', '두', '고', '비', '씨', '디', '어', '앤', '온', '인', '업', '올', '오', '예', '헤이', '하이', '바이', '마이', '앰', '잇', '웃', '이즈']);
 
+
+// ── 줄임말 (I'm · don't · gonna …) ──
+// [영어, 다른 뜻(헷갈리는 말), 갈래, 또렷한 표기들, 한국어/다른 영어 낱말과 헷갈리는 표기들]
+// 헷갈리는 표기는 같은 줄에 또렷한 영어가 2개 이상 있을 때만 바꾼다. 갈래가 있는 말은 다음/앞 낱말을 보고 뜻을 고른다.
+const CT_DEF = [
+  ["i'm", '', '', '아임 아이엠 아이므 아이ㅁ', ''], ["i'm", 'arm', 'am', '', '암 암므'],
+  ["i've", '', '', '아입 아이ㅂ', '아이브'], ["i'll", '', '', '아일 아이을 아이르 아이ㄹ', ''], ["i'd", '', '', '아이드 아이ㄷ', '아잇'],
+  ["you're", 'your', 'poss-c', '유어 유얼 유아 유알 유어르 유어ㄹ', ''], ["you've", '', '', '유브 유입', ''], ["you'll", '', '', '유을 유ㄹ', '유일'], ["you'd", '', '', '유드 유ㄷ', ''],
+  ["he's", 'his', 'poss-c', '히즈', '히스'], ["she's", '', '', '쉬즈', '쉬스'], ["it's", 'its', 'poss-c', '이츠 잇츠 잇스 잇ㅅ', ''],
+  ["that's", '', '', '댓츠 뎃츠 대츠 댓스 뎃스 대스', ''], ["there's", '', '', '데어즈 데얼즈 데어스 데얼스', ''], ["here's", '', '', '히어즈 히얼즈 히어스 히얼스', ''],
+  ["what's", '', '', '왓츠 웟츠 와츠 왓스 웟스', ''], ["where's", '', '', '웨어즈 웨얼즈 웨어스 웨얼스', ''], ["who's", '', '', '후즈', '후스'], ["how's", '', '', '하우즈', '하우스'],
+  ["let's", '', '', '렛츠 렛스', '레츠 레스'], ["we're", '', '', '위어 위아 위알 위얼', ''], ["they're", 'their', 'poss-c', '데이어 데이아 데이얼 데이알', ''],
+  ["we've", '', '', '위브 위입', ''], ["they've", '', '', '데이브 데이입', ''], ["we'll", '', '', '위일 위을 위ㄹ', ''], ["they'll", '', '', '데이일 데이을', '데일'],
+  ["don't", '', '', '돈트 도운트 도운 던트 돈ㅌ', '돈'], ["doesn't", '', '', '더즌트 더즌ㅌ', '더즌'], ["didn't", '', '', '디든트 디든ㅌ', '디든'],
+  ["can't", '', '', '캔트 칸트 캐ㄴ트 캔ㅌ', ''], ["can", "can't", 'cant', '', '캔'], ["couldn't", '', '', '쿠든트 쿠던트 쿠든ㅌ', '쿠든'],
+  ["won't", 'want', 'wont', '', '원트'], ["won't", '', '', '우온트 워운트 우운트 원ㅌ트', ''], ["wouldn't", '', '', '우든트 우던트', '우든'], ["shouldn't", '', '', '슈든트 슈던트', '슈든'],
+  ["isn't", '', '', '이즌트 이즌ㅌ', '이즌'], ["aren't", '', '', '아렌트 아른트 알은트', '아렌'], ["wasn't", '', '', '워즌트 와즌트', '워즌'], ["weren't", '', '', '워른트', '위런트'],
+  ["haven't", '', '', '해븐트', '해븐'], ["hasn't", '', '', '해즌트', '해즌'], ["hadn't", '', '', '해든트', '해든'], ["ain't", '', '', '에인트', '에인'], ['eight', "ain't", 'eight', '', '에이트'],
+  ['there', "they're", 'there', '', '데어'], ['gonna', '', '', '고너 거너 고너ㄴ 가너', '고나 가나 거나'], ['wanna', '', '', '워너 워나 원나 와나 원너', ''], ['gotta', '', '', '가타 갓타 가러 가따 갓터 가터', '가라'],
+  ['gimme', '', '', '김미 기므', '기미'], ['lemme', '', '', '레미 렘미 레므', ''], ['tryna', '', '', '트라이나 트롸이나 츄라이나 쥬라이나 트라이너', ''],
+  ['kinda', '', '', '카인다 카인더', '카이다'], ['sorta', '', '', '소타 소르타 쏘타 소터', ''], ['outta', '', '', '아웃타 아웃터', '아우타 아우터'],
+  ['cause', '', '', '커즈 코즈 커스 코오즈 컬즈 커우즈', ''], ['bout', '', '', '바웃 바우트', ''], ['til', '', '', '틸', ''], ['them', '', '', '', '뎀']
+];
+const CONTR = new Map();
+for (const [w, alt, kind, strong, weak] of CT_DEF) {
+  for (const k of strong.split(/\s+/)) if (k && !CONTR.has(k)) CONTR.set(k, { w, alt, kind, weak: false });
+  for (const k of weak.split(/\s+/)) if (k && !CONTR.has(k)) CONTR.set(k, { w, alt, kind, weak: true });
+}
+const hasStrongCt = (toks) => toks.some((t) => { const c = CONTR.get(t); return c && !c.weak; });
+const W = (s) => new Set(s.split(/\s+/));
+const ING_NOT = /^(thing|king|ring|sing|bring|wing|spring|string|sting|swing|everything|nothing|something|anything|morning|evening|ceiling|darling)s?$/;
+const isIng = (w) => w.length > 4 && /ing$/.test(w) && !ING_NOT.test(w);
+// 뒤에 오면 "you are / he is" 쪽 (줄임말) · 명사가 오면 "your / his" 쪽 (소유)
+const CT_AFTER = W('not so the a an all just still never always only gonna going too very here there now really almost already my our your his her their this that what who how where when as like in on at out up down away alone ready sure right wrong beautiful happy sad lonely scared afraid tired gone dead alive free fine good bad strong weak blue cold hot sorry mine yours the one nothing no everything');
+const NOUN_AFTER = W('heart love eyes eye name world life mind soul body face hand hands arms hair lips voice home house door way light dream dreams smile kiss kisses tears tear song music mother father mom dad friend friends girl boy baby babe man woman fire sky sun moon star stars night day time money gold diamond king queen lady lover heaven angel devil word words story place side mouth skin touch fear pain hope truth lie lies wings wing hands feet arms head back');
+const WANT_NEXT = W('to you me it him her us them a the some more my your our his their this that what something nothing everything anything someone another one all no any your');
+const WONT_NEXT = W('be go leave stop say let give take make see know find tell stay run cry hold lose forget change fall break bring call wait love hurt die live work try come get put turn walk fly sleep dance sing quit move miss need help believe hide lie fight cry');
+const ARM_PREV = W('my your his her the our their an one left right broken strong open of in on with around');
+const THEYRE_NEXT = W('not so all just still never always too very gone ready gonna going alone coming');
+const AINT_NEXT = W('no nothing nobody gonna got never a like nobody without more');
+const AINT_PREV = W('i you we they he she it that there who nobody');
+// 뜻 고르기: true면 두 번째(alt) 뜻
+function ctPickAlt(ct, prev, next) {
+  const n = next || '', p = prev || '';
+  switch (ct.kind) {
+    case 'poss-c': // you're / your (기본: 줄임말, "your"는 명사 앞에서만)
+      if (isIng(n) || CT_AFTER.has(n)) return false;
+      return NOUN_AFTER.has(n);
+    case 'am': return ARM_PREV.has(p);
+    case 'wont': return WANT_NEXT.has(n) ? true : WONT_NEXT.has(n) ? false : true;
+    case 'there': return isIng(n) || THEYRE_NEXT.has(n); // 데어 = there (기본) / they're
+    case 'cant': return false; // 기본: can (두 번째 줄에서 can't)
+    case 'eight': return AINT_PREV.has(p) || AINT_NEXT.has(n);
+    default: return false;
+  }
+}
+
 // 한글로 적은 영어 줄 → { words, coverage, converted, total, lines }
 // isKorean(tok): 진짜 한국어 낱말·토씨 같은 말이면 true (그런 말은 영어로 바꾸지 않는다 — 영어 줄이 확실할 때만 짧은 말을 바꾼다)
 export function convertEnglish(lyric, isKorean = () => false, legacy = () => null) {
   const toks = String(lyric || '').split(/\s+/).map((t) => t.replace(/^[^가-힣A-Za-z]+|[^가-힣A-Za-z'’]+$/g, '')).filter(Boolean);
   const total = toks.length;
-  if (total < 1 || (total < 3 && !toks.some((t) => HANGUL.test(t) && t.length >= 6)) || !toks.some((t) => HANGUL.test(t))) return null;
+  const ctStrong = hasStrongCt(toks);
+  if (total < 1 || (total < (ctStrong ? 2 : 3) && !toks.some((t) => HANGUL.test(t) && t.length >= 6)) || !toks.some((t) => HANGUL.test(t))) return null;
   // 1차: 한국어 같지 않은 말만 (2음절 이상 또는 표에 확실히 있는 말)
   const info = toks.map((t) => {
     if (!HANGUL.test(t)) return { t, latin: LATIN.test(t), cands: [] };
+    const ct = CONTR.get(t);
+    if (ct) return { t, ct, kor: false, cands: [{ w: ct.w, tier: 1 }], sure: !ct.weak, multi: !ct.weak };
     const kor = isKorean(t) || (t.length >= 3 && (KO_END.test(t) || KO_PART.test(t)));
     let cands = lookup(t);
     let parts = null;
@@ -263,28 +323,39 @@ export function convertEnglish(lyric, isKorean = () => false, legacy = () => nul
     if (!strict && !parts && cands.length) cands = cands.map((c) => ({ ...c, loose: true }));
     return { t, kor, cands, parts, legacy: Boolean(lg), sure: !kor && (strict || Boolean(lg) || Boolean(parts && t.length >= 6)), multi: !kor && t.length >= 2 && (strict || Boolean(lg) || Boolean(parts && t.length >= 6)) };
   });
+  // 헷갈리는 줄임말 표기(암·돈·원트…)는 또렷한 영어가 2개 이상 있는 줄에서만 줄임말로 본다. 아니면 옛 방식대로 낱말 표에서 찾는다.
+  const sure0 = info.filter((x) => x.sure).length;
+  for (const x of info) if (x.ct && x.ct.weak) {
+    if (sure0 >= 2) { x.sure = true; x.multi = true; } else { x.ct = null; x.kor = isKorean(x.t); x.cands = lookup(x.t); x.sure = x.cands.length > 0 && x.cands[0].tier <= (x.t.length < 2 ? 1 : 2); x.multi = false; }
+  }
   const sureN = info.filter((x) => x.sure).length;
   const latinN = info.filter((x) => x.latin).length;
   const koN = info.filter((x) => x.kor && !SHORT_OK.has(x.t)).length;
-  const englishLine = koN / total < 0.25 && sureN >= 3 && info.filter((x) => x.multi).length >= 2 && (sureN + latinN) / total >= 0.45;
-  const slots = [], idx = [];
+  const englishLine = koN / total < 0.25 && sureN >= (ctStrong ? 2 : 3) && info.filter((x) => x.multi).length >= 2 && (sureN + latinN) / total >= 0.45;
+  const slots = [], idx = [], ctSlot = [];
   const out = []; // 칸마다 영어 낱말 칸 목록
   for (const x of info) {
     let opts = null;
     if (x.latin) opts = [{ w: x.t.toLowerCase(), cost: 0, fixed: true, latin: true }];
+    else if (x.ct) opts = [{ w: x.ct.w, cost: 0, fixed: true }];
     else if (x.parts && (x.legacy || englishLine || x.t.length >= 6)) { // 붙여 쓴 말은 조각마다 가장 앞 후보
-      for (const p of x.parts) { slots.push(p.slice(0, 3).map((c, k) => ({ w: c.w, cost: k * 0.6 + (c.tier - 1) * 0.4 }))); idx.push(x.t); }
+      for (const p of x.parts) { slots.push(p.slice(0, 3).map((c, k) => ({ w: c.w, cost: k * 0.6 + (c.tier - 1) * 0.4 }))); idx.push(x.t); ctSlot.push(null); }
       out.push({ t: x.t, n: x.parts.length, conv: true });
       continue;
     } else if (x.cands.length && (x.sure || (englishLine && (!x.kor || SHORT_OK.has(x.t))))) {
       opts = x.cands.slice(0, 4).map((c, k) => ({ w: c.w, cost: k * 0.6 + (c.tier - 1) * 0.4 }));
     } else if (x.cands.length && x.kor === undefined) opts = null;
-    if (opts) { slots.push(opts); idx.push(x.t); out.push({ t: x.t, n: 1, conv: !x.latin, latin: x.latin }); }
+    if (opts) { slots.push(opts); idx.push(x.t); ctSlot.push(x.ct || null); out.push({ t: x.t, n: 1, conv: !x.latin, latin: x.latin }); }
     else out.push({ t: x.t, n: 0, conv: false });
   }
   if (!slots.length) return null;
   // 바뀌지 않은 말이 사이에 끼면 앞뒤를 끊어 따로 고른다 (짝 점수가 엉뚱하게 이어지지 않게)
-  const { best, alts } = chooseWords(slots);
+  const { best: best0, alts: alts0 } = chooseWords(slots);
+  // 줄임말 뜻 고르기 (앞뒤 낱말을 보고). flip이면 반대 뜻으로 (두 번째 줄용)
+  const hasAmb = ctSlot.some((c) => c && c.alt);
+  const resolve = (words, flip) => (hasAmb ? words.map((w, i) => { const c = ctSlot[i]; if (!c || !c.alt) return w; return ctPickAlt(c, words[i - 1], words[i + 1]) !== Boolean(flip) ? c.alt : w; }) : words);
+  const best = resolve(best0), alts = alts0.map((a) => resolve(a));
+  const flipped = hasAmb ? resolve(best0, true) : null;
   const render = (words) => {
     let p = 0;
     return out.map((o) => (o.n ? words.slice(p, (p += o.n)).join(' ') : o.t)).join(' ');
@@ -293,7 +364,7 @@ export function convertEnglish(lyric, isKorean = () => false, legacy = () => nul
   const latinC = out.filter((o) => o.latin).length;
   const words = out.reduce((a, o) => a + Math.max(1, o.n), 0);
   const coverage = (converted + latinC) / words;
-  const lines = [render(best), ...alts.map(render)].filter((v, i, a) => a.indexOf(v) === i).slice(0, 2);
+  const lines = [render(best), ...(flipped ? [render(flipped)] : []), ...alts.map(render)].filter((v, i, a) => a.indexOf(v) === i).slice(0, 2);
   // 바뀐 낱말 중 긴 것 6~10개만 이어 붙인 줄 (남은 한글이 섞인 줄은 이쪽이 검색에 낫다)
   const convWords = [];
   { let p = 0; for (const o of out) { const ws = best.slice(p, (p += o.n)); if (o.conv || o.latin) convWords.push(...ws); } }
@@ -302,7 +373,8 @@ export function convertEnglish(lyric, isKorean = () => false, legacy = () => nul
     const keep = convWords.map((w, i) => ({ w, i })).sort((a, b) => b.w.length - a.w.length || a.i - b.i).slice(0, Math.min(10, Math.max(6, convWords.length)));
     sub = keep.sort((a, b) => a.i - b.i).map((x) => x.w).join(' ');
   }
-  return { lines, sub, coverage, converted, total: words, hangulWords: converted };
+  const ctN = ctSlot.filter(Boolean).length;
+  return { lines, sub, coverage, converted, total: words, hangulWords: converted, ctN };
 }
 
 export const _test = { g2p, norm, toJamo, lookup, WORDS };
