@@ -1,4 +1,4 @@
-// OK87 캐릭터 페르소나 (원본 문서: ../docs/PERSONA.md)
+// OK87 캐릭터 페르소나 (원본 문서: _ai/PERSONA.md)
 // stage: 호감도 단계 0~3 (pet/store.js levelOf().index), userName: 설정의 "부를 이름"
 const STAGE_NAMES = ['처음 만난 사이', '친해지는 중', '친한 친구', '단짝'];
 
