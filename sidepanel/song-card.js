@@ -29,7 +29,22 @@ function stopAudio() {
 const aiRow = (st) => st.canAI && !st.usedAI && !st.partial && !st.loading && (!st.found || !st.sure)
   ? `<div class="sg-ai-row"><button class="ok-ghost sg-act sg-ai" type="button">${icon('sparkle', 13, 2)}AI로 더 찾기</button></div>` : '';
 
-export function renderSongCard(card, st, { onClose } = {}) {
+// "제목이나 가수 알아요": 제목이나 가수를 조금이라도 알 때 (누르면 입력칸이 펼쳐진다). 무료 검색만 쓰고 Gemini는 안 부른다
+const hintRow = (st, o) => st.loading || st.partial ? '' : `
+  <div class="sg-hint-row">
+    <button class="ok-ghost sg-act sg-hintbtn" type="button" aria-expanded="${o.hintOpen ? 'true' : 'false'}">${icon('search', 13, 2)}제목이나 가수 알아요</button>
+    <form class="sg-hint-form" ${o.hintOpen ? '' : 'hidden'}>
+      <label class="sg-hint-lab" for="sg-hint-in">제목이나 가수 중 아는 것</label>
+      <div class="sg-hint-ctl">
+        <input id="sg-hint-in" class="sg-hint-in" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="예: 가수 이름, 제목 일부" value="${esc(o.hintValue || '')}">
+        <button class="sg-hint-go" type="submit">찾기</button>
+      </div>
+      ${o.hintNote ? `<p class="sg-hint-note" role="status">${esc(o.hintNote)}</p>` : ''}
+    </form>
+  </div>`;
+
+export function renderSongCard(card, st, opts = {}) {
+  const { onClose } = opts;
   stopAudio();
   live = st ? { card, st, onClose } : null;
   if (!st) { card.hidden = true; card.innerHTML = ''; return; }
@@ -45,7 +60,7 @@ export function renderSongCard(card, st, { onClose } = {}) {
     card.innerHTML = head() + `<div class="sg-main"><div class="sg-art sg-skel"></div><div class="sg-meta"><i class="sg-bar"></i><i class="sg-bar short"></i></div></div>
       <p class="sg-note">"${esc(st.lyric)}" 찾는 중…</p>`;
   } else if (!st.found) {
-    card.innerHTML = head(SONG_DEBUG && st.usedAI ? '<span class="sg-by ai">AI</span>' : '') + `<div class="sg-empty"><b>찾지 못했어요</b><span>"${esc(st.lyric)}"</span><span class="sg-hint">기억나는 부분을 한 줄 더 적어 보세요</span></div>${aiRow(st)}`;
+    card.innerHTML = head(SONG_DEBUG && st.usedAI ? '<span class="sg-by ai">AI</span>' : '') + `<div class="sg-empty"><b>찾지 못했어요</b><span>"${esc(st.lyric)}"</span><span class="sg-hint">기억나는 부분을 한 줄 더 적어 보세요</span></div>${aiRow(st)}${hintRow(st, opts)}`;
   } else {
     const s = st.best;
     const meta = [s.album, s.year].filter(Boolean).join(' · ');
@@ -74,6 +89,7 @@ export function renderSongCard(card, st, { onClose } = {}) {
         <button class="ok-ghost sg-act sg-memo" type="button">${icon('memo', 13, 2)}메모</button>
       </div>
       ${aiRow(st)}
+      ${st.sure ? '' : hintRow(st, opts)}
       ${st.others?.length ? `<div class="sg-others"><span class="sg-oh">다른 후보</span>${st.others.map((o, i) => `
         <button class="sg-other" type="button" data-i="${i}"><b>${esc(o.title)}</b><span>${esc(o.artist || '가수 정보 없음')}</span>${icon('right', 13, 2.2)}</button>`).join('')}</div>` : ''}
       ${st.partial ? '<p class="sg-more" role="status">더 찾는 중…</p>' : ''}
@@ -91,6 +107,24 @@ export function renderSongCard(card, st, { onClose } = {}) {
     renderSongCard(card, next, { onClose });
     if (res.reply) { try { await finalHandler?.(res.reply, next, true); } catch { /* 말풍선 갱신 실패는 카드에 영향 없음 */ } }
   };
+  const hintBtn = card.querySelector(".sg-hintbtn");
+  if (hintBtn) {
+    const form = card.querySelector('.sg-hint-form'), input = card.querySelector('.sg-hint-in'), go = card.querySelector('.sg-hint-go');
+    hintBtn.onclick = () => { const open = form.hidden; form.hidden = !open; hintBtn.setAttribute('aria-expanded', String(open)); if (open) input.focus(); };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const hint = input.value.trim();
+      if (!hint) { input.focus(); return; }
+      go.disabled = true; input.disabled = true; go.textContent = '찾는 중…'; go.classList.add('busy');
+      const res = await chrome.runtime.sendMessage({ type: 'SONG_HINT', lyric: st.lyric, hint }).catch(() => null);
+      if (live?.st !== st) return; // 그사이 닫았거나 다른 노래를 찾았으면 그대로 둔다
+      if (!res?.ok || !res.song?.found) { renderSongCard(card, st, { onClose, hintOpen: true, hintValue: hint, hintNote: '그 제목이나 가수로는 못 찾았어요. 조금 다르게 적어 보세요.' }); return; }
+      const next = { ...res.song, id: st.id };
+      await area.set({ songFind: next }).catch(() => {});
+      renderSongCard(card, next, { onClose });
+      if (res.reply) { try { await finalHandler?.(res.reply, next, true); } catch { /* 말풍선 갱신 실패는 카드에 영향 없음 */ } }
+    };
+  }
   if (!st.found || st.loading) return;
   const s = st.best;
   const img = card.querySelector('.sg-art img');

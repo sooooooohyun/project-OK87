@@ -25,7 +25,7 @@ good bad big small little long short high low old young new great real true fals
 who whom whose what which where why these those myself yourself himself herself itself ourselves themselves mine yours
 two three four five six seven eight nine ten hundred thousand million first third zero twenty
 please thank thanks honey sugar darling sweetheart mama papa yo uh huh whoa woah la na da boom bang
-tonight store fuck damn shit hell bitch ya y'all beat rhythm fever burning flame flames fame famous glory gravity paradise fantasy magic miracle secret secrets silence silent loud noise scream crash crush drunk drugs high lights city lonely loneliest lovely madness mistake mistakes promise promises prayer reason season summer winter spring autumn sunshine sunset sunrise midnight daylight moonlight starlight thunder lightning wave waves tide rocket space planet universe galaxy
+tonight store fuck damn shit hell bitch ya y'all beat beats rhythm fever burning flame flames fame famous glory gravity paradise fantasy magic miracle secret secrets silence silent loud noise scream crash crush drunk drugs high lights city lonely loneliest lovely madness mistake mistakes promise promises prayer reason season summer winter spring autumn sunshine sunset sunrise midnight daylight moonlight starlight thunder lightning wave waves tide rocket space planet universe galaxy
 bad boys bored boring brave breath breathe bridge burn cage chain chains circle color colors crown cut dawn deal desire destiny devil drop dust echo edge escape fade fake fantasy feather feeling fever final forever freedom ghost gift glass grace ground guilty gun guitar hang happen heal heaven hero history hollow honest horse hunger hungry hunt idea island jealous joy jungle kingdom ladder land laugh lead leader legend letter liar lightning lock lonely lover lucky machine mad mask master mercy mirror mouth nation naughty nerves news number ocean paper paradise pardon peace picture pill pity poison power pride prison proud queen question quiet radio rain rainbow reach red remind rescue ring rock roll rule rush sacred safe sail scar school search seed shame shape shot shout sight sign silver sin sister skin slave smoke sorrow spirit step stranger street stupid suddenly summer sure surrender sweat swear sword talk tattoo teach tell temptation thirst throw thunder tight tongue top torn town trap trouble turn twice twist unknown valley village violet vision war warm wave wear weather wedding weight welcome whisper wicked wife wing wings wire wise witch wonder wonderful wood worry wound write wrong young youth zone
   begging begin beginning putting sitting cutting stopping shopping dropping hitting letting setting betting slipping tripping flipping dipping chilling killing thrilling cheating hating missing kissing waking aching shaking breaking faking dreaming screaming bleeding feeding needing leading reading speeding praying staying playing saying paying laying swaying`
   .split(/\s+/).filter((w, i, a) => w && a.indexOf(w) === i);
@@ -61,7 +61,7 @@ const OV = {
   knew: '뉴 누', known: '노운 노온 노운ㄴ', thanks: '땡스 쌩스 땡ㅅ', thank: '땡크 쌩크 땡ㅋ', twenty: '트웬티 투웬티', hundred: '헌드레드 헌드렛', thousand: '싸우전드 따우전드', million: '밀리언 밀리온', second: '세컨드 세컨', third: '써드 서드', first: '퍼스트 퍼스', zero: '제로 지로 지어로', ten: '텐 테ㄴ', five: '파이브 파이ㅂ', six: '식스 씩스', nine: '나인 나이ㄴ', three: '쓰리 뜨리 스리 트리',
   tear: '티어 티얼 테어', tears: '티어스 티어즈 티얼스', wings: '윙스 윙ㅅ', wing: '윙', wish: '위시 위쉬 윗', wished: '위시트 위쉬트', gold: '골드 고ㄹ드 골ㄷ', golden: '골든 고울든', silver: '실버 실벌', diamond: '다이아몬드 다이어몬드 다이몬드', diamonds: '다이아몬드 다이아몬즈', angel: '엔젤 에인젤', devil: '데빌 데블', queen: '퀸 쿠인 퀴인', king: '킹', lady: '레이디 레디', hell: '헬 헤ㄹ', pain: '페인 페이ㄴ', fear: '피어 피얼', lie: '라이', lies: '라이즈 라이스',
   morning: '모닝 모르닝 모어닝', evening: '이브닝', hair: '헤어 헤얼', lips: '립스 립ㅅ', blood: '블러드 블럿 블러ㄷ', voice: '보이스 보이ㅅ', music: '뮤직 뮤지ㄱ', song: '쏭 송 쏭ㅇ', name: '네임 네이ㅁ', place: '플레이스 플레이ㅅ', money: '머니 마니', game: '게임 게이ㅁ', line: '라인 라이ㄴ', story: '스토리', truth: '트루스 트루쓰 트루', nobody: '노바디', anybody: '애니바디 에니바디', anyone: '애니원', baby: '베이비',
-  'bad boys': '배드보이즈', loneliest: '론리스트 로운리스트', lonely: '론리 로운리'
+  much: '머치 머취 머ㅊ', songs: '쏭스 송스 송즈 쏭즈', at: '앳 엣 앳ㅌ', breathe: '브리드 브리쓰 브리스 브리ㅈ', breath: '브레스 브레쓰', beats: '비츠 빗츠 비ㅊ', eat: '이트 잇', eats: '이츠 잇츠', 'bad boys': '배드보이즈', loneliest: '론리스트 로운리스트', lonely: '론리 로운리'
 };
 
 // ── 한글 → 소리 기호 ──
@@ -222,7 +222,50 @@ function splitChunk(s, maxParts = 9) {
 }
 
 // ── 같은 소리 낱말 가리기: 자주 같이 나오는 짝에 점수 ──
-const PAIRS = new Set(`i'm so|you're so|it's so|he's so|she's so|that's so|we're so|they're so|i'm not|you're not|it's not|don't you|i've been|you've been|we've been|i'd say|it's time|that's why|let's go|let's dance|it up|light it|light up|make it|take it|give it|get it|in it|is it|of it|let it|do it|love it|take it|turn it|on it|hey jude|to the|in the|on the|of the|for the|all the|at the|with the|i want|i know|i love|i need|i feel|i think|i just|i can't|i don't|i wanna|i gotta|i got|i have|i am|i'm|i will|i said|i see|i get|i was|i could|i never|i still|i miss|i hate|i like|you know|you are|you're|you can|you want|you got|you and|and i|and you|and the|want to|going to|have to|need to|trying to|like a|like you|like the|love you|love me|tell me|let me|give me|take me|show me|hold me|call me|make me|help me|kiss me|save me|leave me|me too|you too|me and|me now|not me|don't care|don't know|don't wanna|don't you|don't want|don't need|don't let|can't stop|can't help|can't get|can't be|can't live|never gonna|gonna be|gonna get|gonna make|gonna know|wanna be|wanna know|wanna go|wanna see|wanna spend|wanna dance|about the|about you|about me|about it|care about|think about|talk about|know about|only one|the only|the one|no one|one more|one thing|every time|every day|every night|all night|all day|all my|all your|all i|right now|right here|right there|here we|here i|here with|there is|there was|there are|over there|in there|out there|is that|that i|that you|that is|that was|is it|is the|it is|it was|what i|what you|what is|when i|when you|if you|if i|so much|too much|too late|too long|too far|too many|my heart|my love|my life|my mind|my eyes|my own|your love|your heart|your eyes|your name|our love|their own|the time|the night|the day|the way|the world|the same|the end|the sky|the sun|the moon|the dark|the light|the rain|the fire|the best|the last|the first|a little|a lot|a long|a new|a day|a man|a girl|a boy|an eye|the eye|my eye|your eye|one by one|two of|the two|for two|got to|got the|got you|got me|got a|gotta get|left behind|left here|left me|has left|have left|time to|time i|time you|spend it|spend the|spend my|spend your|spend time|even if|even though|even when|even now|even the|even know|and now|now i|now you|now that|now we|know that|know what|know how|know why|know it|know you|know me|know i|know the|know there|thing i|thing is|thing about|only thing|one thing|that i|that is`.split('|'));
+const PAIRS = new Set(`i'm so|you're so|it's so|he's so|she's so|that's so|we're so|they're so|i'm not|you're not|it's not|don't you|i've been|you've been|we've been|i'd say|it's time|that's why|let's go|let's dance|it up|light it|light up|make it|take it|give it|get it|in it|is it|of it|let it|do it|love it|take it|turn it|on it|hey jude|to the|in the|on the|of the|for the|all the|at the|with the|i want|i know|i love|i need|i feel|i think|i just|at night|at home|at last|at all|at first|at the|at least|at once|at times|at me|at you|look at|looking at|stare at|laugh at|smile at|good at|stay at|i can't|i don't|i wanna|i gotta|i got|i have|i am|i'm|i will|i said|i see|i get|i was|i could|i never|i still|i miss|i hate|i like|you know|you are|you're|you can|you want|you got|you and|and i|and you|and the|want to|going to|have to|need to|trying to|like a|like you|like the|love you|love me|tell me|let me|give me|take me|show me|hold me|call me|make me|help me|kiss me|save me|leave me|me too|you too|me and|me now|not me|don't care|don't know|don't wanna|don't you|don't want|don't need|don't let|can't stop|can't help|can't get|can't be|can't live|never gonna|gonna be|gonna get|gonna make|gonna know|wanna be|wanna know|wanna go|wanna see|wanna spend|wanna dance|about the|about you|about me|about it|care about|think about|talk about|know about|only one|the only|the one|no one|one more|one thing|every time|every day|every night|all night|all day|all my|all your|all i|right now|right here|right there|here we|here i|here with|there is|there was|there are|over there|in there|out there|is that|that i|that you|that is|that was|is it|is the|it is|it was|what i|what you|what is|when i|when you|if you|if i|so much|too much|too late|too long|too far|too many|my heart|my love|my life|my mind|my eyes|my own|your love|your heart|your eyes|your name|our love|their own|the time|the night|the day|the way|the world|the same|the end|the sky|the sun|the moon|the dark|the light|the rain|the fire|the best|the last|the first|a little|a lot|a long|a new|a day|a man|a girl|a boy|an eye|the eye|my eye|your eye|one by one|two of|the two|for two|got to|got the|got you|got me|got a|gotta get|left behind|left here|left me|has left|have left|time to|time i|time you|spend it|spend the|spend my|spend your|spend time|even if|even though|even when|even now|even the|even know|and now|now i|now you|now that|now we|know that|know what|know how|know why|know it|know you|know me|know i|know the|know there|thing i|thing is|thing about|only thing|one thing|that i|that is`.split('|'));
+
+// ── 같은 소리 낱말 고르기: 앞뒤 낱말을 보고 점수를 준다 (라이트 → write / right / light 처럼) ──
+const WS = (x) => new Set(x.split(/\s+/));
+const STRONG_V = WS("can't can won't will would could should don't doesn't didn't couldn't wouldn't shouldn't to never gonna wanna gotta must may might cannot please ain't");
+const SUBJ = WS('i you we they and');
+const WRITE_NEXT = WS('a an one my your me you this that it songs song letter letters down about the them poems words his her our their these those another some something anything nothing each every');
+const RIGHT_PREV = WS("all that's it's you're he's she's is was be not so just get got make do did am are exactly quite");
+const RIGHT_NEXT = WS('now here there away back next time thing by beside where about');
+const FAST_PREV = WS('beats beat move moving moves run running runs too so go going goes drive driving live living think thinking falling fall grow growing ride riding how as way time');
+const PAST_PREV = WS('the a my your our their his her in of from into over');
+const LET_PREV = WS("never don't can't to will won't gonna wanna gotta i you we they please just didn't couldn't and me");
+const LET_NEXT = WS('go me you him her us them it this that my your the there be down out in off');
+const LETS_NEXT = WS('go get dance stay run make start take try do see forget fall leave fly talk say pretend not stop keep rock party celebrate just never find hold play sing have end');
+const ARE_NEXT = WS('right so the my your not a an all just still never gonna going only here there ready sure wrong beautiful too very no one mine alone free gone always coming looking making');
+const AT_NEXT = WS('night home last all first the least once times me you');
+const AT_PREV = WS('look looking stare staring laugh laughing smile smiling good stay wait waiting arrive here');
+const TOO_NEXT = WS('much late long far many little young bad good hard fast soon deep high low slow tired proud early busy scared afraid real');
+const AUX_NEXT = WS("can't can don't will would could am i'm gonna wanna never won't you we they it's");
+function pairBonus(a, b) {
+  let v = PAIRS.has(`${a} ${b}`) ? -0.9 : 0;
+  const sv = STRONG_V.has(a), sj = SUBJ.has(a);
+  if (b === 'write') v -= sv ? 1.6 : sj ? 0.9 : 0;
+  if (a === 'write' && WRITE_NEXT.has(b)) v -= 1.4;
+  if (b === 'right' && RIGHT_PREV.has(a)) v -= 1.3;
+  if (a === 'right' && RIGHT_NEXT.has(b)) v -= 1.3;
+  if (b === 'see') v -= sv ? 1.2 : sj ? 1 : 0;
+  if ((b === 'she' || b === 'he') && (sv || sj) && a !== 'and') v += 1;
+  if (b === 'eat' || b === 'breathe') v -= sv ? 1.4 : 0;
+  if (b === 'fast' && FAST_PREV.has(a)) v -= 1.4;
+  if (b === 'past' && PAST_PREV.has(a)) v -= 1.2;
+  if (a === 'too' && TOO_NEXT.has(b)) v -= 1.4;
+  if (a === 'to' && TOO_NEXT.has(b) && b !== 'much') v += 0; 
+  if (a === 'at' && AT_NEXT.has(b)) v -= 1.6;
+  if (b === 'at' && AT_PREV.has(a)) v -= 1.4;
+  if (b === 'let') v -= LET_PREV.has(a) ? 1.4 : 0;
+  if (a === 'let' && LET_NEXT.has(b)) v -= 1.2;
+  if (b === "let's" && LET_PREV.has(a)) v += 2;
+  if (a === "let's" && LETS_NEXT.has(b)) v -= 1.4;
+  if (b === 'are' && (a === 'you' || a === 'we' || a === 'they')) v -= 0.6;
+  if (a === 'are' && ARE_NEXT.has(b)) v -= 0.9;
+  if ((a === 'a' || a === 'are') && AUX_NEXT.has(b)) v += 2;
+  return v;
+}
 
 // 소리 → 영어 줄 (가장 좋은 길 + 한 곳만 바꾼 길)
 function chooseWords(slots) {
@@ -236,7 +279,7 @@ function chooseWords(slots) {
         if (i === 0) return { cost: own, from: -1 };
         let bestC = Infinity, from = -1;
         dp[i - 1].forEach((p, pk) => {
-          const pair = PAIRS.has(`${slots[i - 1][pk].w} ${o.w}`) ? -0.9 : 0;
+          const pair = pairBonus(slots[i - 1][pk].w, o.w);
           const c = p.cost + own + pair;
           if (c < bestC) { bestC = c; from = pk; }
         });
@@ -274,7 +317,7 @@ const CT_DEF = [
   ["i've", '', '', '아입 아이ㅂ', '아이브'], ["i'll", '', '', '아일 아이을 아이르 아이ㄹ', ''], ["i'd", '', '', '아이드 아이ㄷ', '아잇'],
   ["you're", 'your', 'poss-c', '유어 유얼 유아 유알 유어르 유어ㄹ', ''], ["you've", '', '', '유브 유입', ''], ["you'll", '', '', '유을 유ㄹ', '유일'], ["you'd", '', '', '유드 유ㄷ', ''],
   ["he's", 'his', 'poss-c', '히즈', '히스'], ["she's", '', '', '쉬즈', '쉬스'], ["it's", 'its', 'poss-c', '이츠 잇츠 잇스 잇ㅅ', ''],
-  ["that's", '', '', '댓츠 뎃츠 대츠 댓스 뎃스 대스', ''], ["there's", '', '', '데어즈 데얼즈 데어스 데얼스', ''], ["here's", '', '', '히어즈 히얼즈 히어스 히얼스', ''],
+  ["that's", '', '', '댓츠 뎃츠 대츠 댓스 뎃스 대스', ''], ["that's", 'that', 'thats', '', '댓 뎃'], ["there's", '', '', '데어즈 데얼즈 데어스 데얼스', ''], ["here's", '', '', '히어즈 히얼즈 히어스 히얼스', ''],
   ["what's", '', '', '왓츠 웟츠 와츠 왓스 웟스', ''], ["where's", '', '', '웨어즈 웨얼즈 웨어스 웨얼스', ''], ["who's", '', '', '후즈', '후스'], ["how's", '', '', '하우즈', '하우스'],
   ["let's", '', '', '렛츠 렛스', '레츠 레스'], ["we're", '', '', '위어 위아 위알 위얼', ''], ["they're", 'their', 'poss-c', '데이어 데이아 데이얼 데이알', ''],
   ["we've", '', '', '위브 위입', ''], ["they've", '', '', '데이브 데이입', ''], ["we'll", '', '', '위일 위을 위ㄹ', ''], ["they'll", '', '', '데이일 데이을', '데일'],
@@ -303,6 +346,9 @@ const NOUN_AFTER = W('heart love eyes eye name world life mind soul body face ha
 const WANT_NEXT = W('to you me it him her us them a the some more my your our his their this that what something nothing everything anything someone another one all no any your');
 const WONT_NEXT = W('be go leave stop say let give take make see know find tell stay run cry hold lose forget change fall break bring call wait love hurt die live work try come get put turn walk fly sleep dance sing quit move miss need help believe hide lie fight cry');
 const ARM_PREV = W('my your his her the our their an one left right broken strong open of in on with around');
+const THATS_NEXT = W('not why all what how where when right okay enough so true over it a');
+const THAT_PREV = W('know say said think hope so see mean believe sure hear feel wish is was now thought knew told show find found');
+const POSS_PREV = W('be to for with of in on at from by about into without over under');
 const THEYRE_NEXT = W('not so all just still never always too very gone ready gonna going alone coming');
 const AINT_NEXT = W('no nothing nobody gonna got never a like nobody without more');
 const AINT_PREV = W('i you we they he she it that there who nobody');
@@ -311,11 +357,13 @@ function ctPickAlt(ct, prev, next) {
   const n = next || '', p = prev || '';
   switch (ct.kind) {
     case 'poss-c': // you're / your (기본: 줄임말, "your"는 명사 앞에서만)
+      if (POSS_PREV.has(p)) return true; // be your / to your / with your
       if (isIng(n) || CT_AFTER.has(n)) return false;
       return NOUN_AFTER.has(n);
     case 'am': return ARM_PREV.has(p);
     case 'wont': return WANT_NEXT.has(n) ? true : WONT_NEXT.has(n) ? false : true;
     case 'there': return isIng(n) || THEYRE_NEXT.has(n); // 데어 = there (기본) / they're
+    case 'thats': return !(THATS_NEXT.has(n) && !THAT_PREV.has(p)); // 댓/뎃: 뒤에 not·why… 가 오면 that's
     case 'cant': return false; // 기본: can (두 번째 줄에서 can't)
     case 'eight': return AINT_PREV.has(p) || AINT_NEXT.has(n);
     default: return false;
@@ -377,7 +425,8 @@ export function convertEnglish(lyric, isKorean = () => false, legacy = () => nul
   const { best: best0, alts: alts0 } = chooseWords(slots);
   // 줄임말 뜻 고르기 (앞뒤 낱말을 보고). flip이면 반대 뜻으로 (두 번째 줄용)
   const hasAmb = ctSlot.some((c) => c && c.alt);
-  const resolve = (words, flip) => (hasAmb ? words.map((w, i) => { const c = ctSlot[i]; if (!c || !c.alt) return w; return ctPickAlt(c, words[i - 1], words[i + 1]) !== Boolean(flip) ? c.alt : w; }) : words);
+  const hasCant = ctSlot.some((c) => c && c.kind === 'cant');
+  const resolve = (words, flip) => (hasAmb ? words.map((w, i) => { const c = ctSlot[i]; if (!c || !c.alt) return w; const f = Boolean(flip) && (!hasCant || c.kind === 'cant'); return ctPickAlt(c, words[i - 1], words[i + 1]) !== f ? c.alt : w; }) : words);
   const best = resolve(best0), alts = alts0.map((a) => resolve(a));
   const flipped = hasAmb ? resolve(best0, true) : null;
   const render = (words) => {

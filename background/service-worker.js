@@ -22,7 +22,7 @@ import { runAITask } from './ai-tasks.js';
 import { readAloud, ttsMessage } from './read-aloud.js';
 import { tarotAI } from './tarot-ai.js';
 import { geminiCalls } from './providers/gemini.js';
-import { songAskIntent, songChat, enrichSong, testGeniusKey, rememberSong, findSong, songReply } from './song-find.js';
+import { songAskIntent, songChat, enrichSong, testGeniusKey, rememberSong, findSong, findSongByHint, songReply } from './song-find.js';
 import { convert } from '../modules/exchange/service.js';
 import { lookupWord, translate } from '../modules/dictionary/service.js';
 import { addReadLater } from '../modules/readlater/store.js';
@@ -675,6 +675,12 @@ async function handleMessage(msg, sender) {
       const lyric = String(msg.lyric || '').slice(0, 300);
       if (!lyric) return { ok: false };
       const r = await findSong(lyric, { forceAI: true });
+      return { ok: true, song: r, reply: songReply(r) };
+    }
+    case 'SONG_HINT': { // 카드의 "제목이나 가수 알아요": 힌트를 제목/가수 후보로 무료 검색 (Gemini 안 씀)
+      const lyric = String(msg.lyric || '').slice(0, 300), hint = String(msg.hint || '').slice(0, 60).trim();
+      if (!lyric || !hint) return { ok: false };
+      const r = await findSongByHint(lyric, hint);
       return { ok: true, song: r, reply: songReply(r) };
     }
     case 'TEST_GENIUS_KEY':

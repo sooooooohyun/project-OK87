@@ -90,17 +90,20 @@ export function englishPlan(lyric) {
   // 짧은 줄(7낱말 미만)은 옛 방식(표 + 약한 줄 규칙)이 이미 잘 맞아서 그대로 둔다
   // 줄임말(아임·돈트 …)이 들어 있으면 짧은 줄도 규칙 변환기로 (줄임말은 옛 표에 없다) — 단, 거의 다 바뀌어야 한다
   const ctShort = r && (r.ctN > 0 || r.inN > 0) && r.converted >= 2 && r.coverage >= (r.total < 4 ? 1 : 0.75);
-  if (!r || (!ctShort && (r.coverage < 0.6 || r.converted < 4 || r.total < 7))) return null;
+  // 4낱말 이상이 전부 영어로 바뀐 짧은 줄도 규칙 변환기로 (옛 표에 없는 말: 라이트·낫띵·레프트 …)
+  const fullShort = r && r.total >= 4 && r.coverage >= 1 && r.converted >= 4;
+  if (!r || (!ctShort && !fullShort && (r.coverage < 0.6 || r.converted < 4 || r.total < 7))) return null;
   const strong = r.coverage >= 0.8;
   const variants = [...r.lines];
   // 짧게 줄인 줄(긴 낱말 6~10개)은 검색 엔진이 더 잘 찾는다: 줄이 길거나 덜 바뀌었을 때 두 번째로
   if (r.sub && (r.coverage < 1 || r.total >= 12) && !variants.includes(r.sub)) variants.splice(1, 0, r.sub);
   const old = englishVariants(lyric);
   // 짧은 줄은 옛 표가 확실히 다 바꿨으면 그 줄을 맨 앞에 (조심스럽고 정확)
-  if (r.total < 8 && old[0] && !/[가-힣]/.test(old[0])) variants.unshift(old[0]);
-  for (const v of old) if (!variants.some((x) => x.toLowerCase() === v.toLowerCase())) variants.push(v);
+  // (규칙 변환기가 줄 전체를 바꿨으면 변환기 줄이 먼저: 옛 표는 붙은 말을 잘못 쪼갤 때가 있다 — yesterday → yes to day)
+  if (r.total < 8 && old[0] && !/[가-힣]/.test(old[0])) { if (r.coverage < 1) variants.unshift(old[0]); else variants.splice(Math.min(variants.length, 2), 0, old[0]); }
+  for (const v of old) if ((r.coverage < 1 || !/[가-힣]/.test(v) && variants.length < 2) && !variants.some((x) => x.toLowerCase() === v.toLowerCase())) variants.push(v);
   const uniq = variants.filter((v, i) => variants.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i);
-  return { variants: uniq.slice(0, 3), strong, coverage: r.coverage, converted: r.converted, total: r.total };
+  return { variants: uniq.slice(0, 4), strong, coverage: r.coverage, converted: r.converted, total: r.total };
 }
 
 export function englishVariants(lyric) {

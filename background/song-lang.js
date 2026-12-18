@@ -6,7 +6,7 @@ import { splitWith, splitHangul, isKoreanWord, isKoreanTok } from './song-transl
 const STOP = {
   en: 'the and you i to of in is it my me your that with for on be we dont im its love oh yeah all just like know what when can so no a are was do got make',
   es: 'que de la el en y los se del las por un para con no una su al lo como mas pero mi tu yo te esta quiero eres porque cuando muy sin sobre tambien hasta donde quien desde todo nada vida corazon noche a ella le gusta mucho como si fuera esta',
-  it: 'che di il la le e un una per non sono mi ti si con come piu ma io tu nel della del dei gli questo quella perche quando tutto cosa amore vita notte cuore sempre mai ancora su son mattina e in parla gente mano cantare sole mare amo lasciatemi',
+  it: 'che di il la le e un una per non sono mi ti si con come piu ma io tu nel della del dei gli questo quella perche quando tutto cosa amore vita notte cuore sempre mai ancora su son mattina e in parla gente mano cantare sole mare amo lasciatemi sono sei voglio vorrei amore notte cuore ciao bella bello grazie casa tempo ora adesso insieme senza sempre niente nessuno questo questa dentro fuori tutto tutti hai ho hanno fai vado vieni resta torna dimmi dammi lasciami guardami baciami mio mia miei tuoi suoi nostro solo sola fuoco sogno sogni occhi mani bocca pelle',
   fr: 'oh:오,je tu il elle nous vous les des une et est pas que qui dans pour avec sur mon ma mes ton ta moi toi ne ce cest jai suis plus mais comme tout bien amour alors quand la vie en quoi',
   pt: 'que de e o a os as um uma para com nao voce eu meu minha seu sua mais mas quando porque muito tudo nada vida coracao saudade gente vou sou esta do da no na passa garota',
   de: 'ich du er sie es wir ihr und oder der die das ein eine nicht mit fur auf ist bin bist mein dein mich dich mir dir wenn aber auch nur noch immer liebe'
@@ -14,7 +14,7 @@ const STOP = {
 const STOPS = Object.fromEntries(Object.entries(STOP).map(([k, v]) => [k, new Set(v.split(' '))]));
 // 그 언어에서 주로 쓰는 글자
 const MARKS = [[/[ñ¿¡]/g, { es: 3 }], [/[áíóú]/g, { es: 1, pt: 0.5 }], [/é/g, { es: 0.5, fr: 0.5, pt: 0.5 }], [/[èìòù]/g, { it: 2, fr: 1 }],
-  [/[âêîôûëïœç]/g, { fr: 1.5, pt: 0.5 }], [/[ãõ]/g, { pt: 3 }], [/[äöüß]/g, { de: 3 }]];
+  [/[âêîôûëïœç]/g, { fr: 1.5, pt: 0.5 }], [/[ãõ]/g, { pt: 3 }], [/[äöüß]/g, { de: 3 }], [/gli(?=[aeiou])|gn(?=[aeiou])|zz|cch|cci|ghi|ghe|sci(?=[aou])/g, { it: 0.8 }]];
 // 로마자로 적은 일본어에 흔한 말
 const ROMAJI = new Set('kimi boku watashi anata no wa wo ga ni mo kara made sora yume kokoro namida hana koi ai suki daisuki sayonara arigatou naka sekai mirai hikari kaze yoru asa egao ima itsumo zutto mou nai desu shite iru'.split(' '));
 
@@ -64,7 +64,11 @@ const HANGUL_WORDS = {
     'zankoku:잔코쿠,tenshi:텐시,shounen:쇼넨,shinwa:신와,unmei:운메이,kiseki:키세키,tsuki:츠키,hoshi:호시,umi:우미,ame:아메,haru:하루,natsu:나츠,aki:아키,fuyu:후유,' +
     'tsuyoku:츠요쿠,nareru:나레루,riyuu:리유,shitta:싯타,yumenaraba:유메나라바,dore:도레,hodo:호도,yokatta:요캇타,deshou:데쇼,' +
     'omoide:오모이데,kioku:키오쿠,jikan:지칸,kimochi:키모치,ikiru:이키루,shinjiru:신지루,wasurenai:와스레나이,' +
-    'aishiteru:아이시떼루,daisuki:다이스키 다이스끼,gomen:고멘,onegai:오네가이,kirei:키레이,matane:마타네,genki:겐키,hajimemashite:하지메마시테,tadaima:타다이마,okaeri:오카에리'
+    'aishiteru:아이시떼루,daisuki:다이스키 다이스끼,gomen:고멘,onegai:오네가이,kirei:키레이,matane:마타네,genki:겐키,hajimemashite:하지메마시테,tadaima:타다이마,okaeri:오카에리,' +
+    'daijoubu:다이조부 다이죠부,hontou:혼토 혼토우,futari:후타리,eien:에이엔 에이앤,kanashii:카나시이,ureshii:우레시이,sabishii:사비시이,tomodachi:토모다치,mae:마에,ato:아토,saki:사키,mune:무네,' +
+    'nante:난테,dakara:다카라,demo:데모,mada:마다,sorede:소레데,kono:코노,sono:소노,ano:아노,nani:나니,doko:도코,itsu:이츠,dare:다레,naze:나제,kitto:킷토,motto:못토,zutto:즛토,' +
+    'tsunagu:츠나구,kokoro:코코로,furueru:후루에루,mitsumeru:미츠메루,tomaranai:토마라나이,owaranai:오와라나이,aitakute:아이타쿠테,dakishimete:다키시메테,kimiga:키미가,boku:보쿠,' +
+    'saigo:사이고,hajimari:하지마리,owari:오와리,mirai:미라이,kyou:쿄우 쿄,ashita:아시타,kinou:키노우,konya:콘야,yoake:요아케,sakura:사쿠라,tsubasa:츠바사,kakaeru:카카에루'
 };
 const TABLES = {};
 for (const [lang, packed] of Object.entries(HANGUL_WORDS)) {
@@ -190,4 +194,121 @@ export function mixedVariants(text) {
   const heads = [];
   for (const n of [2, 3, 4]) if (toks.length > n - 1) { const h = build((c) => (c.en || c.ja)).slice(0, n); if (h.some((x, i) => !conv[i]) && h.some((x, i) => conv[i]) && h.join(' ').length >= 5) heads.push(h.join(' ')); }
   return { mixed, ja, romaji, english, heads: [...new Set(heads)].slice(0, 2), jaTokens: conv.filter((c) => c?.ja).length };
+}
+
+// ── 힌트(제목·가수)와 곡 이름을 견줄 때 쓰는 열쇠: 띄어쓰기·기호·악센트를 없애고, 받침·모음 표기 차이(맛/맏/맞, 애/에 …)를 뭉갠다 ──
+const CHO_L = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const JUNG_L = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const JUNG_MERGE = { ㅐ: 'ㅔ', ㅒ: 'ㅖ', ㅙ: 'ㅞ', ㅚ: 'ㅞ' };
+const JONG_MERGE = { ㄱ: 'ㄱ', ㄲ: 'ㄱ', ㅋ: 'ㄱ', ㅅ: 'ㄷ', ㅆ: 'ㄷ', ㄷ: 'ㄷ', ㅌ: 'ㄷ', ㅈ: 'ㄷ', ㅊ: 'ㄷ', ㅎ: 'ㄷ', ㅂ: 'ㅂ', ㅍ: 'ㅂ' };
+const JONG_L = ['', 'ㄱ', 'ㄲ', 'ㄱ', 'ㄴ', 'ㄴ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㄹ', 'ㄹ', 'ㄹ', 'ㄹ', 'ㄹ', 'ㄹ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅂ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+export function fuzzyKey(s) {
+  const t = String(s || '').normalize('NFC').toLowerCase().replace(/[’']/g, '');
+  let out = '';
+  for (const ch of t) {
+    const c = ch.charCodeAt(0);
+    if (c >= 0xac00 && c <= 0xd7a3) {
+      const n = c - 0xac00;
+      const jong = JONG_L[n % 28];
+      const jung = JUNG_L[Math.floor(n / 28) % 21];
+      out += CHO_L[Math.floor(n / 588)] + (JUNG_MERGE[jung] || jung) + (JONG_MERGE[jong] || jong);
+    } else if (/[\p{L}\p{N}]/u.test(ch)) out += ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  }
+  return out;
+}
+
+// ── 이탈리아어: 철자 → 한글 표기를 규칙으로 만들어 표를 키운다 (ch/gh/gli/gn/sc/zz 같은 철자 규칙) ──
+// 한글 표기는 사람마다 다르게 적어서(꾸오레/쿠오레, 벨라/벨 라, 치/찌) 비교할 때는 소리가 같은 글자끼리 뭉친 열쇠(foldKo)로 맞춘다.
+const FOLD_CHO = { ㄲ: 'ㅋ', ㄸ: 'ㅌ', ㅃ: 'ㅍ', ㅆ: 'ㅅ', ㅉ: 'ㅊ' }; // 된소리는 거센소리로 (꼬메=코메), 디/티는 따로 둔다
+const CHO_C = [...CHO_L], JUNG_C = [...JUNG_L];
+const J_COMPOSE = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const hangulSyl = (cho, jung, jong = '') => String.fromCharCode(0xac00 + (CHO_C.indexOf(cho) * 21 + JUNG_C.indexOf(jung)) * 28 + J_COMPOSE.indexOf(jong));
+// 한글 → 소리 열쇠 (글자 수는 그대로): 된소리·거센소리·ㅐ/ㅔ·받침 표기 차이를 뭉갠다
+export function foldKo(s) {
+  let out = '';
+  for (const ch of String(s || '')) {
+    const c = ch.charCodeAt(0);
+    if (c < 0xac00 || c > 0xd7a3) { out += ch; continue; }
+    const n = c - 0xac00;
+    const cho = CHO_C[Math.floor(n / 588)], jung = JUNG_C[Math.floor(n / 28) % 21], jong = JONG_L[n % 28];
+    out += hangulSyl(FOLD_CHO[cho] || cho, JUNG_MERGE[jung] || jung, JONG_MERGE[jong] || jong);
+  }
+  return out;
+}
+const IT_ONSET = { b: 'ㅂ', d: 'ㄷ', f: 'ㅍ', g: 'ㄱ', k: 'ㅋ', l: 'ㄹ', m: 'ㅁ', n: 'ㄴ', p: 'ㅍ', r: 'ㄹ', s: 'ㅅ', t: 'ㅌ', v: 'ㅂ', č: 'ㅊ', ǰ: 'ㅈ', š: 'ㅅ', ñ: 'ㄴ', q: 'ㅋ' };
+const IT_CODA = { b: 'ㅂ', d: 'ㅅ', f: 'ㅂ', g: 'ㄱ', k: 'ㄱ', l: 'ㄹ', m: 'ㅁ', n: 'ㄴ', p: 'ㅂ', r: 'ㄹ', s: 'ㅅ', t: 'ㅅ', v: 'ㅂ', č: 'ㅅ', ǰ: 'ㅅ' };
+const IT_VOW = { a: 'ㅏ', e: 'ㅔ', i: 'ㅣ', o: 'ㅗ', u: 'ㅜ' };
+const YGL = { ㅏ: 'ㅑ', ㅔ: 'ㅖ', ㅣ: 'ㅣ', ㅗ: 'ㅛ', ㅜ: 'ㅠ' };
+// 철자 → 소리 글자 (č=ch, ǰ=j, š=sh, ñ=ny)
+function itPhon(w, keepGl = false) {
+  return w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '')
+    .replace(/(?<=[aeiou])gli/g, keepGl ? 'gli' : 'lli').replace(/gli/g, keepGl ? 'gli' : 'li').replace(/gn(?=[aeiou])/g, 'ñ').replace(/sci(?=[aou])/g, 'š').replace(/sc(?=[ei])/g, 'š').replace(/sch/g, 'sk')
+    .replace(/cch/g, 'kk').replace(/ch/g, 'k').replace(/gh/g, 'g').replace(/cci(?=[aou])/g, 'kč').replace(/cc(?=[ei])/g, 'kč').replace(/ci(?=[aou])/g, 'č').replace(/c(?=[ei])/g, 'č')
+    .replace(/ggi(?=[aou])/g, 'gǰ').replace(/gg(?=[ei])/g, 'gǰ').replace(/gi(?=[aou])/g, 'ǰ').replace(/g(?=[ei])/g, 'ǰ').replace(/zz/g, 'tč').replace(/z/g, 'č')
+    .replace(/qu/g, 'kw').replace(/c/g, 'k').replace(/h/g, '').replace(/x/g, 'ks').replace(/j/g, 'ǰ').replace(/y/g, 'i').replace(/w/g, 'u');
+}
+// 철자 → 한글 후보 (많아야 4개: 기본, 마지막 자음을 ㅡ로 적은 것, 모음 앞 자음 묶음을 달리 나눈 것)
+export function itHangul(word) {
+  let p0 = itPhon(word).replace(/kw(?=[aeio])/g, 'kū');
+  const out = new Set();
+  const build = (finalOpen, sCoda, single, open) => {
+    const p = single ? p0.replace(/([^aeiouū])\1/g, '$1') : p0;
+    const syl = []; // { on, v, coda }
+    let on = '', i = 0, pendingU = false;
+    const flushOnset = (v) => { syl.push({ on, v, coda: '' }); on = ''; };
+    while (i < p.length) {
+      const ch = p[i];
+      if (ch === 'ū') { // qu: ㅋ + ㅜ + 모음
+        const nx = p[i + 1];
+        if (on && IT_ONSET[on[on.length - 1]] === undefined) on = '';
+        flushOnset('ㅜ'); // 쿠
+        if (nx && IT_VOW[nx]) { syl.push({ on: '', v: IT_VOW[nx], coda: '' }); i += 2; continue; }
+        i++; continue;
+      }
+      if (IT_VOW[ch]) {
+        let v = IT_VOW[ch];
+        if ((on === 'š' || on === 'ñ') ) v = YGL[v] || v; // 샤·냐 처럼
+        flushOnset(v); i++; continue;
+      }
+      // 자음: 다음 글자를 보고 coda/onset 정한다
+      const nx = p[i + 1];
+      if (nx && !IT_VOW[nx] && nx !== 'ū') {
+        // 자음 두 개 이상 이어짐
+        if (ch === nx || ('lrmn'.includes(ch) && !(open && 'lr'.includes(ch))) || (ch === 's' && sCoda) || 'kptbdgčǰ'.includes(ch) && ch !== 'p' && !'lr'.includes(nx)) {
+          const last = syl[syl.length - 1];
+          if (last && !last.coda && IT_CODA[ch]) { last.coda = IT_CODA[ch]; i++; continue; }
+        }
+        // 묶음 자음(tr, pr, st …)은 ㅡ를 붙여 따로 적는다: 트·프·스
+        if (on || !syl.length || true) { syl.push({ on: ch, v: 'ㅡ', coda: '' }); i++; on = ''; continue; }
+      }
+      on = ch; i++;
+      if (!p[i]) { // 낱말 끝 자음
+        const last = syl[syl.length - 1];
+        if (!finalOpen && last && !last.coda && IT_CODA[ch]) last.coda = IT_CODA[ch];
+        else syl.push({ on: ch, v: 'ㅡ', coda: '' });
+        on = '';
+      }
+    }
+    return syl.map((s) => hangulSyl(s.on ? (IT_ONSET[s.on] || 'ㅇ') : 'ㅇ', s.v, s.coda)).join('');
+  };
+  for (const [a, b, c, d] of [[false, false, false, false], [true, false, false, false], [false, true, false, false], [false, false, true, false], [true, false, true, false], [true, true, false, false], [false, false, false, true], [true, false, false, true]]) { try { const h = build(a, b, c, d); if (h) out.add(h); } catch { /* 이 철자는 건너뜀 */ } }
+  if (/gli/.test(word.toLowerCase())) { p0 = itPhon(word, true).replace(/kw(?=[aeio])/g, 'kū'); for (const [a, b, c, d] of [[false, false, false, false], [false, false, true, false]]) { try { const h = build(a, b, c, d); if (h) out.add(h); } catch { /* 건너뜀 */ } } }
+  return [...out].slice(0, 9);
+}
+// 가사에 흔한 이탈리아어 낱말 (대명사·관사·전치사·자주 쓰는 동사와 활용형·감탄사). 철자만 적으면 한글 표기는 위 규칙이 만든다
+const IT_WORDS = `qui te me insieme stasera lontano matto modo verita dimmi dammi tornerai vorrei io tu lui lei noi voi loro mi ti ci vi si lo la le li gli un uno una il i l' di a da in con su per tra fra e ed o ma se che chi cui come quando dove perche quanto quale cosa questo questa questi queste quello quella quei non no si mai sempre ancora gia solo anche pure mica piu meno molto troppo tanto poco tutto tutti tutta tutte niente nulla nessuno qualcuno ogni altro altra altri stesso proprio cosi
+sono sei e siamo siete era ero eri erano sara saro fui stato stata essere ho hai ha abbiamo hanno avere aveva avevo avuto ho fatto fai fa faccio fare vado vai va andare vengo vieni viene venire voglio vuoi vuole volere vorrei vorresti posso puoi puo potere devo devi deve dovere so sai sa sappiamo sapere dico dici dice dire dare do dai da dato vedo vedi vede vedere vedi guardo guardi guarda guardare sento senti sente sentire penso pensi pensa pensare credo credi crede capire capisco capisci lasciami lascia lasciare prendi prendo prendere porta portare tieni tengo tenere sto stai sta stare resta resto restare torna torno tornare vivere vivo vivi vive amo ami ama amare amavo canto canti canta cantare ballo balli balla ballare corro corri corre correre piango piangi piange ridere rido ridi parlo parli parla parlare chiamo chiami chiama chiamare trovo trovi trova trovare cerco cerchi cerca cercare sogno sogni sogna sognare muoio muori muore morire nasco nasce nascere
+amore amori cuore cuori vita notte giorno giorni sole luna stelle stella cielo mare terra mondo gente uomo donna ragazza ragazzo bambino bambina madre padre mamma papa fratello sorella amico amica amici casa strada tempo volta volte parola parole voce occhi occhio mani mano bocca pelle corpo anima testa piedi sangue fuoco acqua vento pioggia luce buio ombra sorriso lacrime bacio baci notti sera mattina oggi ieri domani adesso ora subito presto tardi qui qua li la dentro fuori sopra sotto davanti dietro vicino lontano insieme senza prima dopo mentre perche fino
+bello bella belli belle brutto buono buona cattivo cattiva grande piccolo piccola nuovo nuova vecchio giovane vero vera falso libero libera felice triste solo sola pazzo pazza pazzi stanco stanca forte debole dolce amaro caldo freddo vivo morto nero nera bianco rosso blu verde
+uno due tre quattro cinque sei sette otto nove dieci cento mille primo ultimo
+ciao grazie prego scusa scusami perdono basta dai forza andiamo vieni via fermo ecco mio mia miei mie tuo tua tuoi tue suo sua nostro nostra vostro
+voglio vivere viva libertà libertà dio signore diavolo paradiso inferno guerra pace dolore paura speranza sogno ricordo ricordi silenzio rumore musica canzone ballo festa gioco fuoco ferro oro argento
+sbagliato sbagliare sbaglio perso persa persi perdere vinto vincere fatto fatta fatti cosa cose niente mai nessuno nessuna`.split(/\s+/).map((w) => w.replace(/'/g, '').replace(/à/g, 'a')).filter((w, i, a) => w && a.indexOf(w) === i);
+{
+  const it = TABLES.it;
+  const m = new Map();
+  for (const [k, w] of it.table) if (!m.has(foldKo(k))) m.set(foldKo(k), w);
+  for (const w of IT_WORDS) for (const h of itHangul(w)) if (!m.has(foldKo(h))) m.set(foldKo(h), w);
+  const fm = { get: (k) => m.get(foldKo(k)), has: (k) => m.has(foldKo(k)) };
+  TABLES.it = { table: fm, max: Math.max(it.max, ...[...m.keys()].map((k) => k.length)) };
 }

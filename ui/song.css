@@ -73,3 +73,19 @@ html:root .song-card .sg-note { margin: 8px 0 0; font-size: 11.5px; color: var(-
 @media (prefers-reduced-motion: reduce) {
   html:root .song-card, html:root .song-card * { animation: none !important; transition: none !important; }
 }
+
+/* 제목이나 가수 알아요 (후보로 끝났거나 못 찾았을 때): 누르면 입력칸 한 개 + 찾기 */
+html:root .song-card .sg-hint-row { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+html:root .song-card .sg-hint-row .sg-act { width: 100%; }
+html:root .song-card .sg-hintbtn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); }
+html:root .song-card .sg-hint-form { display: flex; flex-direction: column; gap: 6px; margin: 0; animation: sg-in 200ms var(--ease) both; }
+html:root .song-card .sg-hint-form[hidden] { display: none; }
+html:root .song-card .sg-hint-lab { font-size: 11.5px; font-weight: 550; color: var(--mute); }
+html:root .song-card .sg-hint-ctl { display: flex; gap: 6px; min-width: 0; }
+html:root .song-card .sg-hint-in { flex: 1 1 0; min-width: 0; width: auto; height: 32px; margin: 0; padding: 0 10px; font-size: 12.5px; box-sizing: border-box; }
+html:root .song-card .sg-hint-go { flex: none; height: 32px; padding: 0 14px; margin: 0; border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--on-accent); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background var(--dur) var(--ease); }
+html:root .song-card .sg-hint-go:hover { background: var(--accent-hover); }
+html:root .song-card .sg-hint-go:disabled { cursor: progress; }
+html:root .song-card .sg-hint-go.busy { animation: sg-wait 1.2s var(--ease) infinite alternate; }
+html:root .song-card .sg-hint-in:disabled { opacity: .7; }
+html:root .song-card .sg-hint-note { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--mute); word-break: keep-all; overflow-wrap: anywhere; }

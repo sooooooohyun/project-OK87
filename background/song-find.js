@@ -8,7 +8,7 @@ import { callGemini } from './providers/gemini.js';
 import { getSettings } from '../config/settings.js';
 import { cacheGet, cacheSet, hashText } from './ai-cache.js';
 import { englishVariants, englishPlan, looksTransliterated, isKoreanWord, isKoreanLyric } from './song-translit.js';
-import { detectLangSmart, foreignVariants, mixedVariants } from './song-lang.js';
+import { detectLangSmart, foreignVariants, mixedVariants, fuzzyKey } from './song-lang.js';
 import { translitVariants, foreignVariant } from './translit/translit-model.js';
 import { SONG_FETCH_TIMEOUT_MS, SONG_HARD_MS, SONG_EARLY_MIN_WORDS, SONG_EARLY_MATCH, SONG_SKIP_SCORE, SONG_MEMORY_MAX, SONG_CACHE_MINUTES, AI_MAX_OUTPUT } from '../config/defaults.js';
 
@@ -78,7 +78,21 @@ function overlap(query, text) {
   if (CJK.test(query) && q.length === 1) return bigramShare(q[0], squash(text)); // 띄어쓰기 없는 일본어·중국어
   const words = new Set(t.split(' '));
   const tq = squash(text);
-  return q.filter((w) => words.has(w) || (w.length >= 2 && tq.includes(w))).length / q.length;
+  const bag = q.filter((w) => words.has(w) || (w.length >= 2 && tq.includes(w))).length / q.length;
+  // 낱말이 흩어져 맞는 곡보다 여러 낱말이 순서대로 이어져 맞는 곡이 먼저: 이어진 구간이 짧으면 최대 8%까지 깎는다 (5낱말 이상 줄만)
+  if (bag > 0.5 && q.length >= 5) return bag * (0.92 + 0.08 * runShare(norm(query).split(' ').filter(Boolean), t.split(' ')));
+  return bag;
+}
+// 찾는 줄의 낱말이 글 안에서 가장 길게 이어진 구간의 비율 (0~1)
+function runShare(qa, ta) {
+  if (!qa.length || !ta.length) return 0;
+  let best = 0, prev = new Array(ta.length + 1).fill(0);
+  for (let i = 1; i <= qa.length; i++) {
+    const cur = new Array(ta.length + 1).fill(0);
+    for (let j = 1; j <= ta.length; j++) if (qa[i - 1] === ta[j - 1]) { cur[j] = prev[j - 1] + 1; if (cur[j] > best) best = cur[j]; }
+    prev = cur;
+  }
+  return best / qa.length;
 }
 // 가사 전체에서 찾는 줄과 제일 비슷한 줄 하나
 function bestLine(lyrics, query) {
@@ -776,6 +790,108 @@ export async function findSong(lyric, opts = {}) {
   return { found: false, lyric: cleanLyric(lyric), timedOut: true, usedAI: false, at: Date.now() };
 }
 
+// ── 제목이나 가수 힌트로 다시 찾기 (카드의 "제목이나 가수 알아요" 버튼) ──
+// Gemini는 부르지 않는다. 힌트를 제목/가수 후보로 보고 iTunes(한국·일본·미국 스토어)와 LRCLIB에서 찾은 뒤, 가사가 겹치는지 LRCLIB 가사로 확인한다.
+// 힌트가 제목/가수와 맞고 가사도 맞으면 "일치", 가사 확인이 약하면 "후보".
+const HINT_KANA = /[\u3040-\u30ff\u4e00-\u9fff]/;
+function hintStores(hint, lang) {
+  const first = /[가-힣]/.test(hint) ? 'KR' : HINT_KANA.test(hint) ? 'JP' : 'US';
+  return [...new Set([first, 'US', 'KR', 'JP', ...(STORES[lang] || []).slice(0, 1)])].slice(0, 4);
+}
+// 힌트(제목·가수 한두 낱말)가 이 곡의 제목/가수와 얼마나 맞나 (0~1). 띄어쓰기·받침 표기 차이는 fuzzyKey가 흡수한다
+function hintScore(c, hint) {
+  const target = fuzzyKey(`${c.title} ${c.artist || ''}`);
+  const hk = fuzzyKey(hint);
+  if (!hk || !target) return 0;
+  if (hk.length >= 2 && target.includes(hk)) return 1;
+  const tk = fuzzyKey(baseTitle(c.title));
+  if (tk.length >= 3 && hk.includes(tk)) return 1;
+  const toks = String(hint).split(/\s+/).map(fuzzyKey).filter((t) => t.length >= (HINT_KANA.test(t) ? 1 : 2));
+  return toks.length ? toks.filter((t) => target.includes(t)).length / toks.length : 0;
+}
+async function itunesHintSongs(hint, country, byArtist = false) {
+  try {
+    const j = await getJSON(`https://itunes.apple.com/search?entity=song&limit=${byArtist ? 30 : 10}${byArtist ? '&attribute=artistTerm' : ''}&country=${country}&term=${encodeURIComponent(hint)}`, {}, true);
+    return (Array.isArray(j?.results) ? j.results : []).map((r) => ({
+      title: r.trackName || '', artist: r.artistName || '', album: r.collectionName || '', year: String(r.releaseDate || '').slice(0, 4),
+      art: String(r.artworkUrl100 || '').replace(/100x100bb/, '300x300bb'), preview: r.previewUrl || '', apple: r.trackViewUrl || '', src: 'itunes'
+    })).filter((r) => r.title);
+  } catch { return []; }
+}
+export async function findSongByHint(lyric, hintRaw) {
+  const q = cleanLyric(lyric);
+  const hint = cleanLyric(hintRaw).slice(0, 60);
+  if (!q || !hint) return { found: false, lyric: q, hint, hintMiss: true, usedAI: false, at: Date.now() };
+  const settings = await getSettings();
+  const canAI = Boolean(settings.apiKey);
+  const myRun = ++runId;
+  halted = false;
+  const { base: lang } = await detectLangSmart(q);
+  // 가사 줄: 적은 그대로 + 한글로 적은 영어를 영어로 바꾼 줄 + 일본어/섞인 줄 (최대 4줄)
+  const plan = isKoreanLyric(q) ? null : englishPlan(q);
+  const mv = mixedVariants(q);
+  const lines = [...new Set([q, ...(plan ? plan.variants : englishVariants(q)), ...(mv ? [mv.ja, mv.mixed, mv.romaji] : [])].filter((x) => x && !meaningless(x) && (x === q || informative(x))))].slice(0, 4);
+  const lyricWords = (lines[1] || lines[0]).split(/\s+/).slice(0, 8).join(' ');
+  const token = await geniusToken(settings);
+  // 힌트도 한글로 적은 영어일 수 있다 ("이프 아이 캔트 해브 유" → if i can't have you)
+  const hintPlan = /[가-힣]/.test(hint) && !isKoreanLyric(hint) ? englishPlan(hint) : null;
+  const hintVars = [...new Set([hint, ...(hintPlan ? hintPlan.variants.filter((v) => !/[가-힣]/.test(v)).slice(0, 2) : [])])];
+  const loose = !/^[\x00-\x7f]+$/.test(hint); // 한글·가나 힌트: 스토어가 알아서 찾아 준 곡도 힌트에 맞는 곡으로 본다 (제목 표기가 달라서)
+  let pooled = []; // 시간이 다 되면 지금까지 확인한 곡으로 마무리한다
+  // 순위: 힌트 맞음 + 가사 맞음 > 가사가 거의 그대로 맞음 > 힌트만 맞음
+  const rank = (c) => (c.hs >= 0.6 && c.lm >= 0.7 ? 5 + c.lm + c.hs : c.lm >= 0.85 ? 3 + c.lm : c.hs >= 0.6 ? 2 + c.hs + c.lm : 0) - c.order * 0.01;
+  const ranked2 = (all) => all.filter((c) => rank(c) > 0.5).sort((a, b) => rank(b) - rank(a));
+  const work = (async () => {
+    // ① 힌트로 곡 찾기 (iTunes 여러 나라 + LRCLIB(힌트 + 가사 일부) + Genius 공식 검색(키가 있을 때))
+    const [stores, lrc, lrc2, gen] = await Promise.all([
+      Promise.all([...hintStores(hint, lang).flatMap((c) => hintVars.map((v) => itunesHintSongs(v, c))), ...hintVars.slice(0, 2).map((v) => itunesHintSongs(v, hintStores(hint, lang)[0], true))]),
+      Promise.all(hintVars.map((v) => lrclibSearch({ q: `${v} ${lyricWords}` }).catch(() => []))).then((x) => x.flat()),
+      Promise.all([...hintVars.map((v) => lrclibSearch({ q: v }).catch(() => [])), lrclibSearch({ q: lyricWords }).catch(() => [])]).then((x) => x.flat()),
+      Promise.all([...hintVars.slice(0, 2).map((v) => geniusLyricSearch(`${v} ${lyricWords}`).catch(() => [])), token ? geniusApiSearch(`${hint} ${lyricWords}`, token, true).catch(() => []) : Promise.resolve([])]).then((x) => x.flat())
+    ]);
+    const pool = new Map();
+    const put = (c, from) => {
+      const k = songKey(c);
+      const o = pool.get(k) || { title: c.title, artist: c.artist || '', album: '', year: '', art: '', preview: '', apple: '', url: '', lm: 0, snippet: '', srcs: [], order: pool.size };
+      for (const f of ['album', 'year', 'art', 'preview', 'apple', 'url']) if (!o[f] && c[f]) o[f] = c[f];
+      if (!o.srcs.includes(from)) o.srcs.push(from);
+      if (c.snippet) for (const l of lines) { const ov = overlap(l, c.snippet); if (ov > o.lm) { o.lm = ov; o.snippet = c.snippet; o.used = l; } }
+      if (c.lyrics) for (const l of lines) { const b = bestLine(c.lyrics, l); if (b.score > o.lm) { o.lm = b.score; o.snippet = b.line; o.used = l; } }
+      pool.set(k, o);
+    };
+    stores.flat().forEach((c) => put(c, 'itunes'));
+    const fromStore = new Set(stores.flat().map(songKey));
+    [...lrc, ...lrc2].forEach((c) => put(c, 'lrclib'));
+    gen.forEach((c) => put(c, 'genius'));
+    let all = [...pool.values()].map((c) => ({ ...c, hs: Math.max(...hintVars.map((v) => hintScore(c, v)), loose && fromStore.has(songKey(c)) ? 0.6 : 0) }));
+    // ② 힌트에 맞는 곡 중 아직 가사를 확인 못 한 몇 곡을 LRCLIB 가사로 확인
+    pooled = all;
+    const hinted = all.filter((c) => c.hs >= 0.6);
+    const toCheck = hinted.filter((c) => c.lm < 0.7).sort((a, b) => b.hs - a.hs || a.order - b.order)  .slice(0, 12);
+    await Promise.all(toCheck.map(async (c) => {
+      const ok = await verifyGuess(c.title, c.artist, lines).catch(() => null);
+      if (ok && ok.score > c.lm) { c.lm = ok.score; c.snippet = ok.snippet; c.used = ok.q; if (ok.album && !c.album) c.album = ok.album; }
+    }));
+    return ranked2(all);
+  })();
+  work.catch(() => {});
+  let list = await Promise.race([work, wait(SONG_HARD_MS - 1500).then(() => ranked2(pooled))]);
+  if (myRun !== runId) return { found: false, lyric: q, hint, usedAI: false, at: Date.now() };
+  if (!list) list = [];
+  if (!list.length) return { found: false, lyric: q, hint, hintMiss: true, usedAI: false, canAI, lang, at: Date.now() };
+  const top = list.slice(0, 4);
+  const clean = (c) => ({ title: c.title, artist: c.artist || '', album: c.album || '', art: c.art || '', preview: c.preview || '', apple: c.apple || '',
+    url: c.url || '', year: c.year || '', lang, snippet: c.snippet || '', srcs: c.srcs });
+  let best = clean(top[0]);
+  if (!best.art) { // 그림·미리듣기는 덤이라 2.5초 안에 안 오면 없이 간다
+    const extra = await Promise.race([itunesFind(best.title, best.artist, lang).catch(() => null), wait(2500).then(() => null)]);
+    if (extra) best = { ...best, art: extra.art || '', preview: extra.preview || '', apple: extra.apple || '', album: best.album || extra.album || '', year: best.year || extra.year || '' };
+  }
+  const sure = top[0].hs >= 0.6 && top[0].lm >= 0.7;
+  if (sure) await rememberSong(q, top[0], true).catch(() => {});
+  return { found: true, lyric: q, used: top[0].used || q, via: 'hint', hint, usedAI: false, sure, canAI, lang, best, others: top.slice(1).map(clean), at: Date.now() };
+}
+
 // 다른 후보를 눌렀을 때 그림·미리듣기 붙이기
 export async function enrichSong(song) {
   const extra = await itunesFind(String(song?.title || ''), String(song?.artist || ''), song?.lang).catch(() => null);
@@ -784,6 +900,7 @@ export async function enrichSong(song) {
 
 // 캐릭터가 할 한마디 (딱딱한 존댓말, 짧게. 자세한 건 카드에)
 export function songReply(r) {
+  if (!r?.found && r?.hintMiss) return '그 제목이나 가수로는 노래를 찾지 못했습니다. 조금 다르게 적어 보십시오.';
   if (!r?.found) {
     return r?.noKey
       ? '그 가사로는 노래를 찾지 못했습니다. 기억나는 부분을 조금 더 적어 주십시오. Gemini 키를 넣으면 AI로도 찾아봅니다.'
