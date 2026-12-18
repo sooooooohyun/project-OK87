@@ -641,4 +641,8 @@
   updateDrops().catch(() => {});
   updateCmd().catch(() => {});
   updateStudy().then(() => { started = true; }).catch(() => {});
-})().catch((err) => console.warn('[Ok87] 시메지 오류:', err));
+})().catch((err) => {
+  // 확장을 새로고침·재설치하면 열려 있던 탭의 옛 스크립트가 끊긴다. 이때는 조용히 멈춘다(새로고침하면 새 스크립트가 뜬다)
+  if (/Extension context invalidated/i.test(String(err && err.message || err))) return;
+  console.warn('[Ok87] 시메지 오류:', err);
+});
