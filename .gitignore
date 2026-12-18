@@ -5,4 +5,4 @@ config/keys.local.json
 CLAUDE.md
 AGENTS.md
 .github/copilot-instructions.md
-_ai/
+ai-docs/

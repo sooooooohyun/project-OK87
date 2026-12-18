@@ -221,7 +221,7 @@ export const AFFECTION = {
 };
 export const AFFECTION_REPEAT = 0.6;
 export const AFFECTION_RUDE = -20;  // 욕설·비속어: 한 번에 크게 깎임 (꾸준히 써도 약 1주일 치)
-// 호감도 단계 (min 이상이면 그 단계). tier = 말투 단계 0~3 (_ai/PERSONA.md의 4단계)
+// 호감도 단계 (min 이상이면 그 단계). tier = 말투 단계 0~3 (ai-docs/PERSONA.md의 4단계)
 // 꾸준히 쓰는 사람(하루 약 3)이면: 2주 / 4주 / 7주 / 3달 / 5달 / 7달 / 11달쯤
 export const AFFECTION_LEVELS = [
   { min: 0,   tier: 0, name: '처음 만난 사이' },
